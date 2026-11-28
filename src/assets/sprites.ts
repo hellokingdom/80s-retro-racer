@@ -176,10 +176,23 @@ function createHillsSprite(): HTMLCanvasElement {
   return canvas;
 }
 
-/** Towering OutRun-style leaning coastal palm tree sprite */
-function createPalmSprite(flip: boolean): HTMLCanvasElement {
-  const width = 88;
-  const height = 176;
+interface PalmVariantConfig {
+  width: number;
+  height: number;
+  baseX: number;
+  leanX: number;
+  curvePower: number;
+  crownTilt: number;
+}
+
+/**
+ * Towering double-height OutRun-style coastal palm tree sprite generator
+ * supporting upright, arched, and dramatic road-overhanging silhouettes.
+ * `flip = false` leans rightward (for the LEFT side of the road overhanging inward).
+ * `flip = true` leans leftward (for the RIGHT side of the road overhanging inward).
+ */
+function createPalmSprite(flip: boolean, cfg: PalmVariantConfig): HTMLCanvasElement {
+  const { width, height, baseX, leanX, curvePower, crownTilt } = cfg;
   const [canvas, ctx] = createCanvas(width, height);
 
   if (flip) {
@@ -187,54 +200,65 @@ function createPalmSprite(flip: boolean): HTMLCanvasElement {
     ctx.scale(-1, 1);
   }
 
-  // Tall, gracefully curved segmented palm trunk
-  const segments = 28;
+  // Soaring, gracefully curved segmented palm trunk
+  const crownY = 48;
+  const trunkSpan = height - crownY - 6;
+  const segments = Math.round(trunkSpan / 4.8);
+  let tipX = baseX;
+  let tipY = crownY;
+
   for (let i = 0; i < segments; i++) {
     const t = i / (segments - 1);
-    const x = Math.round(36 + Math.sin(t * 1.45) * 14);
-    const y = Math.round(height - 6 - i * 4.9);
-    const w = Math.max(4, Math.round(11 - t * 6));
-    // Dark outline + warm sunlit/shaded trunk rings
+    // Smooth outward-curving arc that bends more strongly toward the upper trunk
+    const bend = Math.sin(t * Math.PI * 0.52) ** curvePower;
+    const x = Math.round(baseX + bend * leanX);
+    const y = Math.round(height - 6 - t * trunkSpan);
+    const w = Math.max(5, Math.round(13.5 - t * 8));
+
     ctx.fillStyle = '#331c14';
     ctx.fillRect(x - 1, y, w + 2, 6);
     ctx.fillStyle = i % 2 === 0 ? '#8c5638' : '#693d26';
     ctx.fillRect(x, y, w, 5);
     ctx.fillStyle = '#b3754f';
     ctx.fillRect(x + 1, y, Math.max(2, Math.floor(w * 0.35)), 4);
+
+    if (i === segments - 1) {
+      tipX = x + Math.round(w / 2);
+      tipY = y;
+    }
   }
 
   // Coconuts tucked under the crown
-  const cx = 50;
-  const cy = 36;
+  const cx = tipX;
+  const cy = tipY;
   ctx.fillStyle = '#472515';
-  ctx.fillRect(cx - 5, cy + 2, 5, 5);
-  ctx.fillRect(cx + 1, cy + 3, 5, 5);
-  ctx.fillRect(cx - 2, cy + 5, 5, 5);
+  ctx.fillRect(cx - 6, cy + 2, 6, 6);
+  ctx.fillRect(cx + 1, cy + 3, 6, 6);
+  ctx.fillRect(cx - 2, cy + 6, 6, 6);
 
-  // Sweeping layered palm fronds radiating from crown
+  // Sweeping layered palm fronds radiating from the tilted crown
   const fronds: Array<[number, number, number, string]> = [
-    [-38, -8, 16, '#0d6e4a'],
-    [-42, 8, 18, '#179e65'],
-    [-32, 22, 16, '#127d52'],
-    [-26, -24, 14, '#24cf80'],
-    [-6, -30, 12, '#34e890'],
-    [16, -26, 14, '#24cf80'],
-    [32, -12, 16, '#179e65'],
-    [34, 8, 18, '#127d52'],
-    [22, 22, 16, '#0d6e4a'],
+    [-44, -8 - crownTilt * 4, 20, '#0d6e4a'],
+    [-48, 10 - crownTilt * 3, 22, '#179e65'],
+    [-36, 26 - crownTilt * 2, 20, '#127d52'],
+    [-28, -28 - crownTilt * 2, 17, '#24cf80'],
+    [-4 + crownTilt * 8, -36, 15, '#34e890'],
+    [22 + crownTilt * 6, -28 + crownTilt * 4, 18, '#24cf80'],
+    [40 + crownTilt * 6, -12 + crownTilt * 6, 21, '#179e65'],
+    [44 + crownTilt * 4, 10 + crownTilt * 8, 24, '#127d52'],
+    [28 + crownTilt * 4, 28 + crownTilt * 6, 21, '#0d6e4a'],
   ];
 
   for (const [dx, dy, droop, color] of fronds) {
     ctx.fillStyle = color;
-    for (let s = 0; s <= 15; s++) {
-      const t = s / 15;
+    for (let s = 0; s <= 17; s++) {
+      const t = s / 17;
       const fx = Math.round(cx + dx * t);
       const fy = Math.round(cy + dy * t + t * t * droop);
-      const thickness = Math.max(2, Math.round((1 - t * 0.78) * 6));
+      const thickness = Math.max(2, Math.round((1 - t * 0.78) * 7));
       ctx.fillRect(fx, fy, thickness + 3, thickness);
-      // Leaflets hanging slightly below frond spine
       if (s > 3 && s % 2 === 0) {
-        ctx.fillRect(fx, fy + thickness, 2, Math.max(2, Math.round((1 - t) * 5)));
+        ctx.fillRect(fx, fy + thickness, 2, Math.max(2, Math.round((1 - t) * 6)));
       }
     }
   }
@@ -294,6 +318,372 @@ function createPineSprite(): HTMLCanvasElement {
       ],
       '#26bd80',
     );
+  }
+
+  return canvas;
+}
+
+/** Slender Mediterranean / Miami coastal cypress tree */
+function createCypressSprite(): HTMLCanvasElement {
+  const width = 44;
+  const height = 196;
+  const [canvas, ctx] = createCanvas(width, height);
+
+  // Trunk
+  ctx.fillStyle = '#381e15';
+  ctx.fillRect(18, 162, 8, 34);
+  ctx.fillStyle = '#5e3424';
+  ctx.fillRect(20, 162, 4, 34);
+
+  // Tall tapered columnar evergreen crown
+  const clusters: Array<[number, number, number, number]> = [
+    [22, 152, 16, 18],
+    [22, 128, 15, 22],
+    [22, 100, 13, 24],
+    [22, 72, 11, 24],
+    [22, 46, 8, 22],
+    [22, 24, 5, 18],
+  ];
+
+  for (const [cx, cy, rx, ry] of clusters) {
+    ctx.fillStyle = '#073b32';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#0f614e';
+    ctx.beginPath();
+    ctx.ellipse(cx - 2, cy - 2, Math.max(2, rx - 3), Math.max(4, ry - 3), 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#1f9c73';
+    ctx.beginPath();
+    ctx.ellipse(cx - 4, cy - 5, Math.max(1, rx * 0.45), Math.max(3, ry * 0.55), 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  return canvas;
+}
+
+/** Vibrant Miami flowering jacaranda / bougainvillea canopy tree */
+function createJacarandaSprite(): HTMLCanvasElement {
+  const width = 124;
+  const height = 156;
+  const [canvas, ctx] = createCanvas(width, height);
+
+  // Forked woody trunk & branches
+  ctx.fillStyle = '#3b211a';
+  ctx.fillRect(55, 86, 14, 70);
+  ctx.fillStyle = '#63382b';
+  ctx.fillRect(57, 86, 6, 70);
+  fillPoly(ctx, [[56, 100], [34, 72], [41, 68], [62, 92]], '#4a2920');
+  fillPoly(ctx, [[68, 100], [90, 72], [83, 68], [62, 92]], '#4a2920');
+
+  // Deep shadow canopy base
+  const shadowBlobs: Array<[number, number, number]> = [
+    [32, 66, 26],
+    [92, 66, 26],
+    [62, 48, 34],
+    [42, 44, 24],
+    [82, 44, 24],
+  ];
+  ctx.fillStyle = '#5c1452';
+  for (const [x, y, r] of shadowBlobs) {
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Lush midtone magenta/violet foliage
+  const midBlobs: Array<[number, number, number]> = [
+    [34, 60, 22],
+    [88, 60, 22],
+    [62, 42, 30],
+    [44, 38, 20],
+    [80, 38, 20],
+  ];
+  ctx.fillStyle = '#b82585';
+  for (const [x, y, r] of midBlobs) {
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Sunlit bright pink/lavender blossom clusters
+  const topBlobs: Array<[number, number, number, string]> = [
+    [58, 30, 18, '#ff4fa8'],
+    [38, 42, 14, '#ff4fa8'],
+    [80, 42, 14, '#e63d97'],
+    [52, 24, 10, '#ff9ad0'],
+    [72, 32, 9, '#ff9ad0'],
+    [34, 52, 9, '#ff73bd'],
+  ];
+  for (const [x, y, r, color] of topBlobs) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  return canvas;
+}
+
+/** Broad leafy tropical banyan / coastal shade tree */
+function createBanyanSprite(): HTMLCanvasElement {
+  const width = 136;
+  const height = 164;
+  const [canvas, ctx] = createCanvas(width, height);
+
+  // Broad gnarled trunk + hanging aerial roots
+  ctx.fillStyle = '#3b2218';
+  ctx.fillRect(58, 86, 20, 78);
+  ctx.fillStyle = '#69402e';
+  ctx.fillRect(61, 86, 8, 78);
+  // Aerial roots
+  ctx.fillStyle = '#4f2f22';
+  ctx.fillRect(42, 82, 3, 74);
+  ctx.fillRect(49, 88, 3, 66);
+  ctx.fillRect(88, 84, 3, 72);
+  ctx.fillRect(94, 90, 2, 62);
+
+  // Wide umbrella canopy layers
+  const layers: Array<[number, number, number, string]> = [
+    [34, 72, 28, '#094537'],
+    [102, 72, 28, '#094537'],
+    [68, 58, 38, '#094537'],
+    [36, 65, 24, '#117554'],
+    [100, 65, 24, '#117554'],
+    [68, 48, 34, '#168c62'],
+    [48, 42, 22, '#24b87a'],
+    [88, 44, 20, '#1fa36c'],
+    [66, 32, 22, '#34d68c'],
+    [54, 30, 12, '#6df0a8'],
+  ];
+  for (const [x, y, r, color] of layers) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  return canvas;
+}
+
+/** South Beach pastel pink & cream Art Deco Hotel facade */
+function createMiamiHotelSprite(): HTMLCanvasElement {
+  const width = 152;
+  const height = 216;
+  const [canvas, ctx] = createCanvas(width, height);
+
+  // Dark outline & stepped Art Deco silhouette
+  ctx.fillStyle = '#1b0d29';
+  ctx.fillRect(6, 36, 140, 180);
+  ctx.fillRect(28, 16, 96, 24);
+  ctx.fillRect(54, 4, 44, 16);
+
+  // Main pastel blush-pink stucco facade + cream vertical side wings
+  ctx.fillStyle = '#f2b8c9';
+  ctx.fillRect(9, 39, 134, 177);
+  ctx.fillStyle = '#fff0e8';
+  ctx.fillRect(9, 39, 26, 177);
+  ctx.fillRect(117, 39, 26, 177);
+
+  // Stepped Art Deco crown & central racing fin tower
+  ctx.fillStyle = '#ffd9e4';
+  ctx.fillRect(31, 19, 90, 22);
+  ctx.fillStyle = '#fff5f0';
+  ctx.fillRect(57, 7, 38, 16);
+  // Vertical Deco fluted speed fins
+  ctx.fillStyle = '#d989a6';
+  ctx.fillRect(68, 7, 4, 34);
+  ctx.fillRect(74, 7, 4, 34);
+  ctx.fillRect(80, 7, 4, 34);
+
+  // Glowing cyan & hot-pink neon roofline accents
+  ctx.fillStyle = '#2cf6ff';
+  ctx.fillRect(9, 39, 134, 3);
+  ctx.fillRect(31, 19, 90, 3);
+  ctx.fillStyle = '#ff2a85';
+  ctx.fillRect(9, 44, 134, 2);
+  ctx.fillRect(57, 7, 38, 2);
+
+  // Recessed Art Deco window grid with eyebrow sunshades & warm sunset glow
+  for (let row = 0; row < 4; row++) {
+    const wy = 56 + row * 28;
+    // Horizontal pastel Deco eyebrow ledge
+    ctx.fillStyle = '#fff7f2';
+    ctx.fillRect(14, wy - 4, 124, 3);
+    ctx.fillStyle = '#c9859f';
+    ctx.fillRect(14, wy - 1, 124, 2);
+
+    for (let col = 0; col < 5; col++) {
+      const wx = 18 + col * 24;
+      const lit = (row * 5 + col) % 3 !== 0;
+      ctx.fillStyle = '#24183d';
+      ctx.fillRect(wx, wy, 18, 17);
+      ctx.fillStyle = lit ? '#ffcf6b' : '#266d85';
+      ctx.fillRect(wx + 2, wy + 2, 14, 13);
+      // Window reflection highlight
+      ctx.fillStyle = lit ? '#fff5b8' : '#6be6ff';
+      ctx.fillRect(wx + 3, wy + 3, 5, 4);
+    }
+  }
+
+  // Ground-floor pastel turquoise lobby & curved Art Deco awning
+  ctx.fillStyle = '#1b0d29';
+  ctx.fillRect(16, 168, 120, 48);
+  ctx.fillStyle = '#24a8b8';
+  ctx.fillRect(19, 171, 114, 45);
+  // Glowing glass entrance doors
+  ctx.fillStyle = '#ffe985';
+  ctx.fillRect(54, 184, 44, 32);
+  ctx.fillStyle = '#201433';
+  ctx.fillRect(75, 184, 2, 32);
+
+  // Neon HOTEL marquee overhang
+  ctx.fillStyle = '#180a2b';
+  ctx.fillRect(32, 158, 88, 22);
+  ctx.fillStyle = '#ff2a85';
+  ctx.fillRect(34, 160, 84, 18);
+  ctx.fillStyle = '#180a2b';
+  ctx.fillRect(36, 162, 80, 14);
+  ctx.font = 'bold 12px ui-monospace, Menlo, Consolas, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#2cf6ff';
+  ctx.fillText('PALM HOTEL', width / 2, 169);
+
+  return canvas;
+}
+
+/** Streamline Moderne Miami neon beach club & diner facade */
+function createMiamiClubSprite(): HTMLCanvasElement {
+  const width = 172;
+  const height = 166;
+  const [canvas, ctx] = createCanvas(width, height);
+
+  // Soaring hot-pink neon vertical blade fin on the left roof
+  ctx.fillStyle = '#190b29';
+  ctx.fillRect(22, 4, 22, 56);
+  ctx.fillStyle = '#ff2a85';
+  ctx.fillRect(25, 7, 16, 50);
+  ctx.fillStyle = '#fff2f7';
+  ctx.fillRect(31, 11, 4, 42);
+
+  // Main Streamline Moderne pastel mint/aqua stucco body
+  ctx.fillStyle = '#190b29';
+  ctx.fillRect(6, 52, 160, 114);
+  ctx.fillStyle = '#9cf0e8';
+  ctx.fillRect(9, 55, 154, 111);
+  // Cream upper frieze band
+  ctx.fillStyle = '#fff5ec';
+  ctx.fillRect(9, 55, 154, 24);
+
+  // Triple wraparound neon speed stripes
+  ctx.fillStyle = '#ff2a85';
+  ctx.fillRect(9, 55, 154, 4);
+  ctx.fillStyle = '#2cf6ff';
+  ctx.fillRect(9, 61, 154, 3);
+  ctx.fillStyle = '#ffe96b';
+  ctx.fillRect(9, 77, 154, 3);
+
+  // Illuminated glass-block corner columns
+  for (const gx of [14, 142]) {
+    ctx.fillStyle = '#1c536e';
+    ctx.fillRect(gx, 84, 16, 82);
+    for (let by = 86; by < 162; by += 8) {
+      ctx.fillStyle = '#75f7ff';
+      ctx.fillRect(gx + 2, by, 5, 6);
+      ctx.fillRect(gx + 9, by, 5, 6);
+    }
+  }
+
+  // Bold neon CLUB 86 marquee sign
+  ctx.fillStyle = '#180a2e';
+  ctx.fillRect(46, 26, 108, 30);
+  ctx.fillStyle = '#2cf6ff';
+  ctx.fillRect(48, 28, 104, 26);
+  ctx.fillStyle = '#180a2e';
+  ctx.fillRect(51, 31, 98, 20);
+  ctx.font = 'bold 14px ui-monospace, Menlo, Consolas, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ff4fa3';
+  ctx.fillText('CLUB 86', 100, 41);
+
+  // Striped coral & white beach club awning
+  const awningY = 92;
+  for (let i = 0; i < 10; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#ff5978' : '#fff7f2';
+    ctx.fillRect(36 + i * 10, awningY, 10, 14);
+  }
+  ctx.fillStyle = '#190b29';
+  ctx.fillRect(36, awningY + 14, 100, 3);
+
+  // Warm neon-lit lounge windows & entrance underneath awning
+  ctx.fillStyle = '#1e1036';
+  ctx.fillRect(36, 109, 100, 57);
+  ctx.fillStyle = '#ff6b9d';
+  ctx.fillRect(40, 114, 28, 32);
+  ctx.fillStyle = '#ffe985';
+  ctx.fillRect(72, 118, 28, 48);
+  ctx.fillStyle = '#2cf6ff';
+  ctx.fillRect(104, 114, 28, 32);
+
+  return canvas;
+}
+
+/** Tall sunset pastel coral & glass Miami beachfront condo tower */
+function createMiamiTowerSprite(): HTMLCanvasElement {
+  const width = 136;
+  const height = 272;
+  const [canvas, ctx] = createCanvas(width, height);
+
+  // Rooftop antenna spire & penthouse crown
+  ctx.fillStyle = '#2cf6ff';
+  ctx.fillRect(66, 2, 4, 22);
+  ctx.fillStyle = '#190b29';
+  ctx.fillRect(28, 22, 80, 22);
+  ctx.fillStyle = '#ffd0b8';
+  ctx.fillRect(31, 25, 74, 19);
+  ctx.fillStyle = '#ff2a85';
+  ctx.fillRect(31, 25, 74, 3);
+
+  // Main towering coral-cream facade with darker right-side depth bevel
+  ctx.fillStyle = '#190b29';
+  ctx.fillRect(8, 42, 120, 230);
+  ctx.fillStyle = '#f7c3b2';
+  ctx.fillRect(11, 45, 92, 227);
+  ctx.fillStyle = '#c47b8c';
+  ctx.fillRect(103, 45, 22, 227);
+
+  // Neon cyan rooftop rim
+  ctx.fillStyle = '#2cf6ff';
+  ctx.fillRect(11, 45, 114, 3);
+
+  // 8 stories of wraparound white Deco balconies & tinted sunset glass
+  for (let floor = 0; floor < 8; floor++) {
+    const fy = 56 + floor * 26;
+    // Tinted glass windows
+    for (let col = 0; col < 3; col++) {
+      const wx = 17 + col * 28;
+      const warm = (floor + col) % 3 === 0;
+      ctx.fillStyle = '#22163b';
+      ctx.fillRect(wx, fy, 22, 14);
+      ctx.fillStyle = warm ? '#ffd973' : '#2f8fa8';
+      ctx.fillRect(wx + 2, fy + 2, 18, 10);
+      ctx.fillStyle = warm ? '#fff8c4' : '#82f2ff';
+      ctx.fillRect(wx + 3, fy + 3, 6, 3);
+    }
+    // Side bevel window slit
+    ctx.fillStyle = floor % 2 === 0 ? '#ffe985' : '#265c78';
+    ctx.fillRect(108, fy + 2, 12, 10);
+
+    // Crisp white concrete balcony slab + shadow underside
+    ctx.fillStyle = '#fff5f0';
+    ctx.fillRect(11, fy + 14, 92, 5);
+    ctx.fillStyle = '#d197a6';
+    ctx.fillRect(11, fy + 19, 92, 2);
   }
 
   return canvas;
@@ -522,11 +912,46 @@ function createColumnSprite(): HTMLCanvasElement {
 
 /** Build all procedural retro sprites synchronously on offscreen canvases */
 export function buildSpriteAtlas(): SpriteAtlas {
+  const uprightPalm: PalmVariantConfig = {
+    width: 112,
+    height: 360,
+    baseX: 46,
+    leanX: 16,
+    curvePower: 1.0,
+    crownTilt: 0.15,
+  };
+  const archPalm: PalmVariantConfig = {
+    width: 152,
+    height: 350,
+    baseX: 38,
+    leanX: 54,
+    curvePower: 1.25,
+    crownTilt: 0.6,
+  };
+  const overhangPalm: PalmVariantConfig = {
+    width: 196,
+    height: 340,
+    baseX: 34,
+    leanX: 94,
+    curvePower: 1.45,
+    crownTilt: 1.0,
+  };
+
   const props: Record<RoadsideSpriteKind, HTMLCanvasElement> = {
-    palmLeft: createPalmSprite(false),
-    palmRight: createPalmSprite(true),
+    palmLeftUpright: createPalmSprite(false, uprightPalm),
+    palmRightUpright: createPalmSprite(true, uprightPalm),
+    palmLeftArch: createPalmSprite(false, archPalm),
+    palmRightArch: createPalmSprite(true, archPalm),
+    palmLeftOverhang: createPalmSprite(false, overhangPalm),
+    palmRightOverhang: createPalmSprite(true, overhangPalm),
     pine: createPineSprite(),
+    cypress: createCypressSprite(),
+    jacaranda: createJacarandaSprite(),
+    banyan: createBanyanSprite(),
     bush: createBushSprite(),
+    miamiHotel: createMiamiHotelSprite(),
+    miamiClub: createMiamiClubSprite(),
+    miamiTower: createMiamiTowerSprite(),
     billboardTurbo: createBillboardTurboSprite(),
     billboardSynth: createBillboardSynthSprite(),
     billboardBeach: createBillboardBeachSprite(),

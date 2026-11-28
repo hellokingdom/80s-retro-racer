@@ -26,10 +26,20 @@ export interface SegmentPoint {
 }
 
 export type RoadsideSpriteKind =
-  | 'palmLeft'
-  | 'palmRight'
+  | 'palmLeftUpright'
+  | 'palmRightUpright'
+  | 'palmLeftArch'
+  | 'palmRightArch'
+  | 'palmLeftOverhang'
+  | 'palmRightOverhang'
   | 'pine'
+  | 'cypress'
+  | 'jacaranda'
+  | 'banyan'
   | 'bush'
+  | 'miamiHotel'
+  | 'miamiClub'
+  | 'miamiTower'
   | 'billboardTurbo'
   | 'billboardSynth'
   | 'billboardBeach'
