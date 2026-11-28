@@ -45,7 +45,10 @@ export type RoadsideSpriteKind =
   | 'billboardBeach'
   | 'chevronLeft'
   | 'chevronRight'
-  | 'column';
+  | 'column'
+  | 'forkGantry'
+  | 'beachUmbrella'
+  | 'lifeguardTower';
 
 export interface RoadsideSprite {
   kind: RoadsideSpriteKind;
@@ -70,12 +73,30 @@ export interface RoadSegment {
   /** Per-zone alternating ground/verge colors so upcoming zones are visible ahead */
   grassLight: string;
   grassDark: string;
+  /** 0..1 how far the road has split into two (0 = single road, 1 = fully forked) */
+  fork: number;
+  /** Sideways shift of the road centre in road-half-width units (used where a branch peels away) */
+  lateral: number;
+  /** Which side of the road has open sea (0 = none) */
+  waterSide: -1 | 0 | 1;
+  /** Misty forest zone (drives fog overlay) */
+  foggy: boolean;
   sprites: RoadsideSprite[];
 }
 
-export interface Track {
+/** Track is a graph of routes: trunk -> (forest | beach) -> merge -> trunk */
+export type RouteId = 'trunk' | 'forest' | 'beach' | 'merge';
+export type ForkChoice = 'forest' | 'beach';
+
+export interface Route {
+  id: RouteId;
   segments: RoadSegment[];
+  /** Length in world Z units */
   length: number;
+}
+
+export interface Track {
+  routes: Record<RouteId, Route>;
 }
 
 export interface InputState {
@@ -107,7 +128,13 @@ export interface SkidMark {
 }
 
 export interface GameState {
-  /** Player forward distance along the track (world Z units) */
+  /** Route the player is currently on */
+  routeId: RouteId;
+  /** Branch the road ahead will take at the fork (follows which side the player leans to) */
+  forkChoice: ForkChoice;
+  /** 0..1 smoothed fog amount for misty forest zones */
+  fogMix: number;
+  /** Player forward distance along the current route (world Z units) */
   position: number;
   /** Normalized lateral position (-1 = left edge, 0 = center, +1 = right edge) */
   playerX: number;

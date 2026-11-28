@@ -22,6 +22,7 @@ import {
   DRIFT_MIN_SPEED_RATIO,
   DRIFT_STEER_MULT,
   FIXED_DT,
+  FORK_SEPARATION,
   MAX_SPEED,
   OFF_ROAD_DECEL,
   OFF_ROAD_LIMIT,
@@ -31,6 +32,7 @@ import {
   STEER_SPEED,
 } from './engine/constants';
 import { computeAutopilot } from './engine/autopilot';
+import { isOffRoad, nextRouteId } from './engine/route';
 import { InputController } from './engine/input';
 import { clamp } from './engine/projection';
 import { renderFrame } from './engine/renderer';
@@ -66,6 +68,9 @@ function bootstrap(): void {
   const track = buildDemoTrack();
 
   const state: GameState = {
+    routeId: 'trunk',
+    forkChoice: 'beach',
+    fogMix: 0,
     position: 0,
     playerX: 0,
     lateralVelocity: 0,
@@ -145,10 +150,24 @@ function stepSimulation(
 ): void {
   state.time += dt;
 
-  const segIndex = Math.floor(state.position / SEGMENT_LENGTH) % track.segments.length;
-  const currentSegment = track.segments[segIndex];
+  const route = track.routes[state.routeId];
+  const segIndex = Math.floor(state.position / SEGMENT_LENGTH) % route.segments.length;
+  const currentSegment = route.segments[segIndex];
+
+  // At the fork the road ahead follows whichever side the player leans to
+  // (autopilot alternates: forest on odd laps, beach on even laps)
+  if (state.routeId === 'trunk' && currentSegment.fork > 0.25) {
+    if (state.autopilot) {
+      state.forkChoice = state.lap % 2 === 1 ? 'forest' : 'beach';
+    } else if (state.playerX < -0.5) {
+      state.forkChoice = 'forest';
+    } else if (state.playerX > 0.5) {
+      state.forkChoice = 'beach';
+    }
+  }
+  state.fogMix += ((currentSegment.foggy ? 1 : 0) - state.fogMix) * Math.min(1, dt * 1.5);
   const speedRatio = clamp(state.speed / MAX_SPEED, 0, 1.2);
-  const offRoad = Math.abs(state.playerX) > 1.03;
+  const offRoad = isOffRoad(state.playerX, currentSegment);
 
   // --- 1. Determine Effective Controls (Manual vs. Stylish Autopilot) ---
   let rawSteer = 0;
@@ -256,9 +275,14 @@ function stepSimulation(
   state.speed = clamp(state.speed, 0, topSpeed);
 
   state.position += state.speed * dt;
-  while (state.position >= track.length) {
-    state.position -= track.length;
-    state.lap += 1;
+  while (state.position >= track.routes[state.routeId].length) {
+    state.position -= track.routes[state.routeId].length;
+    if (state.routeId === 'merge') {
+      state.lap += 1;
+    }
+    state.routeId = nextRouteId(state.routeId, state.forkChoice);
+    // New road's centre line may be shifted sideways; keep the car where it is in the world
+    state.playerX -= track.routes[state.routeId].segments[0].lateral;
   }
 
   // --- 4. Lateral Steering, Drift Arc & Centrifugal Momentum ---
@@ -279,8 +303,9 @@ function stepSimulation(
   const responseRate = state.driftDir !== 0 ? 5.2 : 10.5;
   state.lateralVelocity += (targetLatVel - centrifugal - state.lateralVelocity) * Math.min(1, dt * responseRate);
 
-  state.playerX = clamp(state.playerX + state.lateralVelocity * dt, -2.0, 2.0);
-  if (Math.abs(state.playerX) >= 1.99) {
+  const xLimit = 2.0 + FORK_SEPARATION * currentSegment.fork;
+  state.playerX = clamp(state.playerX + state.lateralVelocity * dt, -xLimit, xLimit);
+  if (Math.abs(state.playerX) >= xLimit - 0.01) {
     state.lateralVelocity *= 0.4;
   }
 

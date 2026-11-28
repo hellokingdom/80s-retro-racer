@@ -59,3 +59,10 @@ export const DAY_CYCLE_SECONDS = 120;
  */
 export const CAR_WIDTH_SCALE = 0.9;
 export const CAR_HEIGHT_SCALE = 0.9 * 1.15;
+
+/**
+ * Fork: at full split the two roads' centre lines sit this many road-half-widths either
+ * side of the trunk centre line (roads are 1 half-width each, so the gap between them is
+ * 2 * (FORK_SEPARATION - 1)).
+ */
+export const FORK_SEPARATION = 1.7;

@@ -1,5 +1,5 @@
 import { yawToFrameIndex } from '../assets/carSprite';
-import type { GameState, RoadSegment, SpriteAtlas, Track } from '../types';
+import type { GameState, RoadSegment, RouteId, SpriteAtlas, Track } from '../types';
 import {
   CAMERA_DEPTH,
   CAMERA_HEIGHT,
@@ -7,6 +7,7 @@ import {
   CAR_WIDTH_SCALE,
   DRAW_DISTANCE,
   DRIFT_BOOST_THRESHOLD,
+  FORK_SEPARATION,
   MAX_SPEED,
   PLAYER_Z,
   ROAD_HALF_WIDTH,
@@ -17,6 +18,7 @@ import {
   SPRITE_WORLD_SCALE,
 } from './constants';
 import { getAtmosphere } from './daynight';
+import { segmentAt } from './route';
 import type { Atmosphere } from './daynight';
 import { clamp, lerp, projectPoint } from './projection';
 
@@ -35,12 +37,19 @@ export function renderFrame(
   state: GameState,
   sprites: SpriteAtlas,
 ): void {
-  const { segments, length: trackLength } = track;
+  const route = track.routes[state.routeId];
+  const segments = route.segments;
   const baseIndex = Math.floor(state.position / SEGMENT_LENGTH) % segments.length;
   const baseSegment = segments[baseIndex];
+  // Camera follows the road centre where a branch peels sideways
+  const nextOnRoute = segments[baseIndex + 1];
+
   const basePercent = (state.position % SEGMENT_LENGTH) / SEGMENT_LENGTH;
 
   const playerY = lerp(baseSegment.p1.world.y, baseSegment.p2.world.y, basePercent);
+  const cameraLateral = nextOnRoute
+    ? lerp(baseSegment.lateral, nextOnRoute.lateral, basePercent)
+    : baseSegment.lateral;
   const slope = (baseSegment.p2.world.y - baseSegment.p1.world.y) / SEGMENT_LENGTH;
   const horizonShift = clamp(slope * 36, -44, 44);
 
@@ -49,60 +58,127 @@ export function renderFrame(
   renderBackdrop(ctx, sprites, state, horizonShift, atmosphere);
 
   // 3. Project & Render Road Using Horizontal Slices of the Road Sprite
-  let curveX = 0;
-  let curveDx = -(baseSegment.curve * basePercent);
-  let maxY = SCREEN_HEIGHT;
+  const camX = (state.playerX + cameraLateral) * ROAD_HALF_WIDTH;
+  const camY = playerY + CAMERA_HEIGHT;
+  const entries: StrandEntry[] = [];
 
-  const renderedSegments: RoadSegment[] = [];
-
-  for (let n = 0; n < DRAW_DISTANCE; n++) {
-    const seg = segments[(baseIndex + n) % segments.length];
-    const looped = seg.index < baseIndex;
-    const camZ = state.position - (looped ? trackLength : 0);
-
-    projectPoint(
-      seg.p1,
-      state.playerX * ROAD_HALF_WIDTH - curveX,
-      playerY + CAMERA_HEIGHT,
-      camZ,
-      CAMERA_DEPTH,
-      SCREEN_WIDTH,
-      SCREEN_HEIGHT,
-      ROAD_HALF_WIDTH,
-    );
-    projectPoint(
-      seg.p2,
-      state.playerX * ROAD_HALF_WIDTH - curveX - curveDx,
-      playerY + CAMERA_HEIGHT,
-      camZ,
-      CAMERA_DEPTH,
-      SCREEN_WIDTH,
-      SCREEN_HEIGHT,
-      ROAD_HALF_WIDTH,
-    );
-
-    curveX += curveDx;
-    curveDx += seg.curve;
-
-    seg.clip = maxY;
-    renderedSegments.push(seg);
-
-    if (
-      seg.p1.camera.z <= CAMERA_DEPTH ||
-      seg.p2.screen.y >= seg.p1.screen.y ||
-      seg.p2.screen.y >= maxY
-    ) {
-      continue;
-    }
-
-    renderRoadSegmentFromSprite(ctx, seg, maxY, sprites);
-    maxY = seg.p2.screen.y;
+  interface Cursor {
+    curveX: number;
+    curveDx: number;
+    maxY: number;
   }
 
+  /** Projects and paints one road strand near-to-far, hiding anything behind hills. */
+  const walkStrand = (
+    getSeg: (n: number) => RoadSegment | undefined,
+    fromN: number,
+    start: Cursor,
+    ground: GroundFill,
+    shiftFor?: (n: number, seg: RoadSegment) => [number, number],
+    onStep?: (n: number, cursor: Cursor) => void,
+  ): void => {
+    const cursor = { ...start };
+    for (let n = fromN; n < DRAW_DISTANCE; n++) {
+      const seg = getSeg(n);
+      if (!seg) break;
+      onStep?.(n, cursor);
+
+      // Distance ahead is n segments minus how far we are into the current one,
+      // regardless of which route the segment belongs to
+      const camZ = seg.p1.world.z - (n - basePercent) * SEGMENT_LENGTH;
+      const [shift1, shift2] = shiftFor ? shiftFor(n, seg) : [0, 0];
+
+      projectPoint(
+        seg.p1,
+        camX - cursor.curveX - shift1,
+        camY,
+        camZ,
+        CAMERA_DEPTH,
+        SCREEN_WIDTH,
+        SCREEN_HEIGHT,
+        ROAD_HALF_WIDTH,
+      );
+      projectPoint(
+        seg.p2,
+        camX - cursor.curveX - cursor.curveDx - shift2,
+        camY,
+        camZ,
+        CAMERA_DEPTH,
+        SCREEN_WIDTH,
+        SCREEN_HEIGHT,
+        ROAD_HALF_WIDTH,
+      );
+
+      cursor.curveX += cursor.curveDx;
+      cursor.curveDx += seg.curve;
+
+      seg.clip = cursor.maxY;
+      entries.push({ seg, n });
+
+      if (
+        seg.p1.camera.z <= CAMERA_DEPTH ||
+        seg.p2.screen.y >= seg.p1.screen.y ||
+        seg.p2.screen.y >= cursor.maxY
+      ) {
+        continue;
+      }
+
+      renderRoadSegmentFromSprite(
+        ctx,
+        seg,
+        cursor.maxY,
+        sprites,
+        ground === 'full' ? 'full' : { side: ground.side, partner: ground.partner(n) },
+      );
+      cursor.maxY = seg.p2.screen.y;
+    }
+  };
+
+  const startCursor: Cursor = { curveX: 0, curveDx: -(baseSegment.curve * basePercent), maxY: SCREEN_HEIGHT };
+
+  // Where (in segments ahead) the trunk ends and the two branches begin
+  const junctionN = state.routeId === 'trunk' ? segments.length - baseIndex : Infinity;
+  let junctionCursor: Cursor | null = null;
+  const chosen = (n: number): RoadSegment => segmentAt(track, state.routeId, baseIndex + n, state.forkChoice);
+
+  walkStrand(chosen, 0, startCursor, 'full', undefined, (n, cursor) => {
+    if (n === junctionN) junctionCursor = { ...cursor };
+  });
+
+  // The branch not being followed keeps going, so the fork is visible from the trunk
+  if (junctionCursor && junctionN < DRAW_DISTANCE) {
+    const altId: RouteId = state.forkChoice === 'forest' ? 'beach' : 'forest';
+    const alt = track.routes[altId].segments;
+    const altSide = altId === 'forest' ? -1 : 1;
+    const separation = (k: number): number =>
+      2 * FORK_SEPARATION + ALT_DIVERGE * smoothstep(k / ALT_DIVERGE_LENGTH);
+    const lateralOf = (n: number): number => chosen(n).lateral;
+
+    walkStrand(
+      (n) => alt[n - junctionN],
+      junctionN,
+      junctionCursor,
+      { side: altSide, partner: (n) => chosen(n) },
+      (n, seg) => {
+        // Keep the unfollowed road swinging away from the followed one
+        const k = n - junctionN;
+        const next = alt[k + 1];
+        const want1 = (lateralOf(n) + altSide * separation(k)) * ROAD_HALF_WIDTH;
+        const want2 = (lateralOf(n + 1) + altSide * separation(k + 1)) * ROAD_HALF_WIDTH;
+        return [
+          want1 - seg.p1.world.x,
+          want2 - (next ? next.lateral * ROAD_HALF_WIDTH : seg.p2.world.x),
+        ];
+      },
+    );
+  }
+
+  // Farthest first so nearer scenery covers distant scenery, across both strands
+  entries.sort((a, b) => b.n - a.n);
+
   // 4. Back-to-Front Roadside Sprites ahead of the player car
-  for (let i = renderedSegments.length - 1; i >= 1; i--) {
-    const seg = renderedSegments[i];
-    if (seg.sprites.length === 0 || seg.p1.camera.z < PLAYER_Z) continue;
+  for (const { seg, n } of entries) {
+    if (n < 1 || seg.sprites.length === 0 || seg.p1.camera.z < PLAYER_Z) continue;
     renderSegmentSprites(ctx, seg, sprites);
   }
 
@@ -113,9 +189,10 @@ export function renderFrame(
   renderParticles(ctx, state, 'front');
 
   // Very close roadside sprites passing between the car and camera
-  for (let i = Math.min(renderedSegments.length - 1, 6); i >= 1; i--) {
-    const seg = renderedSegments[i];
+  for (const { seg, n } of entries) {
     if (
+      n < 1 ||
+      n > 6 ||
       seg.sprites.length === 0 ||
       seg.p1.camera.z >= PLAYER_Z ||
       seg.p1.camera.z <= CAMERA_DEPTH * 220
@@ -123,6 +200,19 @@ export function renderFrame(
       continue;
     }
     renderSegmentSprites(ctx, seg, sprites);
+  }
+
+  // Forest mist
+  if (state.fogMix > 0.01) {
+    const horizonY = Math.round(SCREEN_HEIGHT * 0.5 + horizonShift);
+    const mist = ctx.createLinearGradient(0, horizonY - 90, 0, horizonY + 150);
+    mist.addColorStop(0, 'rgba(150, 210, 190, 0)');
+    mist.addColorStop(0.45, `rgba(150, 210, 190, ${(0.34 * state.fogMix).toFixed(3)})`);
+    mist.addColorStop(1, 'rgba(150, 210, 190, 0)');
+    ctx.fillStyle = mist;
+    ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+    ctx.fillStyle = `rgba(4, 28, 22, ${(0.3 * state.fogMix).toFixed(3)})`;
+    ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
   }
 
   // Day/night colour grade over the whole scene (HUD stays unaffected)
@@ -148,6 +238,22 @@ const TREE_KINDS: ReadonlySet<string> = new Set([
   'jacaranda',
   'banyan',
 ]);
+
+interface StrandEntry {
+  seg: RoadSegment;
+  n: number;
+}
+
+/** How the ground behind a road is filled: whole width, or only on one side of a partner road */
+type GroundFill = 'full' | { side: -1 | 1; partner: (n: number) => RoadSegment };
+
+/** The branch you're not following swings this much further away from the one you are */
+const ALT_DIVERGE = 3.0;
+const ALT_DIVERGE_LENGTH = 100;
+const smoothstep = (t: number): number => {
+  const c = Math.min(1, Math.max(0, t));
+  return c * c * (3 - 2 * c);
+};
 
 function renderSegmentSprites(
   ctx: CanvasRenderingContext2D,
@@ -194,11 +300,22 @@ function renderSegmentSprites(
   }
 }
 
+/** Asphalt strip inside the edge lines, as a fraction of the road half-width */
+const ASPHALT_RATIO = 0.94;
+
+/** Sea starts this many road-half-widths from the road centre */
+const WATER_EDGE = 3.4;
+const SEA_LIGHT = '#22c3e6';
+const SEA_DARK = '#1aa8d0';
+const FOAM_LIGHT = '#f2fdff';
+const FOAM_DARK = '#c7f0f7';
+
 function renderRoadSegmentFromSprite(
   ctx: CanvasRenderingContext2D,
   seg: RoadSegment,
   clipY: number,
   sprites: SpriteAtlas,
+  ground: 'full' | { side: -1 | 1; partner: RoadSegment },
 ): void {
   const yTop = Math.max(0, Math.floor(seg.p2.screen.y));
   const yBottom = Math.min(SCREEN_HEIGHT, Math.ceil(Math.min(seg.p1.screen.y, clipY)));
@@ -210,7 +327,21 @@ function renderRoadSegmentFromSprite(
   const grassColor = seg.isLight ? seg.grassLight : seg.grassDark;
 
   ctx.fillStyle = grassColor;
-  ctx.fillRect(0, yTop, SCREEN_WIDTH, yBottom - yTop);
+  if (ground === 'full') {
+    ctx.fillRect(0, yTop, SCREEN_WIDTH, yBottom - yTop);
+  } else {
+    // Only this road's side of the screen, split halfway between the two roads
+    const midNear = (seg.p1.screen.x + ground.partner.p1.screen.x) / 2;
+    const midFar = (seg.p2.screen.x + ground.partner.p2.screen.x) / 2;
+    const edgeFar = SCREEN_WIDTH * (ground.side > 0 ? 1 : 0);
+    ctx.beginPath();
+    ctx.moveTo(midFar, yTop);
+    ctx.lineTo(edgeFar, yTop);
+    ctx.lineTo(edgeFar, yBottom);
+    ctx.lineTo(midNear, yBottom);
+    ctx.closePath();
+    ctx.fill();
+  }
 
   const spriteW = roadSprite.width;
   const spriteH = roadSprite.height;
@@ -221,18 +352,45 @@ function renderRoadSegmentFromSprite(
     const halfRoadW = lerp(seg.p2.screen.w, seg.p1.screen.w, t);
     const destHalfW = halfRoadW * ROAD_SPRITE_WIDTH_RATIO;
 
+    if (seg.waterSide !== 0) {
+      const edge = centerX + seg.waterSide * halfRoadW * WATER_EDGE;
+      const foamW = Math.max(1, halfRoadW * 0.07);
+      const x0 = seg.waterSide > 0 ? edge : 0;
+      const w = seg.waterSide > 0 ? SCREEN_WIDTH - edge : edge;
+      if (w > 0) {
+        ctx.fillStyle = seg.isLight ? SEA_LIGHT : SEA_DARK;
+        ctx.fillRect(x0, y, w, 1);
+        ctx.fillStyle = seg.isLight ? FOAM_LIGHT : FOAM_DARK;
+        ctx.fillRect(seg.waterSide > 0 ? edge : edge - foamW, y, foamW, 1);
+      }
+    }
+
     const srcY = Math.min(spriteH - 1, Math.floor(t * spriteH));
-    ctx.drawImage(
-      roadSprite,
-      0,
-      srcY,
-      spriteW,
-      1,
-      centerX - destHalfW,
-      y,
-      destHalfW * 2,
-      1,
-    );
+    const splitPx = seg.fork * FORK_SEPARATION * halfRoadW;
+
+    if (splitPx < 1) {
+      ctx.drawImage(roadSprite, 0, srcY, spriteW, 1, centerX - destHalfW, y, destHalfW * 2, 1);
+    } else {
+      // Two roads: shoulders and kerbs first, then both asphalt strips on top so that
+      // where the roads still overlap they read as one wider road
+      for (const dir of [-1, 1]) {
+        ctx.drawImage(roadSprite, 0, srcY, spriteW, 1, centerX + dir * splitPx - destHalfW, y, destHalfW * 2, 1);
+      }
+      const coreSrcHalf = (spriteW / 2) * (ASPHALT_RATIO / ROAD_SPRITE_WIDTH_RATIO);
+      for (const dir of [-1, 1]) {
+        ctx.drawImage(
+          roadSprite,
+          spriteW / 2 - coreSrcHalf,
+          srcY,
+          coreSrcHalf * 2,
+          1,
+          centerX + dir * splitPx - halfRoadW * ASPHALT_RATIO,
+          y,
+          halfRoadW * ASPHALT_RATIO * 2,
+          1,
+        );
+      }
+    }
   }
 }
 

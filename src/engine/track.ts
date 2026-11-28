@@ -1,11 +1,13 @@
 import type {
+  Route,
+  RouteId,
   RoadSegment,
   RoadsideSprite,
   RoadsideSpriteKind,
   SegmentPoint,
   Track,
 } from '../types';
-import { RUMBLE_LENGTH, SEGMENT_LENGTH } from './constants';
+import { FORK_SEPARATION, ROAD_HALF_WIDTH, RUMBLE_LENGTH, SEGMENT_LENGTH } from './constants';
 import { easeIn, easeInOut, easeOut } from './projection';
 
 type ZoneId =
@@ -15,13 +17,20 @@ type ZoneId =
   | 'blossomHills'
   | 'cypressCanyon'
   | 'midtownStrip'
-  | 'sunsetPromenade';
+  | 'sunsetPromenade'
+  | 'fork'
+  | 'deepForest'
+  | 'miamiBeach';
 
 interface ZoneStyle {
   id: ZoneId;
   name: string;
   grassLight: string;
   grassDark: string;
+  /** Open sea on this side of the road */
+  waterSide?: -1 | 1;
+  /** Misty zone */
+  foggy?: boolean;
 }
 
 const ZONES: Record<ZoneId, ZoneStyle> = {
@@ -67,6 +76,38 @@ const ZONES: Record<ZoneId, ZoneStyle> = {
     grassLight: '#1f5a63',
     grassDark: '#184850',
   },
+  fork: {
+    id: 'fork',
+    name: 'THE FORK',
+    grassLight: '#1d5a4a',
+    grassDark: '#174a3c',
+  },
+  deepForest: {
+    id: 'deepForest',
+    name: 'DEEP FOREST',
+    grassLight: '#0e3a26',
+    grassDark: '#0a2c1d',
+    foggy: true,
+  },
+  miamiBeach: {
+    id: 'miamiBeach',
+    name: 'MIAMI BEACH',
+    grassLight: '#ecd092',
+    grassDark: '#dfc07f',
+    waterSide: 1,
+  },
+};
+
+/** Fork geometry (segments) */
+const FORK_LENGTH = 450;
+/** The single road stays whole for this long, then splits smoothly over FORK_SPLIT_LENGTH */
+const FORK_WHOLE_LENGTH = 60;
+const FORK_SPLIT_LENGTH = 340;
+/** Each branch starts centred on its own road, then eases to the centre line */
+const BRANCH_PEEL_LENGTH = 50;
+const smoothstep = (t: number): number => {
+  const c = Math.min(1, Math.max(0, t));
+  return c * c * (3 - 2 * c);
 };
 
 interface ZoneSpan {
@@ -93,10 +134,51 @@ class TrackBuilder {
   private readonly segments: RoadSegment[] = [];
   private readonly spans: ZoneSpan[] = [];
 
+  constructor(
+    private readonly routeId: RouteId,
+    private readonly startY = 0,
+  ) {}
+
   private lastY(): number {
     return this.segments.length === 0
-      ? 0
+      ? this.startY
       : this.segments[this.segments.length - 1].p2.world.y;
+  }
+
+  currentY(): number {
+    return this.lastY();
+  }
+
+  /** Adds a section whose hill delta lands exactly on `targetY`. */
+  addSectionToY(
+    zoneId: ZoneId,
+    enter: number,
+    hold: number,
+    leave: number,
+    curve: number,
+    targetY: number,
+  ): this {
+    return this.addSection(zoneId, enter, hold, leave, curve, (targetY - this.lastY()) / SEGMENT_LENGTH);
+  }
+
+  /**
+   * Long fork approach: one straight road that gradually splits into two diverging roads.
+   */
+  addForkZone(): this {
+    const startIdx = this.segments.length;
+    this.addSection('fork', 0, FORK_LENGTH, 0, 0, 0);
+    for (let j = 0; j < FORK_LENGTH; j++) {
+      this.segments[startIdx + j].fork = smoothstep((j - FORK_WHOLE_LENGTH) / FORK_SPLIT_LENGTH);
+    }
+    return this;
+  }
+
+  /** Branch starts centred on its own fork road (`side` -1 left / +1 right), then eases in. */
+  peelFrom(side: -1 | 1): this {
+    for (let j = 0; j < Math.min(BRANCH_PEEL_LENGTH, this.segments.length); j++) {
+      this.segments[j].lateral = side * FORK_SEPARATION * (1 - smoothstep(j / BRANCH_PEEL_LENGTH));
+    }
+    return this;
   }
 
   private addSegment(curve: number, endY: number, zone: ZoneStyle): void {
@@ -112,6 +194,10 @@ class TrackBuilder {
       zoneName: zone.name,
       grassLight: zone.grassLight,
       grassDark: zone.grassDark,
+      fork: 0,
+      lateral: 0,
+      waterSide: zone.waterSide ?? 0,
+      foggy: zone.foggy ?? false,
       sprites: [],
     });
   }
@@ -462,14 +548,113 @@ class TrackBuilder {
         }
         break;
       }
+
+      case 'fork': {
+        // Long approach with big overhead signs; forest on the left, palms on the right
+        for (let i = start; i < end; i++) {
+          const local = i - start;
+          const split = FORK_SEPARATION * this.segments[i].fork;
+          if (local === 40 || local === 220 || local === 380) {
+            this.addSprite(i, { kind: 'forkGantry', offset: 0, scale: 1 });
+          }
+          if (local % 2 === 0) {
+            this.addSprite(i, {
+              kind: rand(i * 2.3) < 0.7 ? 'pine' : 'cypress',
+              offset: -(2.5 + split + rand(i * 3.1) * 2.4),
+              scale: 1.5 + rand(i * 4.7) * 0.6,
+            });
+            const p = this.pickPalm(1, i * 5.3);
+            this.addSprite(i, {
+              kind: p.kind,
+              offset: 2.5 + split + rand(i * 6.1) * 2.2 + p.extraOffset,
+              scale: 1.3 + rand(i * 7.7) * 0.5,
+            });
+          }
+          // Scrub on the island between the two roads
+          if (split > 1.2 && local % 4 === 0) {
+            this.addSprite(i, { kind: 'bush', offset: 0, scale: 1.1 });
+          }
+        }
+        break;
+      }
+
+      case 'deepForest': {
+        // Deep, dark, misty pine forest: layered walls of tall trees on both sides
+        for (let i = start; i < end; i++) {
+          const local = i - start;
+          if (local % 2 === 0) {
+            this.addSprite(i, { kind: rand(i * 2.1) < 0.7 ? 'pine' : 'cypress', offset: -1.6, scale: 1.2 });
+            this.addSprite(i, { kind: rand(i * 3.7) < 0.7 ? 'pine' : 'cypress', offset: 1.6, scale: 1.2 });
+          }
+          for (let layer = 0; layer < 3; layer++) {
+            if ((local + layer) % 2 === 0) {
+              const side: -1 | 1 = (local + layer) % 4 === 0 ? -1 : 1;
+              this.addSprite(i, {
+                kind: rand(i * 9.1 + layer) < 0.75 ? 'pine' : 'cypress',
+                offset: side * (2.7 + layer * 1.2 + rand(i * 4.3 + layer) * 0.9),
+                scale: 1.7 + rand(i * 5.9 + layer) * 0.8,
+              });
+            }
+          }
+          if (local % 5 === 2) {
+            this.addSprite(i, { kind: 'bush', offset: -(1.42 + rand(i * 11.3) * 0.3), scale: 1.1 });
+            this.addSprite(i, { kind: 'bush', offset: 1.42 + rand(i * 12.1) * 0.3, scale: 1.1 });
+          }
+        }
+        break;
+      }
+
+      case 'miamiBeach': {
+        // Sunny strip of sand with the sea on the right: umbrellas, lifeguard towers, shoreline palms, beach clubs
+        for (let i = start; i < end; i++) {
+          const local = i - start;
+          if (local % 2 === 0) {
+            const pL = this.pickPalm(-1, i * 2.9);
+            const pR = this.pickPalm(1, i * 3.3);
+            this.addSprite(i, { kind: pL.kind, offset: -(1.5 + pL.extraOffset), scale: 1.2 });
+            this.addSprite(i, { kind: pR.kind, offset: 1.5 + pR.extraOffset, scale: 1.2 });
+          }
+          if (local % 5 === 1) {
+            this.addSprite(i, {
+              kind: 'beachUmbrella',
+              offset: -(1.9 + rand(i * 4.1) * 0.9),
+              scale: 1.1 + rand(i * 5.3) * 0.4,
+            });
+            this.addSprite(i + 2, {
+              kind: 'beachUmbrella',
+              offset: 1.9 + rand(i * 6.7) * 0.9,
+              scale: 1.1 + rand(i * 7.9) * 0.4,
+            });
+          }
+          if (local % 18 === 9) {
+            this.addSprite(i, {
+              kind: 'lifeguardTower',
+              offset: local % 36 === 9 ? -2.5 : 2.5,
+              scale: 1.5,
+            });
+          }
+          if (local % 28 === 6) {
+            this.addSprite(i, { kind: 'miamiClub', offset: -(3.2 + rand(i * 8.3) * 0.4), scale: 1.7 });
+          } else if (local % 28 === 20) {
+            this.addSprite(i, { kind: 'miamiHotel', offset: -(3.4 + rand(i * 9.3) * 0.4), scale: 1.75 });
+          }
+          if (local % 7 === 3) {
+            const p = this.pickPalm(-1, i * 10.7);
+            this.addSprite(i, { kind: p.kind, offset: -(4.2 + rand(i * 11.9) * 1.6), scale: 1.4 });
+          }
+        }
+        break;
+      }
     }
   }
 
-  build(): Track {
+  build(options: { startFinish?: boolean } = {}): Route {
     // Start/finish neon archway pillars
-    for (const idx of [2, 6]) {
-      this.addSprite(idx, { kind: 'column', offset: -1.36, scale: 1.2 });
-      this.addSprite(idx, { kind: 'column', offset: 1.36, scale: 1.2 });
+    if (options.startFinish) {
+      for (const idx of [2, 6]) {
+        this.addSprite(idx, { kind: 'column', offset: -1.36, scale: 1.2 });
+        this.addSprite(idx, { kind: 'column', offset: 1.36, scale: 1.2 });
+      }
     }
 
     // Populate each distinct zone along the highway
@@ -479,7 +664,16 @@ class TrackBuilder {
 
     this.regularizeRoadsideTrees();
 
+    // Bake each road's sideways shift into its world-space points
+    for (let j = 0; j < this.segments.length; j++) {
+      const seg = this.segments[j];
+      const nextLateral = this.segments[j + 1]?.lateral ?? seg.lateral;
+      seg.p1.world.x = seg.lateral * ROAD_HALF_WIDTH;
+      seg.p2.world.x = nextLateral * ROAD_HALF_WIDTH;
+    }
+
     return {
+      id: this.routeId,
       segments: this.segments,
       length: this.segments.length * SEGMENT_LENGTH,
     };
@@ -538,29 +732,61 @@ class TrackBuilder {
 }
 
 /**
- * Builds a progression-driven 7-zone Miami coastal highway loop:
- * Ocean Drive -> Palm Canopy -> Neon Causeway -> Blossom Hills ->
- * Cypress Ridge -> Midtown Strip -> Sunset Promenade (returns smoothly to y = 0).
+ * Branching Miami highway:
+ *   trunk:  Ocean Drive -> Palm Canopy -> Neon Causeway x2 -> Palm Canopy -> Midtown Strip -> THE FORK
+ *   left:   Blossom Hills -> Cypress Ridge x2 -> Deep Forest x4
+ *   right:  Miami Beach x6
+ *   merge:  Neon Causeway -> Palm Canopy -> Sunset Promenade -> back to the start
+ * Every route's hills are balanced so branches join with matching heights.
  */
 export function buildDemoTrack(): Track {
-  const builder = new TrackBuilder();
+  const U = SEGMENT_LENGTH;
 
-  // 1. Ocean Drive: sunlit Art Deco hotel boulevard with gentle rise
-  builder.addSection('oceanDrive', 25, 45, 25, 0, 14);
-  // 2. Palm Canopy: sweeping coastal right bend dipping over a crest into a towering palm tunnel
-  builder.addSection('palmCanopy', 30, 55, 30, 3.2, -26);
-  // 3. Neon Causeway: roller-coaster double undulation with deliberate advertising boarding rows
-  builder.addSection('neonCorridor', 20, 26, 20, -2.0, 28);
-  builder.addSection('neonCorridor', 20, 26, 20, 2.4, -30);
-  // 4. Blossom Hills: wide high-speed left sweeper climbing a lush jacaranda & banyan hillside
-  builder.addSection('blossomHills', 35, 65, 35, -4.0, 42);
-  // 5. Cypress Ridge: fast downhill S-bend through dense pines & Italian cypresses
-  builder.addSection('cypressCanyon', 25, 38, 25, 3.6, -24);
-  builder.addSection('cypressCanyon', 25, 38, 25, -3.4, -20);
-  // 6. Midtown Strip: sweeping neon waterfront high-rises & clubs
-  builder.addSection('midtownStrip', 22, 42, 22, 2.2, 24);
-  // 7. Sunset Promenade: airy oceanfront finish straight returning smoothly to y = 0
-  builder.addSection('sunsetPromenade', 25, 45, 25, 0, -8);
+  // Merge heights: Neon (+24), Palm (-6), Sunset (-8) must land on y = 0 to loop
+  const mergeStartY = -(24 - 6 - 8) * U;
 
-  return builder.build();
+  const trunk = new TrackBuilder('trunk', 0);
+  trunk.addSection('oceanDrive', 25, 45, 25, 0, 14);
+  trunk.addSection('palmCanopy', 30, 55, 30, 3.2, -26);
+  trunk.addSection('neonCorridor', 20, 26, 20, -2.0, 28);
+  trunk.addSection('neonCorridor', 20, 26, 20, 2.4, -30);
+  trunk.addSection('palmCanopy', 30, 55, 30, -3.0, -8);
+  trunk.addSection('midtownStrip', 22, 42, 22, 2.2, 24);
+  trunk.addForkZone();
+  const forkY = trunk.currentY();
+
+  // Left: forest
+  const forest = new TrackBuilder('forest', forkY);
+  forest.addSection('blossomHills', 35, 65, 35, -4.0, 42);
+  forest.addSection('cypressCanyon', 25, 38, 25, 3.6, -24);
+  forest.addSection('cypressCanyon', 25, 38, 25, -3.4, -20);
+  forest.addSection('deepForest', 30, 50, 30, 3.0, 12);
+  forest.addSection('deepForest', 30, 55, 30, -3.4, -10);
+  forest.addSection('deepForest', 30, 55, 30, 2.8, 8);
+  forest.addSectionToY('deepForest', 30, 50, 30, 2.6, mergeStartY);
+  forest.peelFrom(-1);
+
+  // Right: beach
+  const beach = new TrackBuilder('beach', forkY);
+  beach.addSection('miamiBeach', 30, 55, 30, 2.0, 4);
+  beach.addSection('miamiBeach', 30, 55, 30, -2.4, -6);
+  beach.addSection('miamiBeach', 30, 55, 30, 3.0, 6);
+  beach.addSection('miamiBeach', 30, 55, 30, -2.0, -4);
+  beach.addSection('miamiBeach', 30, 55, 30, 2.8, 4);
+  beach.addSectionToY('miamiBeach', 30, 55, 30, 2.6, mergeStartY);
+  beach.peelFrom(1);
+
+  const merge = new TrackBuilder('merge', mergeStartY);
+  merge.addSection('neonCorridor', 20, 26, 20, 2.0, 24);
+  merge.addSection('palmCanopy', 30, 55, 30, -3.0, -6);
+  merge.addSection('sunsetPromenade', 25, 45, 25, 0, -8);
+
+  return {
+    routes: {
+      trunk: trunk.build({ startFinish: true }),
+      forest: forest.build(),
+      beach: beach.build(),
+      merge: merge.build(),
+    },
+  };
 }

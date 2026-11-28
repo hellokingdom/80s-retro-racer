@@ -8,7 +8,8 @@ import {
   SEGMENT_LENGTH,
   STEER_SPEED,
 } from './constants';
-import { clamp } from './projection';
+import { clamp, lerp } from './projection';
+import { forkOffset, segmentAt } from './route';
 
 export interface AutopilotCommand {
   /** Steering input in [-1, 1] */
@@ -39,10 +40,9 @@ const DRIFT_EXIT_CURVE = 1.4;
  * - Carries more speed on straights and eases off into tight corners.
  */
 export function computeAutopilot(state: GameState, track: Track): AutopilotCommand {
-  const segs = track.segments;
-  const count = segs.length;
-  const baseIndex = Math.floor(state.position / SEGMENT_LENGTH) % count;
-  const current = segs[baseIndex];
+  const route = track.routes[state.routeId];
+  const baseIndex = Math.floor(state.position / SEGMENT_LENGTH) % route.segments.length;
+  const current = route.segments[baseIndex];
 
   const speedFactor = clamp(state.speed / MAX_SPEED, 0.25, 1.15);
   const speedRatio = clamp(state.speed / MAX_SPEED, 0, 1.2);
@@ -51,7 +51,7 @@ export function computeAutopilot(state: GameState, track: Track): AutopilotComma
   let peak = 0;
   let peakScore = 0;
   for (let n = 0; n < LOOK_AHEAD_SEGMENTS; n++) {
-    const c = segs[(baseIndex + n) % count].curve;
+    const c = segmentAt(track, state.routeId, baseIndex + n, state.forkChoice).curve;
     const score = Math.abs(c) * (1 - 0.55 * (n / LOOK_AHEAD_SEGMENTS));
     if (score > peakScore) {
       peakScore = score;
@@ -68,6 +68,13 @@ export function computeAutopilot(state: GameState, track: Track): AutopilotComma
     const outside = -side * OUTSIDE_LANE * strength;
     const inside = side * APEX_LANE * strength;
     targetX = outside + (inside - outside) * apexWeight * apexWeight;
+  }
+
+  // At the fork, drive down the centre of the chosen road
+  const forkWeight = clamp(current.fork * 6, 0, 1);
+  if (forkWeight > 0) {
+    const side = state.forkChoice === 'forest' ? -1 : 1;
+    targetX = lerp(targetX, side * forkOffset(current), forkWeight);
   }
 
   // Desired lateral velocity to converge on the line

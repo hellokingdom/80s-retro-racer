@@ -910,6 +910,129 @@ function createColumnSprite(): HTMLCanvasElement {
   return canvas;
 }
 
+
+/** Overhead highway gantry spanning both fork roads with a sign over each */
+function createForkGantrySprite(): HTMLCanvasElement {
+  const width = 1760;
+  const height = 460;
+  const [canvas, ctx] = createCanvas(width, height);
+
+  // Support legs
+  for (const lx of [24, width - 64]) {
+    ctx.fillStyle = '#1a1230';
+    ctx.fillRect(lx, 20, 40, height - 20);
+    ctx.fillStyle = '#4a3a78';
+    ctx.fillRect(lx + 6, 20, 12, height - 20);
+    ctx.fillStyle = '#ff2a85';
+    ctx.fillRect(lx - 6, height - 26, 52, 26);
+  }
+
+  // Top beam
+  ctx.fillStyle = '#1a1230';
+  ctx.fillRect(24, 14, width - 48, 34);
+  ctx.fillStyle = '#4a3a78';
+  ctx.fillRect(24, 14, width - 48, 10);
+
+  const panel = (x: number, w: number, bg: string, label: string, arrowLeft: boolean): void => {
+    ctx.fillStyle = '#0a0618';
+    ctx.fillRect(x - 8, 48, w + 16, 232);
+    ctx.fillStyle = '#f5f3ff';
+    ctx.fillRect(x - 3, 53, w + 6, 222);
+    ctx.fillStyle = bg;
+    ctx.fillRect(x + 3, 59, w - 6, 210);
+
+    const cy = 120;
+    const ax = x + w / 2;
+    if (arrowLeft) {
+      fillPoly(ctx, [[ax - 90, cy], [ax - 20, cy - 44], [ax - 20, cy - 16], [ax + 90, cy - 16], [ax + 90, cy + 16], [ax - 20, cy + 16], [ax - 20, cy + 44]], '#ffffff');
+    } else {
+      fillPoly(ctx, [[ax + 90, cy], [ax + 20, cy - 44], [ax + 20, cy - 16], [ax - 90, cy - 16], [ax - 90, cy + 16], [ax + 20, cy + 16], [ax + 20, cy + 44]], '#ffffff');
+    }
+
+    ctx.font = 'bold 64px ui-monospace, Menlo, Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(label, ax, 212);
+  };
+
+  // Panels sit over the centre line of each fork road (about 1.5 half-widths either side)
+  const panelW = 520;
+  const offsetPx = 411;
+  panel(width / 2 - offsetPx - panelW / 2, panelW, '#0b6a3f', 'FOREST', true);
+  panel(width / 2 + offsetPx - panelW / 2, panelW, '#0a8fb8', 'BEACH', false);
+
+  return canvas;
+}
+
+/** Striped beach umbrella on a towel */
+function createBeachUmbrellaSprite(): HTMLCanvasElement {
+  const width = 96;
+  const height = 104;
+  const [canvas, ctx] = createCanvas(width, height);
+
+  // Towel
+  ctx.fillStyle = '#2cf6ff';
+  ctx.fillRect(10, 92, 76, 10);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(10, 96, 76, 3);
+
+  // Pole
+  ctx.fillStyle = '#6b4a35';
+  ctx.fillRect(46, 28, 4, 68);
+
+  // Canopy wedges
+  const colors = ['#ff2a85', '#fff5f8', '#ff2a85', '#fff5f8', '#ff2a85', '#fff5f8'];
+  const wedge = 80 / colors.length;
+  for (let i = 0; i < colors.length; i++) {
+    const x0 = 8 + i * wedge;
+    fillPoly(ctx, [[48, 6], [x0, 38], [x0 + wedge, 38]], colors[i]);
+  }
+  ctx.fillStyle = '#ffe96b';
+  ctx.fillRect(46, 2, 4, 6);
+
+  return canvas;
+}
+
+/** Pastel Miami lifeguard tower on stilts */
+function createLifeguardTowerSprite(): HTMLCanvasElement {
+  const width = 110;
+  const height = 150;
+  const [canvas, ctx] = createCanvas(width, height);
+
+  // Stilts + cross brace
+  ctx.fillStyle = '#7a5a46';
+  ctx.fillRect(22, 78, 6, 72);
+  ctx.fillRect(82, 78, 6, 72);
+  fillPoly(ctx, [[24, 148], [28, 148], [86, 84], [82, 84]], '#7a5a46');
+
+  // Stairs
+  fillPoly(ctx, [[84, 150], [100, 150], [88, 96], [82, 96]], '#d9c3a0');
+
+  // Cabin
+  ctx.fillStyle = '#1b0d29';
+  ctx.fillRect(10, 30, 90, 52);
+  ctx.fillStyle = '#ff8fb8';
+  ctx.fillRect(13, 33, 84, 46);
+  ctx.fillStyle = '#9cf0e8';
+  ctx.fillRect(22, 42, 30, 22);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(60, 42, 28, 6);
+  ctx.fillRect(60, 56, 28, 6);
+
+  // Roof
+  fillPoly(ctx, [[4, 32], [106, 32], [92, 14], [18, 14]], '#2cf6ff');
+  ctx.fillStyle = '#fff5ec';
+  ctx.fillRect(18, 14, 74, 4);
+
+  // Flag
+  ctx.fillStyle = '#d9d2ee';
+  ctx.fillRect(54, 0, 2, 16);
+  fillPoly(ctx, [[56, 1], [74, 6], [56, 11]], '#ff2a85');
+
+  return canvas;
+}
+
 /** Build all procedural retro sprites synchronously on offscreen canvases */
 export function buildSpriteAtlas(): SpriteAtlas {
   const uprightPalm: PalmVariantConfig = {
@@ -958,6 +1081,9 @@ export function buildSpriteAtlas(): SpriteAtlas {
     chevronLeft: createChevronSprite('left'),
     chevronRight: createChevronSprite('right'),
     column: createColumnSprite(),
+    forkGantry: createForkGantrySprite(),
+    beachUmbrella: createBeachUmbrellaSprite(),
+    lifeguardTower: createLifeguardTowerSprite(),
   };
 
   const car = buildCarSpriteSet();

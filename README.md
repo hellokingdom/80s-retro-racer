@@ -41,3 +41,7 @@ src/
 2. **Add Web Audio API synth sound** — engine pitch modulated by speed/RPM, tire screech on tight turns, and synthwave BGM.
 3. **Add traffic cars & collisions** — store AI cars on segments (`seg.cars`), render them in the back-to-front sprite pass, and check lateral overlap.
 4. **Add checkpoints, timer & branching stages** — classic OutRun fork-in-the-road palette swaps.
+
+## Route
+
+The track forks after Midtown Strip. Steer left for the Deep Forest route or right for the Miami Beach route; both rejoin before the finish. Autopilot takes the forest on odd laps and the beach on even laps.
