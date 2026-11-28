@@ -1,6 +1,79 @@
-import type { RoadSegment, RoadsideSprite, SegmentPoint, Track } from '../types';
+import type {
+  RoadSegment,
+  RoadsideSprite,
+  RoadsideSpriteKind,
+  SegmentPoint,
+  Track,
+} from '../types';
 import { RUMBLE_LENGTH, SEGMENT_LENGTH } from './constants';
 import { easeIn, easeInOut, easeOut } from './projection';
+
+type ZoneId =
+  | 'oceanDrive'
+  | 'palmCanopy'
+  | 'neonCorridor'
+  | 'blossomHills'
+  | 'cypressCanyon'
+  | 'midtownStrip'
+  | 'sunsetPromenade';
+
+interface ZoneStyle {
+  id: ZoneId;
+  name: string;
+  grassLight: string;
+  grassDark: string;
+}
+
+const ZONES: Record<ZoneId, ZoneStyle> = {
+  oceanDrive: {
+    id: 'oceanDrive',
+    name: 'OCEAN DRIVE',
+    grassLight: '#22616b',
+    grassDark: '#1b4f58',
+  },
+  palmCanopy: {
+    id: 'palmCanopy',
+    name: 'PALM CANOPY',
+    grassLight: '#1c6154',
+    grassDark: '#154d43',
+  },
+  neonCorridor: {
+    id: 'neonCorridor',
+    name: 'NEON CAUSEWAY',
+    grassLight: '#164559',
+    grassDark: '#103547',
+  },
+  blossomHills: {
+    id: 'blossomHills',
+    name: 'BLOSSOM HILLS',
+    grassLight: '#1c5e45',
+    grassDark: '#154b37',
+  },
+  cypressCanyon: {
+    id: 'cypressCanyon',
+    name: 'CYPRESS RIDGE',
+    grassLight: '#144a3f',
+    grassDark: '#0f3a31',
+  },
+  midtownStrip: {
+    id: 'midtownStrip',
+    name: 'MIDTOWN STRIP',
+    grassLight: '#21415c',
+    grassDark: '#183248',
+  },
+  sunsetPromenade: {
+    id: 'sunsetPromenade',
+    name: 'SUNSET PROMENADE',
+    grassLight: '#1f5a63',
+    grassDark: '#184850',
+  },
+};
+
+interface ZoneSpan {
+  zone: ZoneStyle;
+  start: number;
+  end: number;
+}
 
 function createSegmentPoint(z: number, y: number): SegmentPoint {
   return {
@@ -10,8 +83,15 @@ function createSegmentPoint(z: number, y: number): SegmentPoint {
   };
 }
 
+// Deterministic 0..1 pseudo-random helper for natural, repeatable roadside variation
+function rand(seed: number): number {
+  const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+  return x - Math.floor(x);
+}
+
 class TrackBuilder {
   private readonly segments: RoadSegment[] = [];
+  private readonly spans: ZoneSpan[] = [];
 
   private lastY(): number {
     return this.segments.length === 0
@@ -19,7 +99,7 @@ class TrackBuilder {
       : this.segments[this.segments.length - 1].p2.world.y;
   }
 
-  private addSegment(curve: number, endY: number): void {
+  private addSegment(curve: number, endY: number, zone: ZoneStyle): void {
     const index = this.segments.length;
     const startY = this.lastY();
     this.segments.push({
@@ -29,15 +109,26 @@ class TrackBuilder {
       curve,
       clip: 0,
       isLight: Math.floor(index / RUMBLE_LENGTH) % 2 === 0,
+      zoneName: zone.name,
+      grassLight: zone.grassLight,
+      grassDark: zone.grassDark,
       sprites: [],
     });
   }
 
   /**
-   * Adds a smooth section with enter/hold/leave blending for both horizontal
-   * curve and vertical hill undulation.
+   * Adds a smooth geometry section belonging to a named Miami district/biome zone.
    */
-  addSection(enter: number, hold: number, leave: number, curve: number, hillDeltaY: number): this {
+  addSection(
+    zoneId: ZoneId,
+    enter: number,
+    hold: number,
+    leave: number,
+    curve: number,
+    hillDeltaY: number,
+  ): this {
+    const zone = ZONES[zoneId];
+    const startIdx = this.segments.length;
     const startY = this.lastY();
     const endY = startY + hillDeltaY * SEGMENT_LENGTH;
     const total = enter + hold + leave;
@@ -45,17 +136,23 @@ class TrackBuilder {
     for (let n = 0; n < enter; n++) {
       const c = easeIn(0, curve, n / enter);
       const y = easeInOut(startY, endY, n / total);
-      this.addSegment(c, y);
+      this.addSegment(c, y, zone);
     }
     for (let n = 0; n < hold; n++) {
       const y = easeInOut(startY, endY, (enter + n) / total);
-      this.addSegment(curve, y);
+      this.addSegment(curve, y, zone);
     }
     for (let n = 0; n < leave; n++) {
       const c = easeOut(curve, 0, n / leave);
       const y = easeInOut(startY, endY, (enter + hold + n) / total);
-      this.addSegment(c, y);
+      this.addSegment(c, y, zone);
     }
+
+    this.spans.push({
+      zone,
+      start: startIdx,
+      end: this.segments.length,
+    });
     return this;
   }
 
@@ -66,176 +163,318 @@ class TrackBuilder {
     }
   }
 
-  build(): Track {
-    const billboards = ['billboardTurbo', 'billboardSynth', 'billboardBeach'] as const;
-    const leftPalms = ['palmLeftUpright', 'palmLeftArch', 'palmLeftOverhang'] as const;
-    const rightPalms = ['palmRightUpright', 'palmRightArch', 'palmRightOverhang'] as const;
-    const otherTrees = ['pine', 'cypress', 'jacaranda', 'banyan'] as const;
-    const miamiBuildings = ['miamiHotel', 'miamiClub', 'miamiTower'] as const;
-
-    // Deterministic 0..1 pseudo-random helper for organic, non-repetitive tree heights & leans
-    const rand = (seed: number): number => {
-      const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
-      return x - Math.floor(x);
-    };
-
-    const pickPalm = (side: -1 | 1, seed: number): { kind: (typeof leftPalms)[number] | (typeof rightPalms)[number]; extraOffset: number } => {
-      const r = rand(seed);
-      const list = side < 0 ? leftPalms : rightPalms;
-      if (r < 0.34) {
-        return { kind: list[0], extraOffset: 0 }; // Upright
-      }
-      if (r < 0.72) {
-        return { kind: list[1], extraOffset: 0.14 }; // Graceful arch over shoulder
-      }
-      return { kind: list[2], extraOffset: 0.28 }; // Dramatic road-overhanging canopy!
-    };
-
-    const pickOtherTree = (seed: number): { kind: (typeof otherTrees)[number]; scale: number } => {
-      const r = rand(seed);
-      if (r < 0.28) return { kind: 'pine', scale: 1.35 + rand(seed + 1.1) * 0.65 };
-      if (r < 0.54) return { kind: 'cypress', scale: 1.25 + rand(seed + 2.3) * 0.55 };
-      if (r < 0.78) return { kind: 'jacaranda', scale: 1.25 + rand(seed + 3.7) * 0.55 };
-      return { kind: 'banyan', scale: 1.25 + rand(seed + 4.9) * 0.5 };
-    };
-
-    // Start/finish neon archway columns + Miami beachfront welcome hotels
-    for (const idx of [2, 6]) {
-      this.addSprite(idx, { kind: 'column', offset: -1.36, scale: 1.15 });
-      this.addSprite(idx, { kind: 'column', offset: 1.36, scale: 1.15 });
+  /**
+   * Places a tight, intentional row of advertising boardings along one side of the road
+   * that starts cleanly and ends cleanly (just like real highway ad strips!).
+   */
+  private addBillboardRow(
+    startSeg: number,
+    count: number,
+    spacing: number,
+    side: -1 | 1,
+    offset = 1.56,
+    scale = 1.28,
+  ): void {
+    const kinds: RoadsideSpriteKind[] = ['billboardTurbo', 'billboardSynth', 'billboardBeach'];
+    for (let k = 0; k < count; k++) {
+      const idx = startSeg + k * spacing;
+      if (idx >= this.segments.length) break;
+      this.addSprite(idx, {
+        kind: kinds[(startSeg + k) % kinds.length],
+        offset: side * offset,
+        scale,
+      });
     }
-    this.addSprite(12, { kind: 'miamiHotel', offset: -2.55, scale: 1.75 });
-    this.addSprite(16, { kind: 'miamiClub', offset: 2.55, scale: 1.7 });
+  }
 
-    // Lush Miami Ocean Drive scenery: palms, pines, cypresses, jacarandas, banyans & Art Deco facades
-    for (let i = 8; i < this.segments.length; i++) {
+  private pickPalm(
+    side: -1 | 1,
+    seed: number,
+    preferOverhang = false,
+  ): { kind: RoadsideSpriteKind; extraOffset: number } {
+    const r = rand(seed);
+    if (preferOverhang) {
+      if (r < 0.18) {
+        return { kind: side < 0 ? 'palmLeftUpright' : 'palmRightUpright', extraOffset: 0 };
+      }
+      if (r < 0.55) {
+        return { kind: side < 0 ? 'palmLeftArch' : 'palmRightArch', extraOffset: 0.14 };
+      }
+      return { kind: side < 0 ? 'palmLeftOverhang' : 'palmRightOverhang', extraOffset: 0.28 };
+    }
+    if (r < 0.42) {
+      return { kind: side < 0 ? 'palmLeftUpright' : 'palmRightUpright', extraOffset: 0 };
+    }
+    if (r < 0.78) {
+      return { kind: side < 0 ? 'palmLeftArch' : 'palmRightArch', extraOffset: 0.14 };
+    }
+    return { kind: side < 0 ? 'palmLeftOverhang' : 'palmRightOverhang', extraOffset: 0.28 };
+  }
+
+  private populateZone(span: ZoneSpan): void {
+    const { zone, start, end } = span;
+    const len = end - start;
+
+    // Curve warning chevrons automatically appear on the outside of sharp bends in every zone
+    for (let i = start; i < end; i++) {
       const seg = this.segments[i];
-
-      // 1. Curve warning chevrons along the outside shoulder of sharp bends
       if (Math.abs(seg.curve) > 2.3 && i % 5 === 0) {
-        if (seg.curve > 0) {
-          this.addSprite(i, { kind: 'chevronRight', offset: -1.32, scale: 0.85 });
-        } else {
-          this.addSprite(i, { kind: 'chevronLeft', offset: 1.32, scale: 0.85 });
-        }
-      }
-
-      // 2. Miami Art Deco hotel, club & condo tower facades lining the boulevard backdrop
-      if (i % 16 === 4) {
-        const bSide: -1 | 1 = Math.floor(i / 16) % 2 === 0 ? -1 : 1;
-        const bKind = miamiBuildings[Math.floor(rand(i * 19.3) * miamiBuildings.length)];
-        const bScale = bKind === 'miamiTower' ? 1.85 + rand(i * 21.1) * 0.45 : 1.6 + rand(i * 21.1) * 0.35;
         this.addSprite(i, {
-          kind: bKind,
-          offset: bSide * (2.55 + rand(i * 23.7) * 0.85),
-          scale: bScale,
-        });
-        // Flank Art Deco facades with tall Italian cypress trees on the curb
-        this.addSprite(i + 1, {
-          kind: 'cypress',
-          offset: bSide * (1.72 + rand(i * 25.1) * 0.2),
-          scale: 1.35 + rand(i * 27.3) * 0.35,
+          kind: seg.curve > 0 ? 'chevronRight' : 'chevronLeft',
+          offset: seg.curve > 0 ? -1.32 : 1.32,
+          scale: 0.85,
         });
       }
+    }
 
-      // Occasional full Ocean Drive resort strip (buildings on BOTH sides at once!)
-      if (i % 48 === 28) {
-        this.addSprite(i, { kind: 'miamiHotel', offset: -2.75, scale: 1.8 });
-        this.addSprite(i, { kind: 'miamiTower', offset: 2.85, scale: 1.95 });
+    switch (zone.id) {
+      case 'oceanDrive': {
+        // South Beach Art Deco hotel strip: dense pastel hotels/clubs + neat cypresses & palms
+        const facades: RoadsideSpriteKind[] = ['miamiHotel', 'miamiClub', 'miamiTower'];
+        for (let i = start + 8; i < end - 14; i++) {
+          if ((i - start) % 9 === 0) {
+            const leftKind = facades[Math.floor((i - start) / 9) % facades.length];
+            const rightKind = facades[(Math.floor((i - start) / 9) + 1) % facades.length];
+            this.addSprite(i, {
+              kind: leftKind,
+              offset: -(2.45 + rand(i * 2.1) * 0.35),
+              scale: leftKind === 'miamiTower' ? 1.9 : 1.72,
+            });
+            this.addSprite(i + 4, {
+              kind: rightKind,
+              offset: 2.45 + rand(i * 3.3) * 0.35,
+              scale: rightKind === 'miamiTower' ? 1.9 : 1.72,
+            });
+          }
+          // Formal boulevard rhythm: alternating manicured palms & slender cypresses
+          if ((i - start) % 4 === 0) {
+            const useCypress = (i - start) % 8 === 4;
+            if (useCypress) {
+              this.addSprite(i, { kind: 'cypress', offset: -1.55, scale: 1.3 + rand(i * 5.1) * 0.25 });
+              this.addSprite(i, { kind: 'cypress', offset: 1.55, scale: 1.3 + rand(i * 6.3) * 0.25 });
+            } else {
+              const pL = this.pickPalm(-1, i * 2.7);
+              const pR = this.pickPalm(1, i * 3.9);
+              this.addSprite(i, { kind: pL.kind, offset: -(1.48 + pL.extraOffset), scale: 1.15 + rand(i * 4.1) * 0.55 });
+              this.addSprite(i, { kind: pR.kind, offset: 1.48 + pR.extraOffset, scale: 1.15 + rand(i * 5.7) * 0.55 });
+            }
+          }
+          if ((i - start) % 6 === 2) {
+            this.addSprite(i, { kind: 'bush', offset: -1.42, scale: 0.95 });
+            this.addSprite(i, { kind: 'bush', offset: 1.42, scale: 0.95 });
+          }
+        }
+        // Clean highway exit row of 4 advertising boardings right as you leave Ocean Drive
+        this.addBillboardRow(end - 18, 4, 4, 1, 1.54, 1.28);
+        break;
       }
 
-      // 3. Frequent retro neon billboards along both sides
-      if (i % 18 === 0) {
-        const kind = billboards[Math.floor(i / 18) % billboards.length];
-        const side = (Math.floor(i / 18) % 2 === 0 ? -1 : 1) * (1.62 + rand(i * 1.7) * 0.4);
-        this.addSprite(i, { kind, offset: side, scale: 1.25 });
-      } else if (i % 54 === 27) {
-        const kind = billboards[(i + 1) % billboards.length];
-        this.addSprite(i, { kind, offset: -1.72, scale: 1.2 });
-        this.addSprite(i, { kind, offset: 1.72, scale: 1.2 });
+      case 'palmCanopy': {
+        // Pure soaring tropical palm grove — overhanging canopy tunnel, zero buildings!
+        for (let i = start; i < end; i++) {
+          if ((i - start) % 2 === 0) {
+            const pL = this.pickPalm(-1, i * 2.3, true);
+            const pR = this.pickPalm(1, i * 3.1 + 11, true);
+            this.addSprite(i, {
+              kind: pL.kind,
+              offset: -(1.38 + pL.extraOffset + rand(i * 4.3) * 0.45),
+              scale: 0.95 + rand(i * 5.1) * 1.05,
+            });
+            this.addSprite(i, {
+              kind: pR.kind,
+              offset: 1.38 + pR.extraOffset + rand(i * 6.7) * 0.45,
+              scale: 0.95 + rand(i * 7.3) * 1.05,
+            });
+          }
+          // Deep background palm forest for rich coastal canopy depth
+          if ((i - start) % 3 === 1) {
+            const side: -1 | 1 = (i - start) % 6 === 1 ? -1 : 1;
+            const deep = this.pickPalm(side, i * 8.9 + 19, true);
+            this.addSprite(i, {
+              kind: deep.kind,
+              offset: side * (2.5 + rand(i * 9.7) * 1.8),
+              scale: 1.15 + rand(i * 10.3) * 0.95,
+            });
+          }
+          if ((i - start) % 5 === 0) {
+            this.addSprite(i, { kind: 'bush', offset: -(1.42 + rand(i * 11.1) * 0.35), scale: 1.05 });
+            this.addSprite(i, { kind: 'bush', offset: 1.42 + rand(i * 12.3) * 0.35, scale: 1.05 });
+          }
+        }
+        break;
       }
 
-      // 4. Foreground mix: towering varied palms + abundant pines, cypresses, jacarandas & banyans
-      if (i % 3 === 0) {
-        // ~45% varied non-palm tropical/coastal trees, ~55% varied height/overhang palms
-        const leftIsOther = rand(i * 3.7 + 1) < 0.45;
-        const rightIsOther = rand(i * 4.3 + 5) < 0.45;
-
-        if (leftIsOther) {
-          const treeL = pickOtherTree(i * 5.9);
-          this.addSprite(i, {
-            kind: treeL.kind,
-            offset: -(1.55 + rand(i * 3.1) * 0.65),
-            scale: treeL.scale,
-          });
-        } else {
-          const palmL = pickPalm(-1, i * 2.3);
-          this.addSprite(i, {
-            kind: palmL.kind,
-            offset: -(1.42 + palmL.extraOffset + rand(i * 3.1) * 0.55),
-            scale: 0.9 + rand(i * 5.3) * 1.05,
-          });
+      case 'neonCorridor': {
+        // Open coastal causeway featuring deliberate rows of advertising boardings & neon pillars
+        this.addBillboardRow(start + 6, 5, 4, -1, 1.54, 1.3);
+        // Clean open stretch in the middle, then a second billboard row on the opposite side!
+        if (len > 42) {
+          this.addBillboardRow(start + Math.floor(len * 0.52), 5, 4, 1, 1.54, 1.3);
         }
 
-        if (rightIsOther) {
-          const treeR = pickOtherTree(i * 6.7 + 13);
-          this.addSprite(i, {
-            kind: treeR.kind,
-            offset: 1.55 + rand(i * 4.7) * 0.65,
-            scale: treeR.scale,
-          });
-        } else {
-          const palmR = pickPalm(1, i * 2.9 + 17);
-          this.addSprite(i, {
-            kind: palmR.kind,
-            offset: 1.42 + palmR.extraOffset + rand(i * 4.7) * 0.55,
-            scale: 0.9 + rand(i * 6.1 + 9) * 1.05,
-          });
+        for (let i = start; i < end; i++) {
+          if ((i - start) % 10 === 0) {
+            this.addSprite(i, { kind: 'column', offset: -1.36, scale: 1.1 });
+            this.addSprite(i, { kind: 'column', offset: 1.36, scale: 1.1 });
+          }
+          // Sparse distant skyline palms far back so the sunset & neon signs command the horizon
+          if ((i - start) % 7 === 3) {
+            const side: -1 | 1 = (i - start) % 14 === 3 ? -1 : 1;
+            const p = this.pickPalm(side, i * 4.7);
+            this.addSprite(i, {
+              kind: p.kind,
+              offset: side * (2.9 + rand(i * 5.9) * 1.5),
+              scale: 1.2 + rand(i * 6.3) * 0.7,
+            });
+          }
         }
+        break;
       }
 
-      // 5. Occasional dramatic overhanging palm-tunnel pairs framing the highway
-      if (i % 29 === 10) {
-        this.addSprite(i, {
-          kind: 'palmLeftOverhang',
-          offset: -(1.58 + rand(i * 7.1) * 0.18),
-          scale: 1.35 + rand(i * 8.3) * 0.5,
-        });
-        this.addSprite(i, {
-          kind: 'palmRightOverhang',
-          offset: 1.58 + rand(i * 9.7) * 0.18,
-          scale: 1.35 + rand(i * 10.9) * 0.5,
-        });
-      }
-
-      // 6. Second deeper treeline layer further off the road (heavy mix of pines, banyans, jacarandas & palms)
-      if (i % 4 === 1) {
-        const deepSide: -1 | 1 = i % 8 === 1 ? -1 : 1;
-        if (rand(i * 13.7) < 0.55) {
-          const deepTree = pickOtherTree(i * 15.1 + 29);
-          this.addSprite(i, {
-            kind: deepTree.kind,
-            offset: deepSide * (2.8 + rand(i * 11.3) * 1.9),
-            scale: deepTree.scale * 1.15,
-          });
-        } else {
-          const deepPalm = pickPalm(deepSide, i * 13.1 + 41);
-          this.addSprite(i, {
-            kind: deepPalm.kind,
-            offset: deepSide * (2.65 + rand(i * 11.3) * 1.8),
-            scale: 1.05 + rand(i * 12.7) * 1.0,
-          });
+      case 'blossomHills': {
+        // Lush flowering inland botanical ridge — dominated by magenta jacarandas & shady banyans
+        for (let i = start; i < end; i++) {
+          if ((i - start) % 3 === 0) {
+            const leftKind: RoadsideSpriteKind = rand(i * 2.9) < 0.62 ? 'jacaranda' : 'banyan';
+            const rightKind: RoadsideSpriteKind = rand(i * 3.7 + 5) < 0.58 ? 'jacaranda' : 'banyan';
+            this.addSprite(i, {
+              kind: leftKind,
+              offset: -(1.6 + rand(i * 4.1) * 0.75),
+              scale: 1.25 + rand(i * 5.3) * 0.65,
+            });
+            this.addSprite(i, {
+              kind: rightKind,
+              offset: 1.6 + rand(i * 6.1) * 0.75,
+              scale: 1.25 + rand(i * 7.1) * 0.65,
+            });
+          }
+          // Deeper botanical grove layer
+          if ((i - start) % 4 === 2) {
+            const side: -1 | 1 = (i - start) % 8 === 2 ? -1 : 1;
+            const kind: RoadsideSpriteKind = rand(i * 8.3) < 0.5 ? 'banyan' : 'jacaranda';
+            this.addSprite(i, {
+              kind,
+              offset: side * (2.95 + rand(i * 9.1) * 1.6),
+              scale: 1.55 + rand(i * 10.7) * 0.55,
+            });
+          }
+          if ((i - start) % 4 === 1) {
+            this.addSprite(i, { kind: 'bush', offset: -(1.42 + rand(i * 11.7) * 0.35), scale: 1.15 });
+            this.addSprite(i, { kind: 'bush', offset: 1.42 + rand(i * 12.9) * 0.35, scale: 1.15 });
+          }
         }
+        break;
       }
 
-      // 7. Low tropical bushes & neon mileposts hugging the verge
-      if (i % 5 === 2) {
-        this.addSprite(i, { kind: 'bush', offset: -(1.42 + rand(i * 14.1) * 0.4), scale: 1.0 });
-        this.addSprite(i, { kind: 'bush', offset: 1.42 + rand(i * 15.3) * 0.4, scale: 1.0 });
-      } else if (i % 24 === 12) {
-        this.addSprite(i, { kind: 'column', offset: -1.36, scale: 1.05 });
-        this.addSprite(i, { kind: 'column', offset: 1.36, scale: 1.05 });
+      case 'cypressCanyon': {
+        // Fast downhill evergreen ridge — dense pines & slender Italian cypresses
+        for (let i = start; i < end; i++) {
+          if ((i - start) % 2 === 0) {
+            const leftKind: RoadsideSpriteKind = rand(i * 3.3) < 0.58 ? 'pine' : 'cypress';
+            const rightKind: RoadsideSpriteKind = rand(i * 4.1 + 7) < 0.58 ? 'pine' : 'cypress';
+            this.addSprite(i, {
+              kind: leftKind,
+              offset: -(1.5 + rand(i * 5.7) * 0.65),
+              scale: 1.3 + rand(i * 6.9) * 0.7,
+            });
+            this.addSprite(i, {
+              kind: rightKind,
+              offset: 1.5 + rand(i * 7.3) * 0.65,
+              scale: 1.3 + rand(i * 8.1) * 0.7,
+            });
+          }
+          // Deep hillside forest wall
+          if ((i - start) % 3 === 1) {
+            const side: -1 | 1 = (i - start) % 6 === 1 ? -1 : 1;
+            this.addSprite(i, {
+              kind: rand(i * 9.3) < 0.65 ? 'pine' : 'cypress',
+              offset: side * (2.65 + rand(i * 10.1) * 1.85),
+              scale: 1.65 + rand(i * 11.3) * 0.6,
+            });
+          }
+        }
+        // Short 3-billboard row near the bottom of the hill announcing Midtown Strip!
+        this.addBillboardRow(end - 16, 3, 4, -1, 1.56, 1.25);
+        break;
       }
+
+      case 'midtownStrip': {
+        // Dense neon Miami waterfront high-rises & beach clubs on both sides
+        const facades: RoadsideSpriteKind[] = ['miamiTower', 'miamiClub', 'miamiHotel'];
+        for (let i = start + 4; i < end - 4; i++) {
+          if ((i - start) % 8 === 0) {
+            const kL = facades[Math.floor((i - start) / 8) % facades.length];
+            const kR = facades[(Math.floor((i - start) / 8) + 2) % facades.length];
+            this.addSprite(i, {
+              kind: kL,
+              offset: -(2.35 + rand(i * 2.7) * 0.35),
+              scale: kL === 'miamiTower' ? 2.0 : 1.72,
+            });
+            this.addSprite(i + 3, {
+              kind: kR,
+              offset: 2.35 + rand(i * 3.5) * 0.35,
+              scale: kR === 'miamiTower' ? 2.0 : 1.72,
+            });
+          }
+          if ((i - start) % 5 === 2) {
+            this.addSprite(i, { kind: 'cypress', offset: -1.52, scale: 1.35 + rand(i * 4.9) * 0.3 });
+            this.addSprite(i, { kind: 'cypress', offset: 1.52, scale: 1.35 + rand(i * 5.7) * 0.3 });
+          }
+          if ((i - start) % 12 === 0) {
+            this.addSprite(i, { kind: 'column', offset: -1.36, scale: 1.1 });
+            this.addSprite(i, { kind: 'column', offset: 1.36, scale: 1.1 });
+          }
+        }
+        break;
+      }
+
+      case 'sunsetPromenade': {
+        // Open oceanfront finish straight: overhanging palms on ocean side (right), hotels + jacarandas on city side (left)
+        this.addBillboardRow(start + 6, 4, 4, -1, 1.56, 1.26);
+
+        for (let i = start; i < end; i++) {
+          // Ocean side (RIGHT): rhythmic overhanging sunset palms + tropical shrubs
+          if ((i - start) % 3 === 0) {
+            const pR = this.pickPalm(1, i * 3.1, true);
+            this.addSprite(i, {
+              kind: pR.kind,
+              offset: 1.44 + pR.extraOffset + rand(i * 4.3) * 0.35,
+              scale: 1.05 + rand(i * 5.1) * 0.85,
+            });
+          }
+          // City side (LEFT): pastel hotels set back behind flowering jacarandas (after the billboard row ends)
+          if (i >= start + 22) {
+            if ((i - start) % 12 === 0) {
+              this.addSprite(i, {
+                kind: (i - start) % 24 === 0 ? 'miamiHotel' : 'miamiClub',
+                offset: -2.65,
+                scale: 1.75,
+              });
+            }
+            if ((i - start) % 5 === 1) {
+              this.addSprite(i, {
+                kind: rand(i * 6.7) < 0.65 ? 'jacaranda' : 'banyan',
+                offset: -(1.62 + rand(i * 7.3) * 0.35),
+                scale: 1.3 + rand(i * 8.1) * 0.4,
+              });
+            }
+          }
+        }
+        break;
+      }
+    }
+  }
+
+  build(): Track {
+    // Start/finish neon archway pillars
+    for (const idx of [2, 6]) {
+      this.addSprite(idx, { kind: 'column', offset: -1.36, scale: 1.2 });
+      this.addSprite(idx, { kind: 'column', offset: 1.36, scale: 1.2 });
+    }
+
+    // Populate each distinct zone along the highway
+    for (const span of this.spans) {
+      this.populateZone(span);
     }
 
     return {
@@ -246,27 +485,29 @@ class TrackBuilder {
 }
 
 /**
- * Builds an undulating 80s arcade loop featuring rolling hills, roller-coaster
- * crests, sweeping turns, and S-bends that seamlessly reconnects to y = 0.
+ * Builds a progression-driven 7-zone Miami coastal highway loop:
+ * Ocean Drive -> Palm Canopy -> Neon Causeway -> Blossom Hills ->
+ * Cypress Ridge -> Midtown Strip -> Sunset Promenade (returns smoothly to y = 0).
  */
 export function buildDemoTrack(): Track {
   const builder = new TrackBuilder();
 
-  // Opening straightaway with gentle rise
-  builder.addSection(25, 35, 25, 0, 14);
-  // Sweeping right bend over a crest
-  builder.addSection(30, 50, 30, 3.2, -26);
-  // Roller-coaster double undulation
-  builder.addSection(20, 20, 20, -2.0, 28);
-  builder.addSection(20, 20, 20, 2.4, -30);
-  // Wide high-speed left sweeper climbing a tall hill
-  builder.addSection(35, 65, 35, -4.0, 42);
-  // Fast downhill S-bend
-  builder.addSection(25, 35, 25, 3.6, -24);
-  builder.addSection(25, 35, 25, -3.4, -20);
-  // Rolling bumps into a sweeping finish straight (returns smoothly to y = 0)
-  builder.addSection(20, 25, 20, 2.0, 24);
-  builder.addSection(25, 35, 25, 0, -8);
+  // 1. Ocean Drive: sunlit Art Deco hotel boulevard with gentle rise
+  builder.addSection('oceanDrive', 25, 45, 25, 0, 14);
+  // 2. Palm Canopy: sweeping coastal right bend dipping over a crest into a towering palm tunnel
+  builder.addSection('palmCanopy', 30, 55, 30, 3.2, -26);
+  // 3. Neon Causeway: roller-coaster double undulation with deliberate advertising boarding rows
+  builder.addSection('neonCorridor', 20, 26, 20, -2.0, 28);
+  builder.addSection('neonCorridor', 20, 26, 20, 2.4, -30);
+  // 4. Blossom Hills: wide high-speed left sweeper climbing a lush jacaranda & banyan hillside
+  builder.addSection('blossomHills', 35, 65, 35, -4.0, 42);
+  // 5. Cypress Ridge: fast downhill S-bend through dense pines & Italian cypresses
+  builder.addSection('cypressCanyon', 25, 38, 25, 3.6, -24);
+  builder.addSection('cypressCanyon', 25, 38, 25, -3.4, -20);
+  // 6. Midtown Strip: sweeping neon waterfront high-rises & clubs
+  builder.addSection('midtownStrip', 22, 42, 22, 2.2, 24);
+  // 7. Sunset Promenade: airy oceanfront finish straight returning smoothly to y = 0
+  builder.addSection('sunsetPromenade', 25, 45, 25, 0, -8);
 
   return builder.build();
 }

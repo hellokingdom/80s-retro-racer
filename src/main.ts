@@ -41,14 +41,23 @@ function bootstrap(): void {
     throw new Error('Missing #game-canvas element');
   }
 
-  canvas.width = SCREEN_WIDTH;
-  canvas.height = SCREEN_HEIGHT;
+  const RESOLUTION_SCALES = { high: 1, low: 0.5 } as const;
+  let resolution: keyof typeof RESOLUTION_SCALES = 'high';
 
   const ctx = canvas.getContext('2d');
   if (!ctx) {
     throw new Error('Could not initialize 2D context');
   }
-  ctx.imageSmoothingEnabled = false;
+
+  /** Resize the backing store; the game keeps drawing in 960x540 logical units. */
+  const applyResolution = (): void => {
+    const scale = RESOLUTION_SCALES[resolution];
+    canvas.width = Math.round(SCREEN_WIDTH * scale);
+    canvas.height = Math.round(SCREEN_HEIGHT * scale);
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+  };
+  applyResolution();
 
   const sprites = buildSpriteAtlas();
   const track = buildDemoTrack();
@@ -83,6 +92,10 @@ function bootstrap(): void {
     },
     onToggleScanlines: () => {
       bezel?.classList.toggle('no-scanlines');
+    },
+    onToggleResolution: () => {
+      resolution = resolution === 'high' ? 'low' : 'high';
+      applyResolution();
     },
   });
 

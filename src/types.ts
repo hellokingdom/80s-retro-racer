@@ -65,6 +65,11 @@ export interface RoadSegment {
   clip: number;
   /** Alternating stripe parity for classic 80s speed perception */
   isLight: boolean;
+  /** Named neighborhood/biome zone for progression feel */
+  zoneName: string;
+  /** Per-zone alternating ground/verge colors so upcoming zones are visible ahead */
+  grassLight: string;
+  grassDark: string;
   sprites: RoadsideSprite[];
 }
 

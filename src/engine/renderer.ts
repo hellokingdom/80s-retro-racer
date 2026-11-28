@@ -120,8 +120,8 @@ export function renderFrame(
     renderSegmentSprites(ctx, seg, sprites);
   }
 
-  // 6. Retro Arcade HUD
-  renderHud(ctx, state);
+  // 6. Retro Arcade HUD (with current highway zone indicator)
+  renderHud(ctx, state, baseSegment.zoneName);
 }
 
 function renderSegmentSprites(
@@ -179,7 +179,7 @@ function renderRoadSegmentFromSprite(
   if (yBottom <= yTop || spanY <= 0.0001) return;
 
   const roadSprite = seg.isLight ? sprites.roadLight : sprites.roadDark;
-  const grassColor = seg.isLight ? '#18545c' : '#13424c';
+  const grassColor = seg.isLight ? seg.grassLight : seg.grassDark;
 
   ctx.fillStyle = grassColor;
   ctx.fillRect(0, yTop, SCREEN_WIDTH, yBottom - yTop);
@@ -369,7 +369,7 @@ function renderPlayerCar(
   }
 }
 
-function renderHud(ctx: CanvasRenderingContext2D, state: GameState): void {
+function renderHud(ctx: CanvasRenderingContext2D, state: GameState, zoneName: string): void {
   const kmh = Math.round((state.speed / MAX_SPEED) * 290);
   const gear = kmh < 45 ? 1 : kmh < 105 ? 2 : kmh < 170 ? 3 : kmh < 235 ? 4 : 5;
 
@@ -426,6 +426,22 @@ function renderHud(ctx: CanvasRenderingContext2D, state: GameState): void {
   ctx.fillStyle = state.fps >= 55 ? '#5cff9d' : state.fps >= 35 ? '#ffe96b' : '#ff3355';
   ctx.fillText(`${String(state.fps).padStart(2, '0')} FPS`, SCREEN_WIDTH - 16, 22);
   ctx.textAlign = 'left';
+
+  // Highway district / zone callout pill (retro Miami coastal road sign below HUD)
+  const pillW = Math.max(196, zoneName.length * 11 + 36);
+  const pillX = Math.round(SCREEN_WIDTH / 2 - pillW / 2);
+  ctx.fillStyle = 'rgba(13, 8, 28, 0.62)';
+  ctx.fillRect(pillX, 52, pillW, 24);
+  ctx.fillStyle = '#2cf6ff';
+  ctx.fillRect(pillX, 52, 4, 24);
+  ctx.fillStyle = '#ff2a85';
+  ctx.fillRect(pillX + pillW - 4, 52, 4, 24);
+  ctx.font = 'bold 14px ui-monospace, Menlo, Consolas, monospace';
+  ctx.fillStyle = '#f8f3ff';
+  ctx.textAlign = 'center';
+  ctx.fillText(`▸ ${zoneName}`, SCREEN_WIDTH / 2, 64);
+  ctx.textAlign = 'left';
+  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace';
 
   // Prompt when stopped in manual mode
   if (!state.autopilot && state.speed < 200) {

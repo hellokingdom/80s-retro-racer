@@ -3,6 +3,7 @@ import type { InputState } from '../types';
 export interface InputCallbacks {
   onToggleAutopilot?: () => void;
   onToggleScanlines?: () => void;
+  onToggleResolution?: () => void;
 }
 
 export class InputController {
@@ -34,6 +35,8 @@ export class InputController {
         this.callbacks.onToggleAutopilot?.();
       } else if (event.code === 'KeyC') {
         this.callbacks.onToggleScanlines?.();
+      } else if (event.code === 'KeyR') {
+        this.callbacks.onToggleResolution?.();
       }
     }
 
