@@ -271,7 +271,6 @@ function stepSimulation(
   }
 
   // --- 5. Physically Grounded Spring-Damped 3D Car Yaw ---
-  // Combines steering heading, active drift tail-out angle, and subtle curve alignment
   const headingFromSteer = state.steerAmount * 0.38 * clamp(0.35 + activeSpeedFactor, 0, 1);
   const slipFromLateral = clamp(state.lateralVelocity * 0.11, -0.25, 0.25);
   const targetYaw =
@@ -279,7 +278,6 @@ function stepSimulation(
       ? clamp(state.driftAngle * 0.92 + state.steerAmount * 0.14, -1, 1)
       : clamp(headingFromSteer + slipFromLateral, -0.52, 0.52);
 
-  // Critically-slightly-underdamped spring so drifts kick out smoothly & snap cleanly back on exit
   const stiffness = state.driftDir !== 0 ? 78 : 115;
   const damping = state.driftDir !== 0 ? 14 : 17;
   const yawAccel = (targetYaw - state.visualYaw) * stiffness - state.visualYawVel * damping;
@@ -307,7 +305,6 @@ function updateDriftEffects(
   offRoad: boolean,
   speedRatio: number,
 ): void {
-  // Exact 3D-projected screen positions of the rotated rear tires!
   const frameIdx = yawToFrameIndex(state.visualYaw, sprites.car.count);
   const anchors = sprites.car.anchors[frameIdx];
   const driftScreenShift = state.visualYaw * 30;
@@ -340,7 +337,6 @@ function updateDriftEffects(
       alpha: Math.min(0.62, Math.abs(state.driftAngle) * 0.68),
     });
 
-    // Billowing tire smoke puffs locked to rotated rear wheels
     const wheelCoords: Array<[number, number]> = [
       [leftWheelX, leftWheelY],
       [rightWheelX, rightWheelY],
@@ -362,7 +358,6 @@ function updateDriftEffects(
       }
     }
 
-    // Neon drift charge sparks from the loaded outside rear wheel
     if (state.driftCharge > 0.25) {
       const charged = state.driftCharge >= DRIFT_BOOST_THRESHOLD;
       const sparkCount = charged ? 3 : 1;
