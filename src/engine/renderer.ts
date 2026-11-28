@@ -17,6 +17,7 @@ import {
   SCREEN_WIDTH,
   SEGMENT_LENGTH,
   SPRITE_WORLD_SCALE,
+  STREAK_VP_ABOVE,
 } from './constants';
 import { getAtmosphere } from './daynight';
 import { drawCourseMap, getCourseMap } from './minimap';
@@ -808,19 +809,39 @@ function renderPlayerCar(
 
   ctx.drawImage(car, carX, carY, carDrawW, carDrawH);
 
-  // Super mode: the rear tyres glow (pink left, cyan right), fading out as it ends
+  // Super mode: a light beam runs back from each rear tyre towards the camera (widening
+  // with perspective), and the tyres glow. Pink left, cyan right; fades out as it ends.
   if (state.superTimer > 0) {
-    const fade = Math.min(1, state.superTimer) * (0.75 + 0.25 * Math.sin(state.time * 30));
+    const fade = Math.min(1, state.superTimer) * (0.8 + 0.2 * Math.sin(state.time * 30));
+    const tyres = [anchors.leftTire, anchors.rightTire].map((tyre) => ({
+      x: carX + tyre.x * CAR_WIDTH_SCALE,
+      y: carY + tyre.y * CAR_HEIGHT_SCALE,
+    }));
+    const vpX = (tyres[0].x + tyres[1].x) / 2;
+    const vpY = Math.min(tyres[0].y, tyres[1].y) - STREAK_VP_ABOVE;
     ctx.globalCompositeOperation = 'lighter';
-    [anchors.leftTire, anchors.rightTire].forEach((tyre, i) => {
-      const tx = carX + tyre.x * CAR_WIDTH_SCALE;
-      const ty = carY + tyre.y * CAR_HEIGHT_SCALE;
-      const glow = ctx.createRadialGradient(tx, ty, 2, tx, ty, 34);
+    tyres.forEach((t, i) => {
+      const dx = t.x - vpX;
+      const dy = t.y - vpY;
+      const len = Math.hypot(dx, dy);
+      const ex = t.x + (dx / len) * 420;
+      const ey = t.y + (dy / len) * 420;
+      const beam = ctx.createLinearGradient(t.x, t.y, ex, ey);
+      beam.addColorStop(0, `rgba(255, 255, 255, ${(0.75 * fade).toFixed(3)})`);
+      beam.addColorStop(0.15, `rgba(${STREAK_COLOURS[i]}, ${(0.6 * fade).toFixed(3)})`);
+      beam.addColorStop(1, `rgba(${STREAK_COLOURS[i]}, 0)`);
+      ctx.fillStyle = beam;
+      taper(ctx, t.x, t.y, 6, ex, ey, 120);
+      // Hot core line
+      ctx.fillStyle = `rgba(255, 255, 255, ${(0.55 * fade).toFixed(3)})`;
+      taper(ctx, t.x, t.y, 2, t.x + (dx / len) * 160, t.y + (dy / len) * 160, 10);
+
+      const glow = ctx.createRadialGradient(t.x, t.y, 2, t.x, t.y, 30);
       glow.addColorStop(0, `rgba(255, 255, 255, ${(0.9 * fade).toFixed(3)})`);
-      glow.addColorStop(0.3, `rgba(${STREAK_COLOURS[i]}, ${(0.7 * fade).toFixed(3)})`);
+      glow.addColorStop(0.35, `rgba(${STREAK_COLOURS[i]}, ${(0.7 * fade).toFixed(3)})`);
       glow.addColorStop(1, `rgba(${STREAK_COLOURS[i]}, 0)`);
       ctx.fillStyle = glow;
-      ctx.fillRect(tx - 34, ty - 34, 68, 68);
+      ctx.fillRect(t.x - 30, t.y - 30, 60, 60);
     });
     ctx.globalCompositeOperation = 'source-over';
   }
@@ -862,24 +883,51 @@ function renderPlayerCar(
 
 const STREAK_COLOURS = ['255, 42, 133', '44, 246, 255'];
 
-/** Super-mode tyre streaks: a soft coloured glow with a white-hot core, drawn additively. */
+/** Fills a tapered quad from (x1,y1) width w1 to (x2,y2) width w2 */
+function taper(
+  ctx: CanvasRenderingContext2D,
+  x1: number,
+  y1: number,
+  w1: number,
+  x2: number,
+  y2: number,
+  w2: number,
+): void {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len;
+  const ny = dx / len;
+  ctx.beginPath();
+  ctx.moveTo(x1 + nx * w1 * 0.5, y1 + ny * w1 * 0.5);
+  ctx.lineTo(x2 + nx * w2 * 0.5, y2 + ny * w2 * 0.5);
+  ctx.lineTo(x2 - nx * w2 * 0.5, y2 - ny * w2 * 0.5);
+  ctx.lineTo(x1 - nx * w1 * 0.5, y1 - ny * w1 * 0.5);
+  ctx.closePath();
+  ctx.fill();
+}
+
+/**
+ * Super-mode tyre streaks, drawn additively. Each streak is a wedge along its line from
+ * the vanishing point: thin at the far (tail) end, thick at the near (head) end, and it
+ * gets bigger the further it has travelled, which is what sells the depth.
+ */
 function renderLightStreaks(ctx: CanvasRenderingContext2D, state: GameState): void {
   if (state.lightStreaks.length === 0) return;
   ctx.globalCompositeOperation = 'lighter';
-  ctx.lineCap = 'round';
   for (const s of state.lightStreaks) {
-    const a = s.life / s.maxLife;
-    const tailX = s.x - s.vx * 0.075;
-    const tailY = s.y - s.vy * 0.075;
-    ctx.strokeStyle = `rgba(${STREAK_COLOURS[s.tyre]}, ${(0.45 * a).toFixed(3)})`;
-    ctx.lineWidth = 7;
-    ctx.beginPath();
-    ctx.moveTo(tailX, tailY);
-    ctx.lineTo(s.x, s.y);
-    ctx.stroke();
-    ctx.strokeStyle = `rgba(255, 255, 255, ${(0.85 * a).toFixed(3)})`;
-    ctx.lineWidth = 2;
-    ctx.stroke();
+    const a = Math.min(1, (s.life / s.maxLife) * 1.6);
+    const depth = s.r / s.r0; // 1 at the tyre, bigger as it comes towards you
+    const tailR = s.r0 + (s.r - s.r0) * 0.35;
+    const hx = s.vpX + s.dirX * s.r;
+    const hy = s.vpY + s.dirY * s.r;
+    const tx = s.vpX + s.dirX * tailR;
+    const ty = s.vpY + s.dirY * tailR;
+    const headW = Math.min(26, 2 + 5 * (depth - 1));
+    ctx.fillStyle = `rgba(${STREAK_COLOURS[s.tyre]}, ${(0.35 * a).toFixed(3)})`;
+    taper(ctx, tx, ty, headW * 0.15, hx, hy, headW * 2.2);
+    ctx.fillStyle = `rgba(255, 255, 255, ${(0.75 * a).toFixed(3)})`;
+    taper(ctx, tx, ty, 0.5, hx, hy, Math.max(1, headW * 0.55));
   }
   ctx.globalCompositeOperation = 'source-over';
 }

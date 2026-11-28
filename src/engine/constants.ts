@@ -77,3 +77,9 @@ export const FINISH_HOLD_SECONDS = 6;
 
 /** How fast the music-beat pulse fades (per second; ~7 = gone in about a third of a second) */
 export const BEAT_PULSE_DECAY = 7;
+
+/**
+ * Super-mode tyre streaks radiate from a vanishing point this many pixels above the rear
+ * tyres. Lower = flatter, longer streaks; higher = steeper, shorter ones.
+ */
+export const STREAK_VP_ABOVE = 70;

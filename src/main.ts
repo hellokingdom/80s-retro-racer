@@ -33,6 +33,7 @@ import {
   SCREEN_WIDTH,
   SEGMENT_LENGTH,
   STEER_SPEED,
+  STREAK_VP_ABOVE,
 } from './engine/constants';
 import { computeAutopilot } from './engine/autopilot';
 import { registerPasses, resetScore, updateScore } from './engine/score';
@@ -450,13 +451,13 @@ function stepSimulation(
 }
 
 /** Streaks emitted per tyre per second in super mode */
-const STREAK_RATE = 150;
-const MAX_STREAKS = 280;
+const STREAK_RATE = 120;
+const MAX_STREAKS = 260;
 
 /**
- * Super mode: glowing streaks shoot out sideways and back from each rear tyre.
- * (The camera sits right behind the car, so there's little road visible behind the
- * tyres; streaks fanning out to the sides read much better than trails on the road.)
+ * Super mode: glowing streaks fly back from each rear tyre towards the camera. They move
+ * out along a line from a vanishing point above the car through the tyre, accelerating and
+ * widening like something rushing past you.
  */
 function updateLightStreaks(
   state: GameState,
@@ -469,27 +470,34 @@ function updateLightStreaks(
 ): void {
   for (let i = state.lightStreaks.length - 1; i >= 0; i--) {
     const s = state.lightStreaks[i];
-    s.x += s.vx * dt;
-    s.y += s.vy * dt;
+    s.r *= Math.exp(s.growth * dt);
     s.life -= dt;
     if (s.life <= 0) state.lightStreaks.splice(i, 1);
   }
 
   if (state.superTimer <= 0 || speedRatio < 0.15) return;
+  const vpX = (lx + rx) / 2;
+  const vpY = Math.min(ly, ry) - STREAK_VP_ABOVE;
   const tyres: Array<[number, number, 0 | 1]> = [
     [lx, ly, 0],
     [rx, ry, 1],
   ];
   for (const [x, y, tyre] of tyres) {
-    const side = tyre === 0 ? -1 : 1;
+    const baseAngle = Math.atan2(y - vpY, x - vpX);
+    const r0 = Math.hypot(x - vpX, y - vpY);
     const count = Math.floor(STREAK_RATE * dt + Math.random());
     for (let k = 0; k < count && state.lightStreaks.length < MAX_STREAKS; k++) {
-      const life = 0.22 + Math.random() * 0.25;
+      // Fan slightly around the tyre's line; steering swings the fan
+      const angle = baseAngle + (Math.random() - 0.5) * 0.35 - state.lateralVelocity * 0.06;
+      const life = 0.3 + Math.random() * 0.25;
       state.lightStreaks.push({
-        x: x + side * Math.random() * 6,
-        y: y - Math.random() * 10,
-        vx: side * (260 + Math.random() * 560) * speedRatio - state.lateralVelocity * 120,
-        vy: -40 + Math.random() * 130,
+        vpX,
+        vpY,
+        dirX: Math.cos(angle),
+        dirY: Math.sin(angle),
+        r: r0 * (0.9 + Math.random() * 0.15),
+        r0,
+        growth: (2.2 + Math.random() * 1.6) * (0.5 + 0.5 * speedRatio),
         life,
         maxLife: life,
         tyre,

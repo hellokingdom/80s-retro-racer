@@ -153,12 +153,24 @@ export interface TrafficCar {
   ahead: boolean;
 }
 
-/** Glowing streak shot out from a rear tyre in super mode (screen space) */
+/**
+ * Glowing streak shot back from a rear tyre in super mode. It moves out along a line from a
+ * vanishing point through the tyre, speeding up and widening, so it reads as flying back
+ * past the camera (screen space).
+ */
 export interface LightStreak {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
+  /** Vanishing point the streak radiates from */
+  vpX: number;
+  vpY: number;
+  /** Unit direction away from the vanishing point */
+  dirX: number;
+  dirY: number;
+  /** Distance of the streak's near end from the vanishing point */
+  r: number;
+  /** Distance at emission (at the tyre), for scaling width */
+  r0: number;
+  /** Exponential growth rate of r per second (perspective acceleration) */
+  growth: number;
   life: number;
   maxLife: number;
   /** 0 = left tyre (pink), 1 = right tyre (cyan) */
