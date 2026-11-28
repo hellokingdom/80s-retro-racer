@@ -28,6 +28,7 @@ import {
   SEGMENT_LENGTH,
   STEER_SPEED,
 } from './engine/constants';
+import { computeAutopilot } from './engine/autopilot';
 import { InputController } from './engine/input';
 import { clamp } from './engine/projection';
 import { renderFrame } from './engine/renderer';
@@ -144,7 +145,6 @@ function stepSimulation(
 
   const segIndex = Math.floor(state.position / SEGMENT_LENGTH) % track.segments.length;
   const currentSegment = track.segments[segIndex];
-  const lookAheadSegment = track.segments[(segIndex + 10) % track.segments.length];
   const speedRatio = clamp(state.speed / MAX_SPEED, 0, 1.2);
   const offRoad = Math.abs(state.playerX) > 1.03;
 
@@ -153,14 +153,14 @@ function stepSimulation(
   let wantsDrift = false;
   let wantsGas = false;
   let wantsBrake = false;
+  let autopilotTargetSpeed = MAX_SPEED;
 
   if (state.autopilot) {
+    const command = computeAutopilot(state, track);
     wantsGas = true;
-    const curve = currentSegment.curve;
-    const aheadCurve = lookAheadSegment.curve;
-    const targetX = clamp(-aheadCurve * 0.14, -0.52, 0.52);
-    rawSteer = clamp((targetX - state.playerX) * 2.8 + curve * 0.14, -1, 1);
-    wantsDrift = Math.abs(curve) > 1.9 && speedRatio > 0.55;
+    rawSteer = command.steer;
+    wantsDrift = command.drift;
+    autopilotTargetSpeed = command.targetSpeed;
   } else {
     rawSteer = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     wantsDrift = input.drift;
@@ -226,8 +226,7 @@ function stepSimulation(
   const topSpeed = boosting ? BOOST_MAX_SPEED : MAX_SPEED;
 
   if (state.autopilot) {
-    const targetSpeed = boosting ? BOOST_MAX_SPEED * 0.96 : MAX_SPEED * 0.84;
-    state.speed += (targetSpeed - state.speed) * Math.min(1, dt * 2.2);
+    state.speed += (autopilotTargetSpeed - state.speed) * Math.min(1, dt * 2.2);
   } else if (boosting) {
     state.speed += BOOST_ACCEL * dt;
   } else if (wantsGas) {
@@ -302,7 +301,7 @@ function stepSimulation(
   }
 
   // --- 6. Parallax Scroll ---
-  const curveScroll = currentSegment.curve * activeSpeedFactor * dt * 76;
+  const curveScroll = currentSegment.curve * activeSpeedFactor * dt * 152;
   state.skyOffset += curveScroll * 0.4;
   state.mountainOffset += curveScroll * 1.1;
   state.hillOffset += curveScroll * 2.2;

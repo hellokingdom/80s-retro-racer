@@ -14,6 +14,8 @@ import {
   SEGMENT_LENGTH,
   SPRITE_WORLD_SCALE,
 } from './constants';
+import { getAtmosphere } from './daynight';
+import type { Atmosphere } from './daynight';
 import { clamp, lerp, projectPoint } from './projection';
 
 /**
@@ -41,7 +43,8 @@ export function renderFrame(
   const horizonShift = clamp(slope * 36, -44, 44);
 
   // 1 & 2. Sky, Sun, and Parallax Background Layers
-  renderBackdrop(ctx, sprites, state, horizonShift);
+  const atmosphere = getAtmosphere(state.time);
+  renderBackdrop(ctx, sprites, state, horizonShift, atmosphere);
 
   // 3. Project & Render Road Using Horizontal Slices of the Road Sprite
   let curveX = 0;
@@ -119,6 +122,10 @@ export function renderFrame(
     }
     renderSegmentSprites(ctx, seg, sprites);
   }
+
+  // Day/night colour grade over the whole scene (HUD stays unaffected)
+  ctx.fillStyle = atmosphere.tint;
+  ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
 
   // 6. Retro Arcade HUD (with current highway zone indicator)
   renderHud(ctx, state, baseSegment.zoneName);
@@ -213,18 +220,19 @@ function renderBackdrop(
   sprites: SpriteAtlas,
   state: GameState,
   horizonShift: number,
+  atmosphere: Atmosphere,
 ): void {
   const horizonY = Math.round(SCREEN_HEIGHT * 0.5 + horizonShift);
 
   const sky = ctx.createLinearGradient(0, 0, 0, Math.max(80, horizonY + 48));
-  sky.addColorStop(0, '#0d0424');
-  sky.addColorStop(0.45, '#3b0e57');
-  sky.addColorStop(0.78, '#b8256a');
-  sky.addColorStop(1, '#ff884d');
+  sky.addColorStop(0, atmosphere.skyTop);
+  sky.addColorStop(0.45, atmosphere.skyMid);
+  sky.addColorStop(0.78, atmosphere.skyLow);
+  sky.addColorStop(1, atmosphere.skyHorizon);
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
 
-  ctx.fillStyle = 'rgba(255, 250, 240, 0.7)';
+  ctx.fillStyle = `rgba(255, 250, 240, ${(0.7 * atmosphere.starAlpha).toFixed(3)})`;
   for (let i = 0; i < 36; i++) {
     const sx =
       ((i * 137 + Math.round(state.skyOffset * 0.15)) % SCREEN_WIDTH + SCREEN_WIDTH) %
@@ -235,18 +243,19 @@ function renderBackdrop(
   }
 
   const sunX = Math.round(SCREEN_WIDTH * 0.5 + ((state.skyOffset * 0.25) % 280) * 0.15);
-  const sunY = horizonY - 52;
+  const alt = atmosphere.sunAltitude;
+  const sunY = Math.round(horizonY - 52 - (alt >= 0 ? alt * 130 : alt * 122));
   const sunR = 60;
   const sunGrad = ctx.createLinearGradient(sunX, sunY - sunR, sunX, sunY + sunR);
-  sunGrad.addColorStop(0, '#fff275');
-  sunGrad.addColorStop(0.55, '#ff7b3b');
-  sunGrad.addColorStop(1, '#ff2a85');
+  sunGrad.addColorStop(0, atmosphere.sunTop);
+  sunGrad.addColorStop(0.55, atmosphere.sunMid);
+  sunGrad.addColorStop(1, atmosphere.sunBottom);
   ctx.fillStyle = sunGrad;
   ctx.beginPath();
   ctx.arc(sunX, sunY, sunR, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = '#8b1f62';
+  ctx.fillStyle = atmosphere.skyLow;
   for (let band = 0; band < 6; band++) {
     const by = sunY + 8 + band * 9;
     const bh = 2 + Math.floor(band * 1.1);

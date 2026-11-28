@@ -14,7 +14,7 @@ export const PLAYER_Z = CAMERA_HEIGHT * CAMERA_DEPTH;
 /** Road geometry constants */
 export const ROAD_HALF_WIDTH = 2000;
 export const SEGMENT_LENGTH = 200;
-export const RUMBLE_LENGTH = 3; // segments per light/dark stripe band
+export const RUMBLE_LENGTH = 6; // segments per light/dark stripe band
 export const DRAW_DISTANCE = 180; // visible segments ahead
 
 /**
@@ -30,7 +30,7 @@ export const SPRITE_WORLD_SCALE = 3500;
 export const ROAD_SPRITE_WIDTH_RATIO = 1.25;
 
 /** Driving physics */
-export const MAX_SPEED = SEGMENT_LENGTH * 62; // ~12,400 world units/sec (~290 km/h on HUD)
+export const MAX_SPEED = SEGMENT_LENGTH * 124; // ~24,800 world units/sec (2x the original 62 segments/sec; HUD still maps it to 290)
 export const BOOST_MAX_SPEED = MAX_SPEED * 1.16; // ~336 km/h during drift exit boost
 export const ACCEL = MAX_SPEED / 5.0;
 export const BOOST_ACCEL = MAX_SPEED / 1.8;
@@ -49,3 +49,6 @@ export const DRIFT_DRAG = -MAX_SPEED / 18; // Slight speed scrub while sliding
 export const DRIFT_CHARGE_RATE = 0.85; // Seconds to full charge ≈ 1.15s
 export const DRIFT_BOOST_THRESHOLD = 0.55; // Minimum charge required for exit mini-turbo
 export const DRIFT_BOOST_DURATION = 1.05; // Seconds of boost burst
+
+/** Day/night cycle: sunset -> night -> sunrise -> day, then repeats */
+export const DAY_CYCLE_SECONDS = 120;

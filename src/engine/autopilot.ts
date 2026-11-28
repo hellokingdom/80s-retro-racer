@@ -1,0 +1,108 @@
+import type { GameState, Track } from '../types';
+import {
+  CENTRIFUGAL_FORCE,
+  DRIFT_CENTRIFUGAL_MULT,
+  DRIFT_MIN_SPEED_RATIO,
+  DRIFT_STEER_MULT,
+  MAX_SPEED,
+  SEGMENT_LENGTH,
+  STEER_SPEED,
+} from './constants';
+import { clamp } from './projection';
+
+export interface AutopilotCommand {
+  /** Steering input in [-1, 1] */
+  steer: number;
+  drift: boolean;
+  /** Desired speed in world units/sec */
+  targetSpeed: number;
+}
+
+/** Segments scanned ahead for the next corner (~1.2s at full speed) */
+const LOOK_AHEAD_SEGMENTS = Math.round((MAX_SPEED / SEGMENT_LENGTH) * 1.13);
+/** Curve strength treated as a "real" corner */
+const CORNER_CURVE = 1.0;
+/** Lateral lane offsets (fraction of road half-width) */
+const OUTSIDE_LANE = 0.62;
+const APEX_LANE = 0.68;
+const DRIFT_ENTER_CURVE = 1.9;
+const DRIFT_EXIT_CURVE = 1.4;
+
+/**
+ * Racing-line autopilot.
+ *
+ * - Looks well ahead for the next corner, swings wide to the outside on the
+ *   approach, clips the inside at the apex and drifts out wide on exit.
+ * - Turns the desired lateral line into a steering command by inverting the
+ *   simulation's lateral model (cancelling centrifugal push), so it holds the
+ *   line instead of oscillating around it.
+ * - Carries more speed on straights and eases off into tight corners.
+ */
+export function computeAutopilot(state: GameState, track: Track): AutopilotCommand {
+  const segs = track.segments;
+  const count = segs.length;
+  const baseIndex = Math.floor(state.position / SEGMENT_LENGTH) % count;
+  const current = segs[baseIndex];
+
+  const speedFactor = clamp(state.speed / MAX_SPEED, 0.25, 1.15);
+  const speedRatio = clamp(state.speed / MAX_SPEED, 0, 1.2);
+
+  // Find the most relevant upcoming corner (strong curves matter more when near)
+  let peak = 0;
+  let peakScore = 0;
+  for (let n = 0; n < LOOK_AHEAD_SEGMENTS; n++) {
+    const c = segs[(baseIndex + n) % count].curve;
+    const score = Math.abs(c) * (1 - 0.55 * (n / LOOK_AHEAD_SEGMENTS));
+    if (score > peakScore) {
+      peakScore = score;
+      peak = c;
+    }
+  }
+
+  // Racing line: outside before the corner, inside through it, outside on exit
+  let targetX = 0;
+  if (Math.abs(peak) > CORNER_CURVE) {
+    const side = Math.sign(peak); // +1 = right-hander (inside is +x)
+    const strength = clamp(Math.abs(peak) / 3, 0.35, 1);
+    const apexWeight = clamp(Math.abs(current.curve) / Math.abs(peak), 0, 1);
+    const outside = -side * OUTSIDE_LANE * strength;
+    const inside = side * APEX_LANE * strength;
+    targetX = outside + (inside - outside) * apexWeight * apexWeight;
+  }
+
+  // Desired lateral velocity to converge on the line
+  const desiredLatVel = clamp((targetX - state.playerX) * 2.4, -1.3, 1.3);
+
+  // Drift through sharp, sustained corners (and collect the exit boost)
+  const curveAbs = Math.abs(current.curve);
+  const canDrift = speedRatio >= Math.max(0.55, DRIFT_MIN_SPEED_RATIO) && Math.abs(state.playerX) < 0.95;
+  const drifting = state.driftDir !== 0;
+  const wantsDrift = canDrift && (drifting ? curveAbs > DRIFT_EXIT_CURVE : curveAbs > DRIFT_ENTER_CURVE);
+
+  // Invert lateral model: lateralVelocity -> (targetLatVel - centrifugal)
+  const driftMult = drifting ? DRIFT_CENTRIFUGAL_MULT : 1;
+  const centrifugal = speedFactor * speedFactor * current.curve * CENTRIFUGAL_FORCE * driftMult;
+  const needed = desiredLatVel + centrifugal;
+
+  let steer: number;
+  if (drifting) {
+    const gain = STEER_SPEED * DRIFT_STEER_MULT * speedFactor;
+    steer = (needed / gain - 0.55 * state.driftDir) / 0.72;
+  } else {
+    steer = needed / (STEER_SPEED * speedFactor);
+  }
+
+  // Commit into the corner so the drift state machine triggers cleanly
+  if (wantsDrift && !drifting) {
+    const dir = Math.sign(current.curve);
+    steer = dir * Math.max(Math.abs(steer), 0.45);
+    if (Math.sign(steer) !== dir) steer = dir * 0.45;
+  }
+
+  // Speed: fast on straights, ease off for upcoming tight corners
+  const boosting = state.boostTimer > 0;
+  const cornerDrag = clamp(Math.abs(peak) * 0.045, 0, 0.2);
+  const targetSpeed = boosting ? MAX_SPEED * 1.12 : MAX_SPEED * (0.97 - cornerDrag);
+
+  return { steer: clamp(steer, -1, 1), drift: wantsDrift, targetSpeed };
+}
