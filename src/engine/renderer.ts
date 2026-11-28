@@ -181,6 +181,9 @@ export function renderFrame(
   // Farthest first so nearer scenery covers distant scenery, across both strands
   entries.sort((a, b) => b.n - a.n);
 
+  // Super mode: a neon wave rolls down the road towards you and lands on the beat
+  renderRoadWave(ctx, state, Math.round(SCREEN_HEIGHT * 0.5 + horizonShift));
+
   // Traffic cars grouped by the segment they're on, so they sort in with the scenery
   const carsBySeg = new Map<RoadSegment, TrafficCar[]>();
   for (const car of state.traffic) {
@@ -317,6 +320,32 @@ const smoothstep = (t: number): number => {
 };
 
 /**
+ * Super-mode road wave: a glowing band that travels from the horizon to the car. With the
+ * beat clock it times its arrival for the next beat; with raw mic beats it starts on the beat.
+ */
+function renderRoadWave(ctx: CanvasRenderingContext2D, state: GameState, horizonY: number): void {
+  const boost = superBoost(state);
+  if (boost <= 0) return;
+  const progress = state.beatSynced ? state.beatPhase : 1 - state.beatPulse;
+  if (!state.beatSynced && state.beatPulse < 0.02) return;
+  // Accelerates towards you, like something on the road rushing closer
+  const p = Math.pow(progress, 2.2);
+  const y = horizonY + (SCREEN_HEIGHT - horizonY) * p;
+  const h = 4 + 70 * p;
+  const colour = state.beatIndex % 2 === 0 ? '255, 42, 133' : '44, 246, 255';
+  const alpha = SUPER_ROAD_WAVE * boost * (0.35 + 0.65 * p);
+  const band = ctx.createLinearGradient(0, y - h, 0, y + h * 0.4);
+  band.addColorStop(0, `rgba(${colour}, 0)`);
+  band.addColorStop(0.7, `rgba(${colour}, ${alpha.toFixed(3)})`);
+  band.addColorStop(0.85, `rgba(255, 255, 255, ${(alpha * 0.8).toFixed(3)})`);
+  band.addColorStop(1, `rgba(${colour}, 0)`);
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.fillStyle = band;
+  ctx.fillRect(0, y - h, SCREEN_WIDTH, h * 1.4);
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+/**
  * Draws white traffic cars on a segment, at the same size the player car would be at
  * that distance. On the split part of the fork each car follows its own branch's road.
  */
@@ -389,7 +418,7 @@ function renderSegmentSprites(
 ): void {
   const scale = seg.p1.screen.scale;
   if (scale <= 0) return;
-  const pulse = state.beatPulse;
+  const pulse = state.beatPulse * (1 + SUPER_BEAT_BOOST * superBoost(state));
   const leadSide = state.beatCount % 2 === 0 ? -1 : 1;
 
   for (const item of seg.sprites) {
@@ -539,6 +568,18 @@ function renderRoadSegmentFromSprite(
   }
 }
 
+/**
+ * Super points mode turns the music visuals up: 0 normally, 1 in super mode (fading out
+ * over its last second).
+ */
+const superBoost = (state: GameState): number => (state.superTimer > 0 ? Math.min(1, state.superTimer) : 0);
+/** In super mode every beat effect is this much stronger */
+const SUPER_BEAT_BOOST = 0.7;
+/** Once-a-bar sky flash strength in super mode */
+const SUPER_BAR_FLASH = 0.3;
+/** Road wave strength in super mode */
+const SUPER_ROAD_WAVE = 0.55;
+
 /** How strongly a music beat pulses the backdrop (see renderBackdrop) */
 const BEAT_SUN_GROW = 0.12;
 const BEAT_SKY_GLOW = 0.32;
@@ -561,7 +602,8 @@ function renderBackdrop(
   atmosphere: Atmosphere,
 ): void {
   const horizonY = Math.round(SCREEN_HEIGHT * 0.5 + horizonShift);
-  const pulse = state.beatPulse;
+  const boost = superBoost(state);
+  const pulse = Math.min(1.5, state.beatPulse * (1 + SUPER_BEAT_BOOST * boost));
 
   const sky = ctx.createLinearGradient(0, 0, 0, Math.max(80, horizonY + 48));
   sky.addColorStop(0, atmosphere.skyTop);
@@ -570,6 +612,14 @@ function renderBackdrop(
   sky.addColorStop(1, atmosphere.skyHorizon);
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+
+  // Super mode: the whole sky flashes on the first beat of every bar, pink and cyan in turn
+  if (boost > 0 && state.barPulse > 0.01) {
+    ctx.fillStyle = state.barCount % 2 === 0 ? 'rgb(255, 42, 133)' : 'rgb(44, 246, 255)';
+    ctx.globalAlpha = SUPER_BAR_FLASH * state.barPulse * boost;
+    ctx.fillRect(0, 0, SCREEN_WIDTH, horizonY);
+    ctx.globalAlpha = 1;
+  }
 
   // Beat: neon glow rises off the horizon
   if (pulse > 0.01) {
@@ -813,7 +863,7 @@ function renderPlayerCar(
   // Super mode: a light beam runs back from each rear tyre towards the camera (widening
   // with perspective), and the tyres glow. Pink left, cyan right; fades out as it ends.
   if (state.superTimer > 0) {
-    const fade = Math.min(1, state.superTimer) * (0.8 + 0.2 * Math.sin(state.time * 30));
+    const fade = Math.min(1, state.superTimer) * (0.65 + 0.15 * Math.sin(state.time * 30) + 0.4 * state.beatPulse);
     const tyres = [anchors.leftTire, anchors.rightTire].map((tyre) => ({
       x: carX + tyre.x * CAR_WIDTH_SCALE,
       y: carY + tyre.y * CAR_HEIGHT_SCALE,
@@ -1117,7 +1167,12 @@ function renderBeatBadge(ctx: CanvasRenderingContext2D, state: GameState): void 
     denied: ['♪ NO MIC', '#ff3355'],
     unsupported: ['♪ NO MIC', '#ff3355'],
   };
-  const [text, colour] = labels[state.micStatus];
+  let [text, colour] = labels[state.micStatus];
+  // Steady beat clock running: show its tempo and what it's lined up with
+  if (state.beatSynced && state.beatLabel) {
+    text = `♪ ${state.beatLabel}`;
+    colour = state.beatPulse > 0.4 ? '#ff2a85' : state.beatLabel.endsWith('LOCK') ? '#5cff9d' : '#2cf6ff';
+  }
   ctx.font = 'bold 16px ui-monospace, Menlo, Consolas, monospace';
   ctx.fillStyle = colour;
   ctx.fillText(text, 712, 22);

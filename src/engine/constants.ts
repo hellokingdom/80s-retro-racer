@@ -77,6 +77,8 @@ export const FINISH_HOLD_SECONDS = 6;
 
 /** How fast the music-beat pulse fades (per second; ~7 = gone in about a third of a second) */
 export const BEAT_PULSE_DECAY = 7;
+/** The bigger once-a-bar hit fades more slowly */
+export const BAR_PULSE_DECAY = 3;
 
 /**
  * Super-mode tyre streaks radiate from a vanishing point this many pixels above the rear

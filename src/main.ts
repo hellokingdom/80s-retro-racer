@@ -7,6 +7,7 @@ import {
 import { buildSpriteAtlas } from './assets/sprites';
 import {
   ACCEL,
+  BAR_PULSE_DECAY,
   BEAT_PULSE_DECAY,
   BOOST_ACCEL,
   BOOST_MAX_SPEED,
@@ -39,6 +40,8 @@ import { computeAutopilot } from './engine/autopilot';
 import { registerPasses, resetScore, updateScore } from './engine/score';
 import { spawnTraffic, updateTraffic } from './engine/traffic';
 import { MicBeat } from './engine/beat';
+import { BeatClock } from './engine/beatClock';
+import { fetchTempo } from './spotify/tempo';
 import { SpotifyNowPlaying } from './spotify/nowPlaying';
 import { isOffRoad, nextRouteId } from './engine/route';
 import { InputController } from './engine/input';
@@ -114,6 +117,13 @@ function bootstrap(): void {
     showMap: false,
     beatPulse: 0,
     beatCount: 0,
+    beatIndex: 0,
+    beatPhase: 0,
+    beatSynced: false,
+    barPulse: 0,
+    barCount: 0,
+    beatLabel: '',
+    streakBurst: 0,
     micStatus: 'off',
     music: {
       status: 'not-configured',
@@ -133,6 +143,9 @@ function bootstrap(): void {
 
   state.traffic = spawnTraffic(track);
   const mic = new MicBeat();
+  const clock = new BeatClock();
+  // Which song the beat clock's tempo belongs to
+  let tempoTrackId = '';
   const spotify = new SpotifyNowPlaying();
   void spotify.start();
   const showHint = (text: string): void => {
@@ -156,6 +169,15 @@ function bootstrap(): void {
     },
     onToggleBeat: () => {
       void mic.toggle();
+    },
+    onTap: (shift) => {
+      if (shift) {
+        clock.clear();
+        showHint('BEAT CLOCK RESET');
+        return;
+      }
+      clock.tap(performance.now() / 1000);
+      if (!clock.period) showHint('KEEP TAPPING T ON THE BEAT');
     },
     onSpotify: (shift) => {
       if (shift) {
@@ -209,11 +231,51 @@ function bootstrap(): void {
       accumulator -= FIXED_DT;
     }
 
-    // Music beat sync: kick the pulse to 1 on a beat, let it fall away quickly
+    // --- Music beat sync ---
+    // Song tempo: look it up when the Spotify track changes
+    const trackId = spotify.track?.id ?? '';
+    if (trackId !== tempoTrackId) {
+      tempoTrackId = trackId;
+      clock.setSong(null);
+      if (trackId) {
+        fetchTempo(trackId)
+          .then((tempo) => {
+            if (tempoTrackId === trackId) clock.setSong(tempo?.bpm ?? null);
+          })
+          .catch(() => {
+            // Lookup failed (offline?): the mic or taps can still set the tempo
+          });
+      }
+    }
+    const nowS = now / 1000;
+    clock.setSongStart(
+      spotify.status === 'playing' && spotify.track ? nowS - spotify.positionMs(now) / 1000 : null,
+    );
+
+    const micBeat = mic.update(rawDt);
+    if (micBeat) clock.micBeat(nowS);
+    const tick = clock.update(nowS);
+    state.beatSynced = clock.active;
+    state.beatLabel = clock.label;
+
+    // The steady clock drives the pulses when it's running; otherwise raw mic beats do
+    const beat = clock.active ? tick.beat : micBeat;
     state.beatPulse *= Math.exp(-rawDt * BEAT_PULSE_DECAY);
-    if (mic.update(rawDt)) {
+    state.barPulse *= Math.exp(-rawDt * BAR_PULSE_DECAY);
+    if (clock.active) {
+      state.beatPhase = tick.phase;
+    } else {
+      state.beatPhase = 0;
+    }
+    if (beat) {
       state.beatPulse = 1;
       state.beatCount += 1;
+      state.beatIndex = clock.active ? tick.index : state.beatIndex + 1;
+      if (((state.beatIndex % 4) + 4) % 4 === 0) {
+        state.barPulse = 1;
+        state.barCount += 1;
+      }
+      if (state.superTimer > 0) state.streakBurst = 1;
     }
     state.micStatus = mic.status;
     state.micLevel = mic.level;
@@ -498,7 +560,9 @@ function stepSimulation(
 
 /** Streaks emitted per tyre per second in super mode */
 const STREAK_RATE = 120;
-const MAX_STREAKS = 260;
+const MAX_STREAKS = 320;
+/** Extra streaks per tyre fired on each beat in super mode */
+const STREAK_BURST = 16;
 
 /**
  * Super mode: glowing streaks fly back from each rear tyre towards the camera. They move
@@ -528,10 +592,13 @@ function updateLightStreaks(
     [lx, ly, 0],
     [rx, ry, 1],
   ];
+  // On each beat in super mode, the tyres fire an extra burst
+  const burst = state.streakBurst > 0 ? STREAK_BURST : 0;
+  state.streakBurst = 0;
   for (const [x, y, tyre] of tyres) {
     const baseAngle = Math.atan2(y - vpY, x - vpX);
     const r0 = Math.hypot(x - vpX, y - vpY);
-    const count = Math.floor(STREAK_RATE * dt + Math.random());
+    const count = Math.floor(STREAK_RATE * dt + Math.random()) + burst;
     for (let k = 0; k < count && state.lightStreaks.length < MAX_STREAKS; k++) {
       // Fan slightly around the tyre's line; steering swings the fan
       const angle = baseAngle + (Math.random() - 0.5) * 0.35 - state.lateralVelocity * 0.06;

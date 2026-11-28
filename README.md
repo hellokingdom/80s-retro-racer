@@ -63,3 +63,13 @@ Shows a pixel-art version of the song playing on your Spotify account (on any de
 - `N` connects, then shows or hides the card. `Shift+N` disconnects.
 - Sign-in uses the Authorization Code flow with PKCE, so there's no client secret. Tokens are stored only in this browser's localStorage.
 - Spotify requires the app owner to have Premium for apps in development mode, and up to 5 allow-listed users can use the app.
+
+## Beat sync
+
+The visuals pulse on the music's beat. Super points mode turns the effects up, adds a sky flash on the first beat of every bar, and sends a neon wave down the road that lands on each beat.
+
+- **Tempo:** When Spotify is connected, each song's BPM is looked up from [ReccoBeats](https://reccobeats.com) by its Spotify ID. Results are cached in localStorage. Spotify's own beat data is no longer available to new apps.
+- **Alignment:** Press `B` to let the mic hear the music. Its beats line the clock up, and the HUD shows `♪ 128 LOCK` once locked. The clock then keeps time through quiet parts.
+- **Headphones:** Tap `T` on the beat a few times to line it up by hand. `Shift+T` resets the beat clock.
+- **No mic or taps:** The clock lines up with the song's start as reported by Spotify. That's roughly right, within about a tenth of a second, and shows as `SONG`.
+- **No Spotify:** The mic, or 3 or more taps, can also set the tempo.

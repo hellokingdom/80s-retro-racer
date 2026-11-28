@@ -268,8 +268,21 @@ export interface GameState {
   showMap: boolean;
   /** 1 on a music beat, decaying to 0 between beats; drives the backdrop pulse */
   beatPulse: number;
-  /** Beats heard so far; seeds the per-beat glitch pattern */
+  /** Beats so far; seeds the per-beat glitch pattern */
   beatCount: number;
+  /** Beat number from the beat clock (index % 4 === 0 starts a bar) */
+  beatIndex: number;
+  /** 0..1 progress from the last beat to the next (beat clock only) */
+  beatPhase: number;
+  /** True when the steady beat clock is driving the pulses (not raw mic beats) */
+  beatSynced: boolean;
+  /** 1 on the first beat of each 4-beat bar, decaying; drives the bigger super-mode hits */
+  barPulse: number;
+  barCount: number;
+  /** HUD text for the beat clock, e.g. "128 LOCK" */
+  beatLabel: string;
+  /** Set on a beat in super mode: the tyres fire an extra burst of streaks */
+  streakBurst: number;
   /** Spotify now-playing card */
   music: MusicView;
   /** Microphone beat-sync status, for the HUD */
