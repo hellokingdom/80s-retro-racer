@@ -51,3 +51,15 @@ The course is fixed and written out by hand in `src/engine/course.ts`. Edit that
 - Each branch ends at a FINISH banner. Your time is shown, then press `Enter` to race again.
 - A minimap in the top-right corner shows where you are. Press `M` to toggle the full course map.
 - Autopilot takes the forest on one run and the beach on the next.
+
+## Spotify now playing
+
+Shows a pixel-art version of the song playing on your Spotify account (on any device), with title, artist and progress.
+
+1. Create an app at https://developer.spotify.com/dashboard. Select **Web API**, and add the redirect URI `http://127.0.0.1:5173/`. Spotify no longer accepts `localhost`.
+2. Copy `.env.example` to `.env.local` and set `VITE_SPOTIFY_CLIENT_ID` to the app's Client ID. `.env.local` is git-ignored.
+3. Restart `npm run dev`, open **http://127.0.0.1:5173/**, and press `N` to sign in.
+
+- `N` connects, then shows or hides the card. `Shift+N` disconnects.
+- Sign-in uses the Authorization Code flow with PKCE, so there's no client secret. Tokens are stored only in this browser's localStorage.
+- Spotify requires the app owner to have Premium for apps in development mode, and up to 5 allow-listed users can use the app.

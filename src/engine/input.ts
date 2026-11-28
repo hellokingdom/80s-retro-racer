@@ -7,6 +7,8 @@ export interface InputCallbacks {
   onToggleMap?: () => void;
   onRestart?: () => void;
   onToggleBeat?: () => void;
+  /** N: connect Spotify / show-hide the card. Shift+N: disconnect */
+  onSpotify?: (shift: boolean) => void;
 }
 
 export class InputController {
@@ -46,6 +48,8 @@ export class InputController {
         this.callbacks.onRestart?.();
       } else if (event.code === 'KeyB') {
         this.callbacks.onToggleBeat?.();
+      } else if (event.code === 'KeyN') {
+        this.callbacks.onSpotify?.(event.shiftKey);
       }
     }
 

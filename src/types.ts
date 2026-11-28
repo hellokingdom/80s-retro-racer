@@ -177,6 +177,24 @@ export interface LightStreak {
   tyre: 0 | 1;
 }
 
+/** What the HUD needs to show the now-playing card (filled from Spotify each frame) */
+export interface MusicView {
+  status: 'not-configured' | 'signed-out' | 'connecting' | 'playing' | 'paused' | 'nothing-playing' | 'error';
+  title: string;
+  artist: string;
+  /** 32x32 pixel-art cover, or null while loading */
+  cover: HTMLCanvasElement | null;
+  /** 0..1 through the song */
+  progress: number;
+  /** Seconds since this song started showing (for the NOW PLAYING banner) */
+  changedAge: number;
+  /** Card shown (N toggles it) */
+  visible: boolean;
+  /** Short message after pressing N (setup hints, errors), and how long it has shown */
+  hint: string;
+  hintAge: number;
+}
+
 export interface GameState {
   /** Route the player is currently on */
   routeId: RouteId;
@@ -252,6 +270,8 @@ export interface GameState {
   beatPulse: number;
   /** Beats heard so far; seeds the per-beat glitch pattern */
   beatCount: number;
+  /** Spotify now-playing card */
+  music: MusicView;
   /** Microphone beat-sync status, for the HUD */
   micStatus: MicStatus;
   /** Bass level heard by the mic (0..1), for the HUD meter */

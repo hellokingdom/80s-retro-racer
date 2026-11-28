@@ -39,6 +39,7 @@ import { computeAutopilot } from './engine/autopilot';
 import { registerPasses, resetScore, updateScore } from './engine/score';
 import { spawnTraffic, updateTraffic } from './engine/traffic';
 import { MicBeat } from './engine/beat';
+import { SpotifyNowPlaying } from './spotify/nowPlaying';
 import { isOffRoad, nextRouteId } from './engine/route';
 import { InputController } from './engine/input';
 import { clamp } from './engine/projection';
@@ -114,6 +115,17 @@ function bootstrap(): void {
     beatPulse: 0,
     beatCount: 0,
     micStatus: 'off',
+    music: {
+      status: 'not-configured',
+      title: '',
+      artist: '',
+      cover: null,
+      progress: 0,
+      changedAge: 99,
+      visible: true,
+      hint: '',
+      hintAge: 99,
+    },
     micLevel: 0,
     micGate: 0,
     autopilot: true,
@@ -121,6 +133,12 @@ function bootstrap(): void {
 
   state.traffic = spawnTraffic(track);
   const mic = new MicBeat();
+  const spotify = new SpotifyNowPlaying();
+  void spotify.start();
+  const showHint = (text: string): void => {
+    state.music.hint = text;
+    state.music.hintAge = 0;
+  };
 
   const input = new InputController({
     onToggleAutopilot: () => {
@@ -138,6 +156,24 @@ function bootstrap(): void {
     },
     onToggleBeat: () => {
       void mic.toggle();
+    },
+    onSpotify: (shift) => {
+      if (shift) {
+        spotify.disconnect();
+        showHint('SPOTIFY DISCONNECTED');
+      } else if (spotify.status === 'not-configured') {
+        showHint('ADD VITE_SPOTIFY_CLIENT_ID TO .env.local');
+      } else if (spotify.status === 'signed-out') {
+        // Spotify only accepts 127.0.0.1 (not "localhost") as a local redirect address
+        if (location.hostname === 'localhost') {
+          showHint(`OPEN http://127.0.0.1:${location.port}/ FOR SPOTIFY`);
+        } else {
+          showHint('CONNECTING TO SPOTIFY…');
+          void spotify.connect();
+        }
+      } else {
+        state.music.visible = !state.music.visible;
+      }
     },
     onRestart: () => {
       if (state.phase === 'finished') state.runCount += 1;
@@ -182,6 +218,16 @@ function bootstrap(): void {
     state.micStatus = mic.status;
     state.micLevel = mic.level;
     state.micGate = mic.gate;
+
+    // Spotify now-playing card
+    const music = state.music;
+    music.status = spotify.status;
+    music.title = spotify.track?.title ?? '';
+    music.artist = spotify.track?.artist ?? '';
+    music.cover = spotify.cover;
+    music.progress = spotify.track ? spotify.positionMs(now) / Math.max(1, spotify.track.durationMs) : 0;
+    music.changedAge = (now - spotify.changedAt) / 1000;
+    music.hintAge += rawDt;
 
     renderFrame(ctx, track, state, sprites);
     requestAnimationFrame(frame);

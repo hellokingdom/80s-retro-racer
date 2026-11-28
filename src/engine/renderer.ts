@@ -241,6 +241,7 @@ export function renderFrame(
 
   // 6. Retro Arcade HUD (with current highway zone indicator), minimap, race overlays
   renderHud(ctx, state, baseSegment.zoneName);
+  renderMusicCard(ctx, state);
   const courseMap = getCourseMap(track);
   if (state.showMap || state.phase === 'countdown') {
     drawCourseMap(ctx, courseMap, state, 'full');
@@ -995,6 +996,116 @@ function renderScore(ctx: CanvasRenderingContext2D, state: GameState): void {
     ctx.globalAlpha = 1;
     ctx.textAlign = 'left';
   }
+  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace';
+}
+
+/** Shortens text with an ellipsis to fit a pixel width (uses the current font) */
+function fitText(ctx: CanvasRenderingContext2D, text: string, maxW: number): string {
+  if (ctx.measureText(text).width <= maxW) return text;
+  let t = text;
+  while (t.length > 1 && ctx.measureText(`${t}…`).width > maxW) t = t.slice(0, -1);
+  return `${t}…`;
+}
+
+const COVER_SCALE = 3; // 32x32 pixel cover drawn at 96x96
+
+/**
+ * Spotify now-playing card (bottom-left): pixel-art cover, title, artist and a progress
+ * bar, in a neon frame that kicks with the music beat. Also shows short hints after N.
+ */
+function renderMusicCard(ctx: CanvasRenderingContext2D, state: GameState): void {
+  const m = state.music;
+  const x = 16;
+  const coverSize = 32 * COVER_SCALE;
+  const y = SCREEN_HEIGHT - 16 - coverSize;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+
+  // Hint toast (setup help, connect/disconnect)
+  if (m.hint && m.hintAge < 4) {
+    ctx.font = 'bold 12px ui-monospace, Menlo, Consolas, monospace';
+    const w = ctx.measureText(m.hint).width + 20;
+    ctx.globalAlpha = m.hintAge > 3.5 ? (4 - m.hintAge) / 0.5 : 1;
+    ctx.fillStyle = 'rgba(10, 6, 22, 0.85)';
+    ctx.fillRect(x - 4, y - 34, w, 22);
+    ctx.fillStyle = '#ffe96b';
+    ctx.fillText(m.hint, x + 6, y - 23);
+    ctx.globalAlpha = 1;
+  }
+
+  if (m.status === 'not-configured' || !m.visible) {
+    ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace';
+    return;
+  }
+
+  // No song yet: a small pill telling you what's going on
+  if (m.status !== 'playing' && m.status !== 'paused') {
+    const label: Record<string, string> = {
+      'signed-out': '♫ N  CONNECT SPOTIFY',
+      connecting: '♫ SPOTIFY: CONNECTING…',
+      'nothing-playing': '♫ SPOTIFY: NOTHING PLAYING',
+      error: '♫ SPOTIFY: CAN’T REACH',
+    };
+    ctx.font = 'bold 12px ui-monospace, Menlo, Consolas, monospace';
+    const text = label[m.status] ?? '';
+    const w = ctx.measureText(text).width + 20;
+    ctx.fillStyle = 'rgba(10, 6, 22, 0.7)';
+    ctx.fillRect(x - 4, SCREEN_HEIGHT - 40, w, 24);
+    ctx.fillStyle = m.status === 'error' ? '#ff3355' : 'rgba(243, 234, 255, 0.8)';
+    ctx.fillText(text, x + 6, SCREEN_HEIGHT - 28);
+    ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace';
+    return;
+  }
+
+  const textW = 190;
+  const cardW = coverSize + 12 + textW;
+
+  // Frame: neon border that brightens on each beat
+  const kick = state.beatPulse;
+  ctx.fillStyle = 'rgba(10, 6, 22, 0.78)';
+  ctx.fillRect(x - 4, y - 4, cardW + 8, coverSize + 8);
+  ctx.fillStyle = kick > 0.3 ? '#ff2a85' : '#2cf6ff';
+  ctx.globalAlpha = 0.6 + 0.4 * kick;
+  ctx.fillRect(x - 4, y - 4, cardW + 8, 2);
+  ctx.fillRect(x - 4, y + coverSize + 2, cardW + 8, 2);
+  ctx.globalAlpha = 1;
+
+  // Pixel-art cover, scaled up with hard pixel edges
+  if (m.cover) {
+    const smoothing = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(m.cover, x, y, coverSize, coverSize);
+    ctx.imageSmoothingEnabled = smoothing;
+  } else {
+    ctx.fillStyle = '#1a0b3d';
+    ctx.fillRect(x, y, coverSize, coverSize);
+    ctx.fillStyle = '#ff2a85';
+    ctx.font = 'bold 40px ui-monospace, Menlo, Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('♫', x + coverSize / 2, y + coverSize / 2);
+    ctx.textAlign = 'left';
+  }
+
+  const tx = x + coverSize + 12;
+  // Header: NOW PLAYING flashes for a few seconds when the song changes
+  ctx.font = 'bold 11px ui-monospace, Menlo, Consolas, monospace';
+  const fresh = m.changedAge < 4;
+  ctx.fillStyle = fresh && Math.floor(state.time * 6) % 2 === 0 ? '#ffe96b' : '#ff2a85';
+  ctx.fillText(m.status === 'paused' ? '❚❚ PAUSED' : fresh ? '♫ NOW PLAYING' : '♫ SPOTIFY', tx, y + 10);
+
+  ctx.font = 'bold 15px ui-monospace, Menlo, Consolas, monospace';
+  ctx.fillStyle = '#f8f3ff';
+  ctx.fillText(fitText(ctx, m.title.toUpperCase(), textW), tx, y + 36);
+  ctx.font = 'bold 12px ui-monospace, Menlo, Consolas, monospace';
+  ctx.fillStyle = '#2cf6ff';
+  ctx.fillText(fitText(ctx, m.artist.toUpperCase(), textW), tx, y + 58);
+
+  // Song progress
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
+  ctx.fillRect(tx, y + 80, textW, 6);
+  ctx.fillStyle = '#ff2a85';
+  ctx.fillRect(tx, y + 80, Math.round(textW * Math.min(1, m.progress)), 6);
+
   ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace';
 }
 
