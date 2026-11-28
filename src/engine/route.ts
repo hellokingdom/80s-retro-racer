@@ -5,14 +5,15 @@ import type { ForkChoice, RoadSegment, RouteId, Track } from '../types';
 export const ROUTE_TREE: Partial<Record<RouteId, { left: RouteId; right: RouteId }>> = {
   trunk: { left: 'forest', right: 'beach' },
   forest: { left: 'ruins', right: 'woods' },
-  beach: { left: 'neon', right: 'desert' },
+  beach: { left: 'neon', right: 'coast' },
+  coast: { left: 'desert', right: 'surf' },
 };
 
 /** Every route, parents before children */
-export const ALL_ROUTES: RouteId[] = ['trunk', 'forest', 'beach', 'ruins', 'woods', 'neon', 'desert'];
+export const ALL_ROUTES: RouteId[] = ['trunk', 'forest', 'beach', 'ruins', 'woods', 'neon', 'coast', 'desert', 'surf'];
 
 /** Routes that end in a finish line */
-export const FINISH_ROUTES: RouteId[] = ['ruins', 'woods', 'neon', 'desert'];
+export const FINISH_ROUTES: RouteId[] = ['ruins', 'woods', 'neon', 'desert', 'surf'];
 
 /** Name shown on the results card */
 export const ROUTE_NAMES: Record<RouteId, string> = {
@@ -22,7 +23,9 @@ export const ROUTE_NAMES: Record<RouteId, string> = {
   ruins: 'ANCIENT RUINS',
   woods: 'DEEP FOREST',
   neon: 'NEON CITY',
+  coast: 'COAST HIGHWAY',
   desert: 'DESERT HIGHWAY',
+  surf: 'SURF COAST',
 };
 
 /** Map / HUD colour for each route */
@@ -33,7 +36,9 @@ export const ROUTE_COLOURS: Record<RouteId, string> = {
   ruins: '#ffd56b',
   woods: '#1fbf6a',
   neon: '#ff2a85',
+  coast: '#6ab7ff',
   desert: '#ff9b4a',
+  surf: '#9cf0e8',
 };
 
 /** Which route follows `id` given the choice at its fork; null where the course ends. */

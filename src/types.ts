@@ -49,6 +49,7 @@ export type RoadsideSpriteKind =
   | 'forkGantry'
   | 'forkGantryForest'
   | 'forkGantryBeach'
+  | 'forkGantryShore'
   | 'startBanner'
   | 'finishBanner'
   | 'beachUmbrella'
@@ -68,7 +69,23 @@ export type RoadsideSpriteKind =
   | 'ruinColumnBroken'
   | 'ruinArch'
   | 'obelisk'
-  | 'rubble';
+  | 'rubble'
+  // More tree styles
+  | 'royalPalm'
+  | 'fanPalm'
+  | 'joshuaTree'
+  | 'birch'
+  | 'autumnMaple'
+  | 'umbrellaPine'
+  // Beach
+  | 'beachHutPink'
+  | 'beachHutMint'
+  | 'tikiBar'
+  | 'surfboards'
+  | 'sailboat'
+  | 'volleyballNet'
+  | 'lighthouse'
+  | 'seaRock';
 
 export interface RoadsideSprite {
   kind: RoadsideSpriteKind;
@@ -115,9 +132,10 @@ export interface RoadSegment {
  *   trunk -+- forest -+- ruins   (Ancient Ruins)
  *          |          '- woods   (Deep Forest)
  *          '- beach  -+- neon    (Neon City)
- *                     '- desert  (Desert Highway)
+ *                     '- coast  -+- desert (Desert Highway)
+ *                                '- surf   (Surf Coast)
  */
-export type RouteId = 'trunk' | 'forest' | 'beach' | 'ruins' | 'woods' | 'neon' | 'desert';
+export type RouteId = 'trunk' | 'forest' | 'beach' | 'ruins' | 'woods' | 'neon' | 'coast' | 'desert' | 'surf';
 /** Which road to take at a fork */
 export type ForkChoice = 'left' | 'right';
 
@@ -140,7 +158,7 @@ export interface Track {
   parent: Partial<Record<RouteId, RouteId>>;
   /** Segments from the start line's route start to where each route begins */
   offset: Record<RouteId, number>;
-  /** Forks passed to reach each route (trunk 0, forest/beach 1, the four finishes 2) */
+  /** Forks passed to reach each route (trunk 0, forest/beach 1, and so on) */
   depth: Record<RouteId, number>;
 }
 
@@ -184,8 +202,8 @@ export interface TrafficCar {
   lane: number;
   /** World units per second */
   speed: number;
-  /** Which way it goes at each fork (by fork depth: first fork, second fork) */
-  choices: [ForkChoice, ForkChoice];
+  /** Which way it goes at each fork, by fork depth (first fork, second, third) */
+  choices: ForkChoice[];
   /** Still in front of you (used to count overtakes) */
   ahead: boolean;
 }
@@ -316,6 +334,8 @@ export interface GameState {
   hillOffset: number;
   /** Elapsed time in seconds for animations */
   time: number;
+  /** How far through the race the sky is: 0 day at the start, 1 night at the finish */
+  skyProgress: number;
   /** Smoothed frames per second */
   fps: number;
   /**

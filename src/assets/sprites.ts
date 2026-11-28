@@ -1447,6 +1447,358 @@ function createRubbleSprite(): HTMLCanvasElement {
   return canvas;
 }
 
+// ---------------------------------------------------------------------------
+// More tree styles
+// ---------------------------------------------------------------------------
+
+/** Tall royal palm: straight smooth pale trunk with a green crown shaft and a tidy crown */
+function createRoyalPalmSprite(): HTMLCanvasElement {
+  const width = 110;
+  const height = 330;
+  const [canvas, ctx] = createCanvas(width, height);
+  const cx = 55;
+  // Trunk tapering slightly, with faint rings
+  for (let y = 70; y < height; y++) {
+    const w = 10 + Math.round(((y - 70) / (height - 70)) * 6);
+    ctx.fillStyle = '#a9a3b6';
+    ctx.fillRect(cx - w / 2, y, w, 1);
+    ctx.fillStyle = '#d8d2e4';
+    ctx.fillRect(cx - w / 2 + 2, y, 2, 1);
+    if (y % 14 === 0) {
+      ctx.fillStyle = '#857f93';
+      ctx.fillRect(cx - w / 2, y, w, 1);
+    }
+  }
+  // Green crown shaft
+  ctx.fillStyle = '#2e8f5a';
+  ctx.fillRect(cx - 6, 48, 12, 26);
+  ctx.fillStyle = '#4fc47f';
+  ctx.fillRect(cx - 4, 48, 3, 26);
+  // Arching fronds
+  const fronds: Array<[number, number, string]> = [
+    [-50, 10, '#0d6e4a'], [-44, -18, '#179e65'], [-20, -40, '#24cf80'], [4, -46, '#34e890'],
+    [26, -38, '#24cf80'], [46, -16, '#179e65'], [50, 12, '#0d6e4a'], [-30, 26, '#127d52'], [32, 28, '#127d52'],
+  ];
+  for (const [dx, dy, colour] of fronds) {
+    ctx.fillStyle = colour;
+    for (let k = 0; k <= 14; k++) {
+      const t = k / 14;
+      const th = Math.max(2, Math.round((1 - t * 0.75) * 6));
+      ctx.fillRect(Math.round(cx + dx * t), Math.round(50 + dy * t + t * t * 16), th + 2, th);
+    }
+  }
+  return canvas;
+}
+
+/** Short bushy fan palm with a stout trunk */
+function createFanPalmSprite(): HTMLCanvasElement {
+  const width = 100;
+  const height = 130;
+  const [canvas, ctx] = createCanvas(width, height);
+  const cx = 50;
+  for (let y = 56; y < height; y += 5) {
+    ctx.fillStyle = '#5c3a24';
+    ctx.fillRect(cx - 8, y, 16, 5);
+    ctx.fillStyle = y % 10 === 0 ? '#8c5638' : '#6d4429';
+    ctx.fillRect(cx - 7, y, 14, 4);
+  }
+  // Fan of stiff leaves
+  for (let i = 0; i < 13; i++) {
+    const a = Math.PI * (1.05 + (i / 12) * 0.9);
+    const len = 38 + (i % 3) * 6;
+    ctx.strokeStyle = i % 2 === 0 ? '#1fa673' : '#2ed18a';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(cx, 58);
+    ctx.lineTo(cx + Math.cos(a) * len, 58 + Math.sin(a) * len * 0.9);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#0d6e4a';
+  ctx.beginPath();
+  ctx.arc(cx, 58, 10, 0, Math.PI * 2);
+  ctx.fill();
+  return canvas;
+}
+
+/** Spiky desert Joshua tree */
+function createJoshuaTreeSprite(): HTMLCanvasElement {
+  const width = 110;
+  const height = 150;
+  const [canvas, ctx] = createCanvas(width, height);
+  ctx.strokeStyle = '#6b4a35';
+  ctx.lineCap = 'round';
+  const branch = (x1: number, y1: number, x2: number, y2: number, w: number): void => {
+    ctx.lineWidth = w;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  };
+  branch(55, 150, 55, 80, 12);
+  branch(55, 92, 30, 56, 8);
+  branch(30, 56, 22, 30, 6);
+  branch(55, 84, 82, 50, 8);
+  branch(82, 50, 92, 26, 6);
+  branch(55, 80, 58, 40, 7);
+  const tuft = (x: number, y: number): void => {
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      ctx.strokeStyle = i % 2 === 0 ? '#5a8a3c' : '#7fb04e';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + Math.cos(a) * 12, y + Math.sin(a) * 12);
+      ctx.stroke();
+    }
+  };
+  tuft(22, 28);
+  tuft(92, 24);
+  tuft(58, 38);
+  return canvas;
+}
+
+/** White-barked birch with a light, airy crown */
+function createBirchSprite(): HTMLCanvasElement {
+  const width = 80;
+  const height = 210;
+  const [canvas, ctx] = createCanvas(width, height);
+  ctx.fillStyle = '#e9e6ef';
+  ctx.fillRect(36, 70, 9, 140);
+  ctx.fillStyle = '#2a2433';
+  for (let y = 80; y < 205; y += 13) ctx.fillRect(36 + ((y * 7) % 5), y, 5, 2);
+  const blobs: Array<[number, number, number, string]> = [
+    [40, 64, 26, '#6cbf4e'], [26, 50, 18, '#8fd65e'], [54, 46, 20, '#7fcb55'], [40, 30, 20, '#a6e06c'],
+    [24, 76, 14, '#5aa842'], [58, 74, 15, '#5aa842'],
+  ];
+  for (const [x, y, r, c] of blobs) {
+    ctx.fillStyle = c;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  return canvas;
+}
+
+/** Autumn maple: warm orange and red crown */
+function createAutumnMapleSprite(): HTMLCanvasElement {
+  const width = 150;
+  const height = 190;
+  const [canvas, ctx] = createCanvas(width, height);
+  ctx.fillStyle = '#4a2a1c';
+  ctx.fillRect(68, 100, 14, 90);
+  ctx.fillRect(56, 110, 14, 6);
+  ctx.fillRect(80, 104, 16, 6);
+  const blobs: Array<[number, number, number, string]> = [
+    [75, 84, 46, '#b8332a'], [44, 74, 30, '#e0582e'], [106, 72, 32, '#d9472b'], [75, 44, 36, '#f07a34'],
+    [50, 44, 22, '#ffb04a'], [100, 40, 22, '#ff9a3c'], [75, 20, 18, '#ffc36b'],
+  ];
+  for (const [x, y, r, c] of blobs) {
+    ctx.fillStyle = c;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  return canvas;
+}
+
+/** Mediterranean stone pine: tall bare trunk with a flat umbrella crown */
+function createUmbrellaPineSprite(): HTMLCanvasElement {
+  const width = 190;
+  const height = 210;
+  const [canvas, ctx] = createCanvas(width, height);
+  ctx.fillStyle = '#5c3a24';
+  fillPoly(ctx, [[90, 210], [100, 210], [104, 70], [92, 70]], '#5c3a24');
+  fillPoly(ctx, [[96, 110], [100, 104], [140, 72], [134, 70]], '#5c3a24');
+  ctx.fillStyle = '#8c5638';
+  ctx.fillRect(92, 80, 3, 130);
+  const layers: Array<[number, number, number, number, string]> = [
+    [95, 70, 88, 26, '#14523a'], [95, 58, 80, 22, '#1d6e4a'], [95, 48, 64, 18, '#2a8a5a'], [120, 66, 40, 14, '#1d6e4a'],
+  ];
+  for (const [x, y, rx, ry, c] of layers) {
+    ctx.fillStyle = c;
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  return canvas;
+}
+
+// ---------------------------------------------------------------------------
+// Beach props
+// ---------------------------------------------------------------------------
+
+/** Pastel striped beach hut on short legs */
+function createBeachHutSprite(body: string, stripe: string): HTMLCanvasElement {
+  const width = 90;
+  const height = 100;
+  const [canvas, ctx] = createCanvas(width, height);
+  ctx.fillStyle = '#7a5a46';
+  ctx.fillRect(12, 84, 6, 16);
+  ctx.fillRect(72, 84, 6, 16);
+  ctx.fillStyle = '#1b0d29';
+  ctx.fillRect(6, 36, 78, 50);
+  for (let x = 9; x < 81; x += 12) {
+    ctx.fillStyle = body;
+    ctx.fillRect(x, 39, 6, 46);
+    ctx.fillStyle = stripe;
+    ctx.fillRect(x + 6, 39, 6, 46);
+  }
+  fillPoly(ctx, [[0, 40], [45, 6], [90, 40]], '#1b0d29');
+  fillPoly(ctx, [[6, 38], [45, 10], [84, 38]], '#fff5ec');
+  ctx.fillStyle = '#2c1a3a';
+  ctx.fillRect(34, 54, 22, 32);
+  ctx.fillStyle = '#ffe96b';
+  ctx.fillRect(38, 58, 14, 10);
+  return canvas;
+}
+
+/** Thatched tiki bar with neon sign and stools */
+function createTikiBarSprite(): HTMLCanvasElement {
+  const width = 150;
+  const height = 120;
+  const [canvas, ctx] = createCanvas(width, height);
+  ctx.fillStyle = '#5c3a24';
+  ctx.fillRect(14, 40, 8, 80);
+  ctx.fillRect(128, 40, 8, 80);
+  fillPoly(ctx, [[0, 46], [75, 6], [150, 46], [140, 52], [10, 52]], '#c9a050');
+  for (let x = 4; x < 146; x += 7) {
+    ctx.fillStyle = x % 14 === 4 ? '#a8833c' : '#e0bb63';
+    ctx.fillRect(x, 44, 4, 10);
+  }
+  ctx.fillStyle = '#6d4429';
+  ctx.fillRect(20, 78, 110, 34);
+  ctx.fillStyle = '#8c5638';
+  ctx.fillRect(16, 74, 118, 6);
+  ctx.fillStyle = '#ff2a85';
+  ctx.fillRect(44, 58, 62, 14);
+  ctx.font = 'bold 11px ui-monospace, Menlo, Consolas, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText('TIKI BAR', 75, 65);
+  for (const x of [34, 66, 98]) {
+    ctx.fillStyle = '#2cf6ff';
+    ctx.fillRect(x, 104, 14, 4);
+    ctx.fillStyle = '#5c3a24';
+    ctx.fillRect(x + 5, 108, 4, 12);
+  }
+  return canvas;
+}
+
+/** Rack of colourful surfboards stuck in the sand */
+function createSurfboardsSprite(): HTMLCanvasElement {
+  const width = 100;
+  const height = 110;
+  const [canvas, ctx] = createCanvas(width, height);
+  const boards = ['#ff2a85', '#2cf6ff', '#ffe96b', '#5cff9d', '#ff9b4a'];
+  boards.forEach((c, i) => {
+    const x = 12 + i * 17;
+    const h = 80 + (i % 2) * 18;
+    ctx.fillStyle = '#1b0d29';
+    ctx.beginPath();
+    ctx.ellipse(x, 110 - h / 2, 8, h / 2, (i - 2) * 0.08, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = c;
+    ctx.beginPath();
+    ctx.ellipse(x, 110 - h / 2, 6, h / 2 - 2, (i - 2) * 0.08, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(x - 1, 110 - h + 8, 2, h - 16);
+  });
+  return canvas;
+}
+
+/** Sailboat out on the water */
+function createSailboatSprite(): HTMLCanvasElement {
+  const width = 90;
+  const height = 110;
+  const [canvas, ctx] = createCanvas(width, height);
+  fillPoly(ctx, [[44, 10], [44, 84], [10, 84]], '#fff5ec');
+  fillPoly(ctx, [[48, 22], [48, 84], [78, 84]], '#ff2a85');
+  ctx.fillStyle = '#3a3158';
+  ctx.fillRect(44, 6, 4, 82);
+  fillPoly(ctx, [[4, 88], [86, 88], [74, 102], [16, 102]], '#1b0d29');
+  fillPoly(ctx, [[8, 88], [82, 88], [72, 98], [18, 98]], '#2cf6ff');
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+  ctx.fillRect(10, 104, 70, 2);
+  return canvas;
+}
+
+/** Beach volleyball net between two poles */
+function createVolleyballNetSprite(): HTMLCanvasElement {
+  const width = 160;
+  const height = 80;
+  const [canvas, ctx] = createCanvas(width, height);
+  ctx.fillStyle = '#d9d2ee';
+  ctx.fillRect(8, 10, 5, 70);
+  ctx.fillRect(147, 10, 5, 70);
+  ctx.fillStyle = '#1b0d29';
+  ctx.fillRect(12, 14, 136, 3);
+  ctx.strokeStyle = 'rgba(27, 13, 41, 0.6)';
+  ctx.lineWidth = 1;
+  for (let x = 14; x < 148; x += 8) {
+    ctx.beginPath();
+    ctx.moveTo(x, 17);
+    ctx.lineTo(x, 40);
+    ctx.stroke();
+  }
+  for (let y = 21; y < 41; y += 6) {
+    ctx.beginPath();
+    ctx.moveTo(12, y);
+    ctx.lineTo(148, y);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#ffe96b';
+  ctx.beginPath();
+  ctx.arc(110, 6, 5, 0, Math.PI * 2);
+  ctx.fill();
+  return canvas;
+}
+
+/** Striped lighthouse with a glowing lamp room */
+function createLighthouseSprite(): HTMLCanvasElement {
+  const width = 80;
+  const height = 260;
+  const [canvas, ctx] = createCanvas(width, height);
+  // Tapered striped tower
+  for (let y = 60; y < height; y++) {
+    const t = (y - 60) / (height - 60);
+    const w = 22 + t * 22;
+    ctx.fillStyle = Math.floor((y - 60) / 28) % 2 === 0 ? '#f8f3ff' : '#ff2a85';
+    ctx.fillRect(40 - w / 2, y, w, 1);
+  }
+  ctx.fillStyle = 'rgba(40, 20, 60, 0.25)';
+  fillPoly(ctx, [[40, 60], [51, 60], [62, 260], [40, 260]], 'rgba(40, 20, 60, 0.25)');
+  // Gallery + lamp
+  ctx.fillStyle = '#1b0d29';
+  ctx.fillRect(22, 54, 36, 8);
+  ctx.fillRect(28, 26, 24, 28);
+  const glow = ctx.createRadialGradient(40, 40, 2, 40, 40, 30);
+  glow.addColorStop(0, 'rgba(255, 245, 180, 1)');
+  glow.addColorStop(0.4, 'rgba(255, 233, 107, 0.8)');
+  glow.addColorStop(1, 'rgba(255, 233, 107, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(10, 10, 60, 60);
+  ctx.fillStyle = '#1b0d29';
+  fillPoly(ctx, [[26, 26], [40, 8], [54, 26]], '#1b0d29');
+  return canvas;
+}
+
+/** Dark sea rocks with surf around them */
+function createSeaRockSprite(): HTMLCanvasElement {
+  const width = 110;
+  const height = 60;
+  const [canvas, ctx] = createCanvas(width, height);
+  fillPoly(ctx, [[4, 56], [18, 20], [40, 8], [60, 24], [72, 14], [96, 30], [106, 56]], '#3a3158');
+  fillPoly(ctx, [[18, 20], [40, 8], [48, 18], [30, 30]], '#5c4f8a');
+  fillPoly(ctx, [[72, 14], [96, 30], [84, 32]], '#5c4f8a');
+  ctx.fillStyle = '#f2fdff';
+  ctx.fillRect(0, 54, 110, 4);
+  ctx.fillRect(10, 50, 20, 3);
+  ctx.fillRect(70, 50, 26, 3);
+  return canvas;
+}
+
 /** Build all procedural retro sprites synchronously on offscreen canvases */
 export function buildSpriteAtlas(): SpriteAtlas {
   const uprightPalm: PalmVariantConfig = {
@@ -1497,7 +1849,8 @@ export function buildSpriteAtlas(): SpriteAtlas {
     column: createColumnSprite(),
     forkGantry: createForkGantrySprite('FOREST', '#0b6a3f', 'BEACH', '#0a8fb8'),
     forkGantryForest: createForkGantrySprite('RUINS', '#7a6a3a', 'DEEP FOREST', '#0d4f34'),
-    forkGantryBeach: createForkGantrySprite('NEON CITY', '#6a1b7a', 'DESERT', '#b0552f'),
+    forkGantryBeach: createForkGantrySprite('NEON CITY', '#6a1b7a', 'COAST HWY', '#0a8fb8'),
+    forkGantryShore: createForkGantrySprite('DESERT', '#b0552f', 'SURF COAST', '#0a8fb8'),
     startBanner: createLineBannerSprite('START', '#2cf6ff'),
     finishBanner: createLineBannerSprite('FINISH', '#ff2a85'),
     beachUmbrella: createBeachUmbrellaSprite(),
@@ -1515,6 +1868,20 @@ export function buildSpriteAtlas(): SpriteAtlas {
     ruinArch: createRuinArchSprite(),
     obelisk: createObeliskSprite(),
     rubble: createRubbleSprite(),
+    royalPalm: createRoyalPalmSprite(),
+    fanPalm: createFanPalmSprite(),
+    joshuaTree: createJoshuaTreeSprite(),
+    birch: createBirchSprite(),
+    autumnMaple: createAutumnMapleSprite(),
+    umbrellaPine: createUmbrellaPineSprite(),
+    beachHutPink: createBeachHutSprite('#ff8fb8', '#fff5ec'),
+    beachHutMint: createBeachHutSprite('#9cf0e8', '#fff5ec'),
+    tikiBar: createTikiBarSprite(),
+    surfboards: createSurfboardsSprite(),
+    sailboat: createSailboatSprite(),
+    volleyballNet: createVolleyballNetSprite(),
+    lighthouse: createLighthouseSprite(),
+    seaRock: createSeaRockSprite(),
   };
 
   const car = buildCarSpriteSet();

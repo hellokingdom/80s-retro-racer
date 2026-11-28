@@ -47,6 +47,7 @@ import { hasAllScopes } from './spotify/auth';
 import { MusicSelect } from './spotify/musicSelect';
 import { SpotifyNowPlaying } from './spotify/nowPlaying';
 import { FINISH_ROUTES, isOffRoad, isOnPathTo, nextRouteId } from './engine/route';
+import { START_LINE_SEGMENT } from './engine/course';
 import { InputController } from './engine/input';
 import { clamp } from './engine/projection';
 import { renderFrame } from './engine/renderer';
@@ -118,6 +119,7 @@ function bootstrap(): void {
     mountainOffset: 0,
     hillOffset: 0,
     time: 0,
+    skyProgress: 0,
     fps: 60,
     phase: 'countdown',
     phaseTime: 0,
@@ -469,7 +471,39 @@ function resetToGrid(state: GameState): void {
   state.phase = 'countdown';
   state.phaseTime = 0;
   state.raceTime = 0;
+  state.skyProgress = 0;
   resetScore(state);
+}
+
+/**
+ * Sky follows the race: day at the start line, night by the finish. Progress is distance
+ * from the start line over the distance to the finish (averaged over the finishes still
+ * reachable until the forks are decided). It eases towards that and never goes back.
+ */
+function updateSky(state: GameState, track: Track, dt: number): void {
+  if (state.phase === 'select' || state.phase === 'countdown') {
+    state.skyProgress = 0;
+    return;
+  }
+  if (state.phase === 'finished') {
+    state.skyProgress = Math.min(1, state.skyProgress + dt);
+    return;
+  }
+  const start = START_LINE_SEGMENT * SEGMENT_LENGTH;
+  const travelled = track.offset[state.routeId] * SEGMENT_LENGTH + state.position - start;
+  let total = 0;
+  let count = 0;
+  for (const id of FINISH_ROUTES) {
+    const finishIndex = track.routes[id].finishIndex;
+    if (finishIndex === undefined || !isOnPathTo(track, state.routeId, id)) continue;
+    total += (track.offset[id] + finishIndex) * SEGMENT_LENGTH - start;
+    count += 1;
+  }
+  if (count === 0) return;
+  const target = clamp(travelled / (total / count), 0, 1);
+  if (target > state.skyProgress) {
+    state.skyProgress += (target - state.skyProgress) * Math.min(1, dt * 1.5);
+  }
 }
 
 function stepSimulation(
@@ -637,6 +671,8 @@ function stepSimulation(
     // New road's centre line may be shifted sideways; keep the car where it is in the world
     state.playerX -= track.routes[state.routeId].segments[0].lateral;
   }
+
+  updateSky(state, track, dt);
 
   const finishIndex = track.routes[state.routeId].finishIndex;
   if (

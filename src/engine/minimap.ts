@@ -258,14 +258,14 @@ export function drawCourseMap(
     ctx.font = 'bold 11px ui-monospace, Menlo, Consolas, monospace';
     ctx.textAlign = 'left';
     // Two columns: the shared road and stems, then the four finishes
-    const legend: RouteId[] = ['trunk', 'forest', 'beach', 'ruins', 'woods', 'neon', 'desert'];
+    const legend: RouteId[] = ['trunk', 'forest', 'beach', 'coast', 'ruins', 'woods', 'neon', 'desert', 'surf'];
     legend.forEach((id, i) => {
       const text = ROUTE_NAMES[id] === 'SHARED ROAD' ? 'SHARED' : ROUTE_NAMES[id];
       const colour = ROUTE_COLOURS[id];
-      const col = i < 3 ? 0 : 1;
-      const row = i < 3 ? i : i - 3;
+      const col = i < 4 ? 0 : 1;
+      const row = i < 4 ? i : i - 4;
       const lx = box.x + 14 + col * 96;
-      const ly = box.y + box.h - 70 + row * 15;
+      const ly = box.y + box.h - 82 + row * 15;
       ctx.fillStyle = colour;
       ctx.fillRect(lx, ly - 2, 16, 4);
       ctx.fillStyle = 'rgba(243, 234, 255, 0.85)';

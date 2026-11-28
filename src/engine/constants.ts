@@ -50,8 +50,12 @@ export const DRIFT_CHARGE_RATE = 0.85; // Seconds to full charge ≈ 1.15s
 export const DRIFT_BOOST_THRESHOLD = 0.55; // Minimum charge required for exit mini-turbo
 export const DRIFT_BOOST_DURATION = 1.05; // Seconds of boost burst
 
-/** Day/night cycle: sunset -> night -> sunrise -> day, then repeats */
-export const DAY_CYCLE_SECONDS = 120;
+/**
+ * Sky over a race: full day until this share of the way to the finish, then the sun sets
+ * and it's fully night by NIGHT_BY (share of the way to the finish line).
+ */
+export const DAY_UNTIL = 0.25;
+export const NIGHT_BY = 0.95;
 
 /**
  * Player car sprite scale. 0.9 width = 10% smaller overall; height is 0.9 x 1.15,

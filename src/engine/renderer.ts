@@ -21,10 +21,10 @@ import {
 } from './constants';
 import { COVER_PIXELS } from '../spotify/pixelArt';
 import { courseKm } from './courseGen';
-import { getAtmosphere } from './daynight';
+import { getRaceAtmosphere } from './daynight';
 import { drawCourseMap, getCourseMap } from './minimap';
 import { ROUTE_COLOURS, ROUTE_NAMES, forkOffset, segmentAt, siblingOf, sideOf } from './route';
-import { HYPER_AFTER, HYPER_DURATION, STREAK_WINDOW, SUPER_DURATION, SUPER_MULTIPLIER, SUPER_PASSES, isHyper } from './score';
+import { HYPER_AFTER, STREAK_WINDOW, SUPER_DURATION, SUPER_MULTIPLIER, SUPER_PASSES, isHyper } from './score';
 import type { Atmosphere } from './daynight';
 import { clamp, lerp, projectPoint } from './projection';
 
@@ -60,7 +60,7 @@ export function renderFrame(
   const horizonShift = clamp(slope * 36, -44, 44);
 
   // 1 & 2. Sky, Sun, and Parallax Background Layers
-  const atmosphere = getAtmosphere(state.time);
+  const atmosphere = getRaceAtmosphere(state.skyProgress);
   renderBackdrop(ctx, sprites, state, horizonShift, atmosphere);
 
   // 3. Project & Render Road Using Horizontal Slices of the Road Sprite
@@ -284,6 +284,12 @@ const TREE_KINDS: ReadonlySet<string> = new Set([
   'cypress',
   'jacaranda',
   'banyan',
+  'royalPalm',
+  'fanPalm',
+  'joshuaTree',
+  'birch',
+  'autumnMaple',
+  'umbrellaPine',
 ]);
 
 interface StrandEntry {
@@ -295,11 +301,15 @@ interface StrandEntry {
 type GroundFill = 'full' | { side: -1 | 1; partner: (n: number) => RoadSegment };
 
 /** Keep drawing the other branch for this many segments after the junction */
-const ALT_TRAIL_LENGTH = 260;
+const ALT_TRAIL_LENGTH = 380;
 
 /**
  * For the road `altId`, how far its curves have carried it sideways (relative to the
  * other road at the same fork) at each segment after the junction. Cached per track.
+ *
+ * The two routes are laid out separately, so their bends can bring them back towards each
+ * other and even cross. The drawn offset only ever moves away from the road you're on:
+ * wherever the curves would bring the roads closer, the other road just runs alongside.
  */
 const relCache = new WeakMap<Track, Partial<Record<RouteId, number[]>>>();
 function relativeOffsets(track: Track, altId: RouteId): number[] {
@@ -312,15 +322,24 @@ function relativeOffsets(track: Track, altId: RouteId): number[] {
   let dxOther = 0;
   let xAlt = 0;
   let xOther = 0;
+  const away = sideOf(track, altId) < 0 ? -1 : 1;
   const count = Math.min(alt.length, other.length);
+  let prevRaw = 0;
+  let drawn = 0;
+  const step = (raw: number): number => {
+    // Keep only the part of each step that carries the roads further apart
+    drawn += away * Math.max(0, away * (raw - prevRaw));
+    prevRaw = raw;
+    return drawn;
+  };
   for (let k = 0; k < count; k++) {
     xAlt += dxAlt;
     xOther += dxOther;
-    out[k] = xAlt - xOther;
+    out[k] = step(xAlt - xOther);
     dxAlt += alt[k].curve;
     dxOther += other[k].curve;
   }
-  out[count] = xAlt + dxAlt - (xOther + dxOther);
+  out[count] = step(xAlt + dxAlt - (xOther + dxOther));
   const entry = relCache.get(track) ?? {};
   entry[altId] = out;
   relCache.set(track, entry);
@@ -329,7 +348,7 @@ function relativeOffsets(track: Track, altId: RouteId): number[] {
 
 /** The branch you're not following swings this much further away from the one you are */
 const ALT_DIVERGE = 3.0;
-const ALT_DIVERGE_LENGTH = 100;
+const ALT_DIVERGE_LENGTH = 320;
 const smoothstep = (t: number): number => {
   const c = Math.min(1, Math.max(0, t));
   return c * c * (3 - 2 * c);
@@ -619,7 +638,8 @@ function renderRoadSegmentFromSprite(
     const halfRoadW = lerp(seg.p2.screen.w, seg.p1.screen.w, t);
     const destHalfW = halfRoadW * ROAD_SPRITE_WIDTH_RATIO;
 
-    if (seg.waterSide !== 0) {
+    // The other road's sea is only drawn on its far side, never across the road you're on
+    if (seg.waterSide !== 0 && (ground === 'full' || ground.side === seg.waterSide)) {
       const edge = centerX + seg.waterSide * halfRoadW * seg.waterEdge;
       const foamW = Math.max(1, halfRoadW * 0.07);
       const x0 = seg.waterSide > 0 ? edge : 0;
@@ -1254,14 +1274,29 @@ function renderScore(ctx: CanvasRenderingContext2D, state: GameState): void {
   }
 
   ctx.font = 'bold 12px ui-monospace, Menlo, Consolas, monospace';
-  if (superOn) {
+  const drawStars = (): void => {
+    // Supers earned this run, building towards HYPER mode
+    for (let i = 0; i < HYPER_AFTER; i++) {
+      ctx.fillStyle = i < state.superCount ? '#ffe96b' : 'rgba(255, 255, 255, 0.2)';
+      ctx.fillText('★', x + 146 + i * 14, y + 34);
+    }
+  };
+  if (isHyper(state)) {
+    // HYPER mode is on for the rest of the run
     const flash = Math.floor(state.time * 10) % 2 === 0;
     ctx.fillStyle = flash ? '#ff2a85' : '#ffe96b';
-    ctx.fillText(`${isHyper(state) ? 'HYPER' : 'SUPER'} x${SUPER_MULTIPLIER}`, x, y + 34);
+    ctx.fillText(`HYPER x${SUPER_MULTIPLIER}`, x, y + 34);
+    ctx.fillStyle = flash ? '#2cf6ff' : '#ff2a85';
+    ctx.fillText('ON TO THE END', x + 82, y + 34);
+  } else if (superOn) {
+    const flash = Math.floor(state.time * 10) % 2 === 0;
+    ctx.fillStyle = flash ? '#ff2a85' : '#ffe96b';
+    ctx.fillText(`SUPER x${SUPER_MULTIPLIER}`, x, y + 34);
     ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
-    ctx.fillRect(x + 82, y + 30, 100, 8);
+    ctx.fillRect(x + 82, y + 30, 56, 8);
     ctx.fillStyle = flash ? '#ffe96b' : '#ff2a85';
-    ctx.fillRect(x + 82, y + 30, Math.round(100 * Math.min(1, state.superTimer / (isHyper(state) ? HYPER_DURATION : SUPER_DURATION))), 8);
+    ctx.fillRect(x + 82, y + 30, Math.round(56 * Math.min(1, state.superTimer / SUPER_DURATION)), 8);
+    drawStars();
   } else {
     ctx.fillStyle = 'rgba(243, 234, 255, 0.75)';
     ctx.fillText('PASS', x, y + 34);
@@ -1269,11 +1304,7 @@ function renderScore(ctx: CanvasRenderingContext2D, state: GameState): void {
       ctx.fillStyle = i < state.passStreak ? '#2cf6ff' : 'rgba(255, 255, 255, 0.15)';
       ctx.fillRect(x + 42 + i * 20, y + 28, 14, 12);
     }
-    // Supers earned this run, towards HYPER mode
-    for (let i = 0; i < HYPER_AFTER; i++) {
-      ctx.fillStyle = i < state.superCount ? '#ffe96b' : 'rgba(255, 255, 255, 0.2)';
-      ctx.fillText('★', x + 146 + i * 14, y + 34);
-    }
+    drawStars();
     // Streak window draining away
     if (state.passStreak > 0) {
       ctx.fillStyle = '#2cf6ff';

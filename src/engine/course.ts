@@ -4,12 +4,13 @@ import type { ZoneId } from './track';
 /**
  * The course, written out by hand. Edit this file to change the layout.
  *
- * OutRun style: the road forks twice, so there are four finishes.
+ * OutRun style: the road forks two or three times, and there are five finishes.
  *
  *   START -> shared road -> FORK -+- forest -> FORK -+- ancient ruins  -> FINISH
  *                                 |                  '- deep forest    -> FINISH
  *                                 '- beach  -> FORK -+- neon city      -> FINISH
- *                                                    '- desert highway -> FINISH
+ *                                                    '- coast highway -> FORK -+- desert highway -> FINISH
+ *                                                                              '- surf coast     -> FINISH
  *
  * Every number here is fixed, so the road is identical on every run. Roadside scenery
  * is placed by fixed per-zone patterns, so that is identical on every run too.
@@ -52,8 +53,11 @@ export interface ForkStep {
   kind?: ForkKind;
 }
 
-/** main: forest or beach; forest: ancient ruins or deep forest; beach: neon city or desert */
-export type ForkKind = 'main' | 'forest' | 'beach';
+/**
+ * main: forest or beach. forest: ancient ruins or deep forest. beach: neon city or the coast
+ * highway. shore (on the coast highway): desert or surf coast.
+ */
+export type ForkKind = 'main' | 'forest' | 'beach' | 'shore';
 
 export interface FinishStep {
   type: 'finish';
@@ -192,12 +196,12 @@ export const COURSE: CourseLayoutSteps = {
     s('miamiBeach', 30, 80, 30, 2.0, 4),
     s('miamiBeach', 30, 80, 30, -2.4, -6),
     s('miamiBeach', 30, 100, 30, 0, 2), // beachfront straight
-    s('miamiBeach', 30, 70, 30, 3.0, 6),
-    s('palmCanopy', 30, 70, 30, -2.8, -10),
+    s('boardwalk', 30, 70, 30, 3.0, 6),
+    s('boardwalk', 30, 70, 30, -2.8, -10),
     s('miamiBeach', 30, 90, 30, 2.6, 4),
     s('miamiBeach', 30, 90, 30, -2.8, -4),
-    s('palmCanopy', 30, 60, 30, 0, 4), // straight lead-in to the fork
-    { type: 'fork', kind: 'beach' }, // NEON CITY or DESERT
+    s('miamiBeach', 30, 60, 30, 0, 4), // straight lead-in to the fork
+    { type: 'fork', kind: 'beach' }, // NEON CITY or COAST HIGHWAY
   ],
 
   // Beach, left: into the neon city (~2,000 to the finish)
@@ -219,20 +223,34 @@ export const COURSE: CourseLayoutSteps = {
     { type: 'finish', zone: 'neonCity', lead: 120, runoff: 420 },
   ],
 
-  // Beach, right: the coast road runs out into the desert (~2,000 to the finish)
+  // Beach, right: cliff-top coast highway with a lighthouse, up to its own fork (~1,400)
+  coast: [
+    s('coastHighway', 30, 80, 30, 2.6, 10),
+    s('coastHighway', 30, 80, 30, -2.8, -6),
+    s('coastHighway', 30, 100, 30, 0, 4), // clifftop straight
+    s('coastHighway', 30, 80, 30, 3.0, -8),
+    s('coastHighway', 30, 80, 30, -2.4, 6),
+    s('coastHighway', 30, 60, 30, 0, -4), // straight lead-in to the fork
+    { type: 'fork', kind: 'shore' }, // DESERT or SURF COAST
+  ],
+
+  // Coast highway, left: inland into the desert (~1,000 to the finish)
   desert: [
     s('desert', 30, 80, 30, 2.4, 6),
     s('desert', 30, 80, 30, -2.2, -6),
     s('desert', 30, 120, 30, 0, 2), // long empty straight
     s('desert', 30, 80, 30, 3.0, 4),
     s('desert', 30, 80, 30, -2.8, -4),
-    s('desert', 30, 80, 30, 2.6, 4),
-    s('desert', 30, 80, 30, -3.0, -4),
-    s('desert', 30, 90, 30, 2.0, -2),
-    s('desert', 30, 80, 30, -2.4, 2),
-    s('desert', 30, 90, 30, 2.6, -4),
-    s('desert', 30, 90, 30, -3.0, 4),
-    s('desert', 30, 100, 30, 2.2, -2),
     { type: 'finish', zone: 'desert', lead: 120, runoff: 420 },
+  ],
+
+  // Coast highway, right: down to the surf (~1,000 to the finish)
+  surf: [
+    s('surfBeach', 30, 80, 30, -2.4, -6),
+    s('surfBeach', 30, 80, 30, 2.6, 4),
+    s('surfBeach', 30, 120, 30, 0, -2), // surfers' straight
+    s('miamiBeach', 30, 80, 30, -2.8, 2),
+    s('surfBeach', 30, 80, 30, 2.2, -2),
+    { type: 'finish', zone: 'surfBeach', lead: 120, runoff: 420 },
   ],
 };

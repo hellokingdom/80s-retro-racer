@@ -46,15 +46,18 @@ src/
 
 The course is fixed and written out by hand in `src/engine/course.ts`. Edit that file to change the layout.
 
-- Each run starts on the grid with a 3-second countdown under the START banner. The full course map is shown during the countdown.
-- **OutRun-style branching:** The road forks twice, so there are four finishes.
+- Each run starts on the grid with a 3-second countdown under the START banner.
+- The sky follows the race: full day for the first quarter, sunset around 60% of the way, and night with the moon and stars by the finish line.
+- **OutRun-style branching:** The road forks up to three times, so there are five finishes.
   - The shared road runs through Ocean Drive, Palm Canopy, Neon Causeway, Sunset Promenade and Midtown Strip to the first fork: **FOREST** or **BEACH**.
   - The forest road passes Blossom Hills and Cypress Ridge to the **FOREST FORK**: **ANCIENT RUINS** or **DEEP FOREST**.
-  - The beach road passes Miami Beach and Palm Canopy to the **COAST FORK**: **NEON CITY** or **DESERT HIGHWAY**.
-  - At each fork, steer onto the left or right road. Each side shows a taste of where it goes, with signs overhead.
-- Each of the four routes ends at a FINISH banner. Your time is shown, then press `Enter` to race again.
-- A minimap in the top-right corner shows where you are. Press `M` to toggle the full course map.
-- Autopilot works through all four finishes in turn.
+  - The beach road passes Miami Beach (open sand, umbrellas, lifeguard towers, sailboats) and the Boardwalk to the **COAST FORK**: **NEON CITY** or **COAST HIGHWAY**.
+  - The Coast Highway runs right along the sea to the **SHORE FORK**: **DESERT HIGHWAY** or **SURF COAST** (beach huts, tiki bars, surfboards, volleyball nets, a lighthouse).
+  - At each fork, steer onto the left or right road. Each side shows a taste of where it goes, with signs overhead. Fork areas keep low scenery near the road, and each new road starts clear on the side facing the other road.
+- Each of the five routes ends at a FINISH banner. Your time is shown, then press `Enter` to race again.
+- Course maps are hidden for now.
+- Autopilot works through all five finishes in turn.
+- **Build up to HYPER mode:** each car you pass scores points. Pass 5 cars with no more than 6 seconds between them to start SUPER mode (x3 points, 8 seconds). Passes during SUPER mode count towards the next streak, so you can chain them. The third SUPER mode of a run is HYPER mode, and it stays on until the end of the run. The stars next to the pass counter show how close you are.
 
 ## Spotify now playing
 

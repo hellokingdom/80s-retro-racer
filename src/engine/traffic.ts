@@ -15,7 +15,7 @@ const RECYCLE_BEHIND = 20;
 const RESPAWN_AHEAD_MIN = 200;
 const RESPAWN_AHEAD_MAX = 360;
 /** Matches how long the renderer keeps drawing the other branch after the junction */
-const OTHER_BRANCH_VISIBLE = 260;
+const OTHER_BRANCH_VISIBLE = 380;
 /** A car counts as passed once it is this far behind you (and as ahead again once this far in front) */
 const PASS_MARGIN = 2;
 /** No traffic on the starting grid */
@@ -43,7 +43,7 @@ function followRoad(track: Track, car: TrafficCar): void {
 }
 
 /** Puts a car at a course distance along the roads its fork choices lead to. */
-function placeAt(track: Track, car: TrafficCar, progress: number, choices: [ForkChoice, ForkChoice]): void {
+function placeAt(track: Track, car: TrafficCar, progress: number, choices: ForkChoice[]): void {
   car.lane = pick(LANES);
   car.speed = MAX_SPEED * (MIN_SPEED + Math.random() * (MAX_SPEED_SHARE - MIN_SPEED));
   car.choices = choices;
@@ -57,9 +57,9 @@ function placeAt(track: Track, car: TrafficCar, progress: number, choices: [Fork
 export function spawnTraffic(track: Track): TrafficCar[] {
   const cars: TrafficCar[] = [];
   for (let i = 0; i < TRAFFIC_COUNT; i++) {
-    const car: TrafficCar = { route: 'trunk', z: 0, lane: 0, speed: 0, choices: ['left', 'left'], ahead: true };
+    const car: TrafficCar = { route: 'trunk', z: 0, lane: 0, speed: 0, choices: [], ahead: true };
     const ahead = GRID_CLEAR + ((RESPAWN_AHEAD_MAX - GRID_CLEAR) * (i + Math.random())) / TRAFFIC_COUNT;
-    placeAt(track, car, ahead * SEGMENT_LENGTH, [randomChoice(), randomChoice()]);
+    placeAt(track, car, ahead * SEGMENT_LENGTH, [randomChoice(), randomChoice(), randomChoice()]);
     cars.push(car);
   }
   return cars;
@@ -115,10 +115,7 @@ export function updateTraffic(state: GameState, track: Track, dt: number): numbe
       const ahead = RESPAWN_AHEAD_MIN + Math.random() * (RESPAWN_AHEAD_MAX - RESPAWN_AHEAD_MIN);
       // New cars follow your road so far; at forks still ahead of you they go either way
       const path = choicesTo(track, state.routeId);
-      placeAt(track, car, playerProgress + ahead * SEGMENT_LENGTH, [
-        path[0] ?? randomChoice(),
-        path[1] ?? randomChoice(),
-      ]);
+      placeAt(track, car, playerProgress + ahead * SEGMENT_LENGTH, [0, 1, 2].map((d) => path[d] ?? randomChoice()));
     }
   }
   return passes;

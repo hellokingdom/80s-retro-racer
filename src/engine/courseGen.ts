@@ -1,5 +1,6 @@
 import { COURSE } from './course';
-import type { CourseStep, SectionStep } from './course';
+import type { CourseStep, ForkKind, SectionStep } from './course';
+import { ALL_ROUTES, ROUTE_TREE } from './route';
 import type { RouteId } from '../types';
 import type { ZoneId } from './track';
 
@@ -56,9 +57,11 @@ const MIN_RACE_SECONDS = 45;
 const MAX_RACE_SECONDS = 9 * 60;
 /** Bars per area (a musical phrase) */
 const PHRASE_BARS = 8;
-/** Share of the race on the shared road, and on each forest / beach stem before its own fork */
-const TRUNK_SHARE = 0.28;
-const STEM_SHARE = 0.22;
+/**
+ * Share of the race on each road that ends in a fork, by how many forks come before it:
+ * the shared road, then forest / beach, then the coast highway. Finish routes take the rest.
+ */
+const FORKING_SHARE = [0.22, 0.17, 0.12];
 /**
  * How far the finish can move to match your pace, as shares of the whole expected race:
  * from 60% of it (you're about 35% slower than the autopilot) to 118% (18% faster; flat
@@ -97,12 +100,19 @@ const TRUNK_ZONES_NIGHT: ZoneId[] = ['neonCorridor', 'midtownStrip'];
 /** Areas on each route after the shared road */
 const ROUTE_ZONES: Record<Exclude<RouteId, 'trunk'>, ZoneId[]> = {
   forest: ['blossomHills', 'cypressCanyon'],
-  beach: ['miamiBeach', 'palmCanopy', 'sunsetPromenade'],
+  beach: ['miamiBeach', 'boardwalk', 'miamiBeach'],
   ruins: ['ancientRuins', 'ancientRuins', 'cypressCanyon'],
   woods: ['deepForest'],
   neon: ['neonCity', 'neonCity', 'neonCorridor'],
+  coast: ['coastHighway'],
   desert: ['desert'],
+  surf: ['surfBeach', 'surfBeach', 'miamiBeach'],
 };
+
+/** Which fork (signs and scenery) ends each forking road */
+const FORK_KIND: Partial<Record<RouteId, ForkKind>> = { trunk: 'main', forest: 'forest', beach: 'beach', coast: 'shore' };
+/** Roads that start with a quiet approach road after the first fork */
+const APPROACH: Partial<Record<RouteId, CourseStep>> = { forest: COURSE.forest[0], beach: COURSE.beach[0] };
 
 /**
  * Rough real-world length of a song's course in km (the HUD shows top speed as 290 km/h,
@@ -274,7 +284,7 @@ export function generateCourse(song: SongShape): GeneratedCourse {
   const trunkZones = sunny
     ? [...TRUNK_ZONES_SUNNY, ...TRUNK_ZONES_SUNNY, ...TRUNK_ZONES_NIGHT]
     : [...TRUNK_ZONES_NIGHT, ...TRUNK_ZONES_NIGHT, ...TRUNK_ZONES_SUNNY];
-  const trunkTarget = Math.max(phraseSegs * 2, total * TRUNK_SHARE);
+  const trunkTarget = Math.max(phraseSegs * 2, total * FORKING_SHARE[0]);
   let trunkLen = fillTo(trunk, 0, sectionLength(COURSE.trunk[0]), trunkTarget - leadIn, trunkZones);
   trunk.add({ type: 'section', zone: 'midtownStrip', enter: 0, hold: leadIn, leave: 0, curve: 0, hill: 0 });
   trunk.add({ type: 'fork', kind: 'main' });
@@ -282,36 +292,50 @@ export function generateCourse(song: SongShape): GeneratedCourse {
 
   const routes = { trunk: trunk.steps } as Record<RouteId, CourseStep[]>;
   const finish: Partial<Record<RouteId, FinishPlan>> = {};
+  /** Where each route starts and how long it is (segments) */
+  const startOf = { trunk: 0 } as Record<RouteId, number>;
+  const lengthOf = { trunk: trunkLen } as Record<RouteId, number>;
+  const depthOf = { trunk: 0 } as Record<RouteId, number>;
 
-  // ---- Forest and beach: approach road, areas, then their own fork ----
-  for (const [stem, approach, kind] of [
-    ['forest', COURSE.forest[0], 'forest'],
-    ['beach', COURSE.beach[0], 'beach'],
-  ] as const) {
+  // Walk the tree, parents first: forking roads get their share and end in a fork, and
+  // finish routes run to the furthest possible finish line
+  for (const id of ALL_ROUTES) {
+    if (id === 'trunk') continue;
+    const parent = (Object.keys(ROUTE_TREE) as RouteId[]).find(
+      (p) => ROUTE_TREE[p]?.left === id || ROUTE_TREE[p]?.right === id,
+    )!;
+    depthOf[id] = depthOf[parent] + 1;
+    const start = startOf[parent] + lengthOf[parent];
+    startOf[id] = start;
+    const zones = ROUTE_ZONES[id as Exclude<RouteId, 'trunk'>];
     const w = writer();
-    w.add(approach);
-    const stemTarget = Math.max(sectionLength(approach) + phraseSegs, total * STEM_SHARE);
-    let len = fillTo(w, trunkLen, sectionLength(approach), stemTarget - leadIn, ROUTE_ZONES[stem]);
-    w.add({ type: 'section', zone: ROUTE_ZONES[stem][0], enter: 0, hold: leadIn, leave: 0, curve: 0, hill: 0 });
-    w.add({ type: 'fork', kind });
-    len += leadIn + FORK_SEGMENTS;
-    routes[stem] = w.steps;
-
-    // ---- Its two finish routes: areas up to the furthest possible finish ----
-    const leafStart = trunkLen + len;
-    const leaves = stem === 'forest' ? (['ruins', 'woods'] as const) : (['neon', 'desert'] as const);
-    for (const leaf of leaves) {
-      const lw = writer();
-      const earliest = Math.max(phraseSegs, Math.round(total * FINISH_EARLIEST - leafStart));
-      const furthestTarget = Math.max(earliest + phraseSegs, Math.round(total * FINISH_LATEST - leafStart));
-      const filled = fillTo(lw, leafStart, 0, furthestTarget, ROUTE_ZONES[leaf]);
-      // A short straight lead, the furthest finish line, then the run-off
-      lw.add({ type: 'finish', zone: ROUTE_ZONES[leaf][0], lead: 60, runoff: RUNOFF });
-      const furthest = filled + 60;
-      const expected = Math.min(furthest, Math.max(earliest, total - leafStart));
-      routes[leaf] = lw.steps;
-      finish[leaf] = { expected, min: Math.min(earliest, furthest), max: furthest };
+    const approach = APPROACH[id];
+    let len = 0;
+    if (approach) {
+      w.add(approach);
+      len = sectionLength(approach);
     }
+
+    const forkKind = FORK_KIND[id];
+    if (forkKind) {
+      const target = Math.max(len + phraseSegs, total * (FORKING_SHARE[depthOf[id]] ?? 0.15));
+      len = fillTo(w, start, len, target - leadIn, zones);
+      w.add({ type: 'section', zone: zones[0], enter: 0, hold: leadIn, leave: 0, curve: 0, hill: 0 });
+      w.add({ type: 'fork', kind: forkKind });
+      len += leadIn + FORK_SEGMENTS;
+    } else {
+      const earliest = Math.max(phraseSegs, Math.round(total * FINISH_EARLIEST - start));
+      const furthestTarget = Math.max(earliest + phraseSegs, Math.round(total * FINISH_LATEST - start));
+      const filled = fillTo(w, start, len, furthestTarget, zones);
+      // A short straight lead, the furthest finish line, then the run-off
+      w.add({ type: 'finish', zone: zones[0], lead: 60, runoff: RUNOFF });
+      const furthest = filled + 60;
+      const expected = Math.min(furthest, Math.max(earliest, total - start));
+      finish[id] = { expected, min: Math.min(earliest, furthest), max: furthest };
+      len = furthest + RUNOFF;
+    }
+    routes[id] = w.steps;
+    lengthOf[id] = len;
   }
 
   return { routes, finish, raceSeconds, segments: total };

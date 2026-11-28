@@ -1,4 +1,4 @@
-import { DAY_CYCLE_SECONDS } from './constants';
+import { DAY_UNTIL, NIGHT_BY } from './constants';
 
 type RGB = [number, number, number];
 
@@ -99,8 +99,18 @@ const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
 const mixRgb = (a: RGB, b: RGB, t: number): string =>
   `rgb(${Math.round(mix(a[0], b[0], t))}, ${Math.round(mix(a[1], b[1], t))}, ${Math.round(mix(a[2], b[2], t))})`;
 
-export function getAtmosphere(timeSeconds: number): Atmosphere {
-  const cycle = ((timeSeconds / DAY_CYCLE_SECONDS) % 1 + 1) % 1;
+/**
+ * Sky for how far through the race you are (0 at the start line, 1 at the finish):
+ * day, then sunset, then night by the finish.
+ */
+export function getRaceAtmosphere(progress: number): Atmosphere {
+  const q = Math.min(1, Math.max(0, (progress - DAY_UNTIL) / (NIGHT_BY - DAY_UNTIL)));
+  // Keyframe cycle: 0.75 is day, 1.0 sunset, 1.25 night
+  return atmosphereAt(0.75 + 0.5 * q);
+}
+
+function atmosphereAt(cyclePos: number): Atmosphere {
+  const cycle = ((cyclePos % 1) + 1) % 1;
   const scaled = cycle * KEYFRAMES.length;
   const index = Math.floor(scaled) % KEYFRAMES.length;
   const a = KEYFRAMES[index];
