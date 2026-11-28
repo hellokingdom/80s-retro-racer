@@ -35,6 +35,7 @@ import {
   STEER_SPEED,
 } from './engine/constants';
 import { computeAutopilot } from './engine/autopilot';
+import { spawnTraffic, updateTraffic } from './engine/traffic';
 import { MicBeat } from './engine/beat';
 import { isOffRoad, nextRouteId } from './engine/route';
 import { InputController } from './engine/input';
@@ -87,6 +88,7 @@ function bootstrap(): void {
     driftCharge: 0,
     boostTimer: 0,
     isBraking: false,
+    traffic: [],
     particles: [],
     skidMarks: [],
     skyOffset: 0,
@@ -103,9 +105,11 @@ function bootstrap(): void {
     beatCount: 0,
     micStatus: 'off',
     micLevel: 0,
+    micGate: 0,
     autopilot: true,
   };
 
+  state.traffic = spawnTraffic(track);
   const mic = new MicBeat();
 
   const input = new InputController({
@@ -128,6 +132,7 @@ function bootstrap(): void {
     onRestart: () => {
       if (state.phase === 'finished') state.runCount += 1;
       resetToGrid(state);
+      state.traffic = spawnTraffic(track);
     },
   });
 
@@ -166,6 +171,7 @@ function bootstrap(): void {
     }
     state.micStatus = mic.status;
     state.micLevel = mic.level;
+    state.micGate = mic.gate;
 
     renderFrame(ctx, track, state, sprites);
     requestAnimationFrame(frame);
@@ -215,6 +221,7 @@ function stepSimulation(
   } else if (state.phase === 'finished' && state.autopilot && state.phaseTime >= FINISH_HOLD_SECONDS) {
     state.runCount += 1;
     resetToGrid(state);
+    state.traffic = spawnTraffic(track);
   }
 
   const route = track.routes[state.routeId];
@@ -420,7 +427,12 @@ function stepSimulation(
   state.mountainOffset += curveScroll * 1.1;
   state.hillOffset += curveScroll * 2.2;
 
-  // --- 7. Update Drift Smoke, Sparks, Off-Road Dust & Skid Marks ---
+  // --- 7. Traffic (pass-through for now: no collisions) ---
+  if (state.phase !== 'countdown') {
+    updateTraffic(state, track, dt);
+  }
+
+  // --- 8. Update Drift Smoke, Sparks, Off-Road Dust & Skid Marks ---
   updateDriftEffects(state, sprites, dt, offRoad, activeSpeedFactor);
 }
 

@@ -138,6 +138,19 @@ export interface SkidMark {
   alpha: number;
 }
 
+/** A white sports car driving the course (no collisions yet: you pass through it) */
+export interface TrafficCar {
+  route: RouteId;
+  /** Distance along its route (world Z units) */
+  z: number;
+  /** Lane centre across its road, in road half-widths (-2/3, 0, +2/3) */
+  lane: number;
+  /** World units per second */
+  speed: number;
+  /** Which branch it takes at the fork */
+  branch: ForkChoice;
+}
+
 export interface GameState {
   /** Route the player is currently on */
   routeId: RouteId;
@@ -169,6 +182,8 @@ export interface GameState {
   boostTimer: number;
   /** Whether brake lights should illuminate */
   isBraking: boolean;
+  /** Traffic cars on the course */
+  traffic: TrafficCar[];
   /** Tire smoke, drift sparks, and off-road dust particles */
   particles: DriftParticle[];
   /** Short-lived rubber skid ribbons behind rear tires */
@@ -199,6 +214,8 @@ export interface GameState {
   micStatus: MicStatus;
   /** Bass level heard by the mic (0..1), for the HUD meter */
   micLevel: number;
+  /** Bass level a beat currently has to reach (0..1), shown as a marker on the meter */
+  micGate: number;
   /** Demo autopilot mode so the undulating road can be previewed hands-free */
   autopilot: boolean;
 }
@@ -212,6 +229,8 @@ export interface SpriteAtlas {
   hills: HTMLCanvasElement;
   /** 3D-projected 17-angle × 2-wheel-frame high-detail sports car sprite set */
   car: CarSpriteSet;
+  /** White version of the car for traffic */
+  trafficCar: CarSpriteSet;
   /** Roadside props */
   props: Record<RoadsideSpriteKind, HTMLCanvasElement>;
 }

@@ -8,17 +8,27 @@ const ATTACK_FRAMES = 3;
 /** Recent frames used for the adaptive threshold (~1 s at 60 fps) */
 const HISTORY_FRAMES = 60;
 /** A beat needs this many standard deviations of bass "punch" above the recent average */
-const SENSITIVITY = 1;
+const SENSITIVITY = 1.25;
 /**
  * Minimum average rise per bass bin, as a fraction of the analyser's 70 dB range
- * (0.025 ≈ a 1.75 dB jump), so silence never triggers.
+ * (0.03 ≈ a 2.1 dB jump), so silence never triggers.
  */
-const MIN_FLUX = 0.025;
+const MIN_FLUX = 0.03;
 /**
  * A beat must also be this many times the typical (median) frame-to-frame jitter.
  * Noise jitters all the time; kicks stand far above their own background.
  */
-const ABOVE_TYPICAL = 2;
+const ABOVE_TYPICAL = 3;
+/**
+ * Loudness gate. Near silence the analyser's bass bins flicker by several dB, which looks
+ * like "punch" to the relative checks above. A beat therefore also needs the bass to be:
+ * - at least MIN_LEVEL loud (0..1 across the analyser's -100..-30 dB range; 0.4 ≈ -72 dB), and
+ * - at least ABOVE_FLOOR above the room's background level (0.1 ≈ 7 dB), which is
+ *   learned continuously: it drops straight to quieter levels and creeps up slowly.
+ */
+const MIN_LEVEL = 0.4;
+const ABOVE_FLOOR = 0.1;
+const FLOOR_RISE_PER_SECOND = 0.05;
 /** At most one beat per this many seconds (240 bpm) */
 const MIN_BEAT_GAP = 0.25;
 
@@ -34,6 +44,12 @@ export class BeatTracker {
   private cooldown = 0;
   /** Current bass level 0..1, for a level meter */
   level = 0;
+  /** Learned background bass level 0..1 */
+  floor = 1;
+  /** Level a beat currently has to reach (for the HUD meter marker) */
+  get gate(): number {
+    return Math.max(MIN_LEVEL, this.floor + ABOVE_FLOOR);
+  }
 
   /** `bins` are 0..255 magnitudes (as from AnalyserNode.getByteFrequencyData) for the bass band */
   process(bins: ArrayLike<number>, dt: number): boolean {
@@ -56,6 +72,7 @@ export class BeatTracker {
     }
     flux /= now.length;
     this.level = level / now.length;
+    this.floor = Math.min(this.level, this.floor + FLOOR_RISE_PER_SECOND * dt);
     this.recent.push(now);
     if (this.recent.length > ATTACK_FRAMES) this.recent.shift();
 
@@ -77,7 +94,8 @@ export class BeatTracker {
       this.history.length >= 20 &&
       flux > MIN_FLUX &&
       flux > mean + SENSITIVITY * std &&
-      flux > median * ABOVE_TYPICAL;
+      flux > median * ABOVE_TYPICAL &&
+      this.level >= this.gate;
     if (beat) this.cooldown = MIN_BEAT_GAP;
     return beat;
   }
@@ -85,6 +103,7 @@ export class BeatTracker {
   reset(): void {
     this.recent.length = 0;
     this.level = 0;
+    this.floor = 1;
     this.history.length = 0;
     this.cooldown = 0;
   }
@@ -173,6 +192,11 @@ export class MicBeat {
   /** Current bass level 0..1, for the HUD meter */
   get level(): number {
     return this.status === 'on' ? this.tracker.level : 0;
+  }
+
+  /** Bass level a beat must reach right now (0..1), for the HUD meter marker */
+  get gate(): number {
+    return this.status === 'on' ? this.tracker.gate : 0;
   }
 
   /** Call once per rendered frame; true on the frame a beat lands. */

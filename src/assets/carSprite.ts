@@ -838,3 +838,47 @@ export function yawToFrameIndex(normalizedYaw: number, count: number): number {
   const clamped = Math.max(-1, Math.min(1, normalizedYaw));
   return Math.round(((clamped + 1) / 2) * (count - 1));
 }
+
+/**
+ * White traffic version of the car: red/pink body paint is remapped to white and silver
+ * shades (keeping the shading), while the taillight clusters stay red.
+ */
+export function buildWhiteCarSpriteSet(base: CarSpriteSet): CarSpriteSet {
+  const frames = base.frames.map((pair, i) => {
+    const a = base.anchors[i];
+    const keep = [a.leftLight, a.rightLight].map((l) => ({
+      x0: l.x - 4,
+      y0: l.y - 4,
+      x1: l.x + l.w + 4,
+      y1: l.y + l.h + 4,
+    }));
+    return pair.map((src) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = src.width;
+      canvas.height = src.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Could not create traffic car canvas');
+      ctx.drawImage(src, 0, 0);
+      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const d = img.data;
+      for (let y = 0; y < canvas.height; y++) {
+        for (let x = 0; x < canvas.width; x++) {
+          if (keep.some((k) => x >= k.x0 && x <= k.x1 && y >= k.y0 && y <= k.y1)) continue;
+          const p = (y * canvas.width + x) * 4;
+          const r = d[p];
+          const g = d[p + 1];
+          const b = d[p + 2];
+          if (d[p + 3] === 0 || r < 80 || r < g * 1.6 || r < b * 1.3) continue;
+          // Shade from the red's brightness: dark red -> silver, bright red -> white
+          const v = Math.round(118 + 137 * Math.pow(r / 255, 0.85));
+          d[p] = v;
+          d[p + 1] = v;
+          d[p + 2] = Math.min(255, v + 10);
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      return canvas;
+    }) as [HTMLCanvasElement, HTMLCanvasElement];
+  });
+  return { ...base, frames };
+}

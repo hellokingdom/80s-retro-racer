@@ -1,5 +1,5 @@
 import { yawToFrameIndex } from '../assets/carSprite';
-import type { GameState, RoadSegment, RouteId, SpriteAtlas, Track } from '../types';
+import type { GameState, RoadSegment, RouteId, SpriteAtlas, Track, TrafficCar } from '../types';
 import {
   CAMERA_DEPTH,
   CAMERA_HEIGHT,
@@ -20,7 +20,7 @@ import {
 } from './constants';
 import { getAtmosphere } from './daynight';
 import { drawCourseMap, getCourseMap } from './minimap';
-import { segmentAt } from './route';
+import { forkOffset, segmentAt } from './route';
 import type { Atmosphere } from './daynight';
 import { clamp, lerp, projectPoint } from './projection';
 
@@ -179,10 +179,23 @@ export function renderFrame(
   // Farthest first so nearer scenery covers distant scenery, across both strands
   entries.sort((a, b) => b.n - a.n);
 
-  // 4. Back-to-Front Roadside Sprites ahead of the player car
+  // Traffic cars grouped by the segment they're on, so they sort in with the scenery
+  const carsBySeg = new Map<RoadSegment, TrafficCar[]>();
+  for (const car of state.traffic) {
+    const seg = track.routes[car.route].segments[Math.floor(car.z / SEGMENT_LENGTH)];
+    if (!seg) continue;
+    const list = carsBySeg.get(seg);
+    if (list) list.push(car);
+    else carsBySeg.set(seg, [car]);
+  }
+  const projected = new Set(entries.map((e) => e.seg));
+
+  // 4. Back-to-Front Roadside Sprites and traffic ahead of the player car
   for (const { seg, n } of entries) {
-    if (n < 1 || seg.sprites.length === 0 || seg.p1.camera.z < PLAYER_Z) continue;
-    renderSegmentSprites(ctx, seg, sprites);
+    if (n < 1 || seg.p1.camera.z < PLAYER_Z) continue;
+    if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state);
+    const cars = carsBySeg.get(seg);
+    if (cars && projected.has(seg)) renderTraffic(ctx, seg, cars, sprites, state);
   }
 
   // 5. Tire Skid Marks, Smoke, High-Detail 3D-Rotated Car Sprite & Drift Sparks
@@ -196,13 +209,14 @@ export function renderFrame(
     if (
       n < 1 ||
       n > 6 ||
-      seg.sprites.length === 0 ||
       seg.p1.camera.z >= PLAYER_Z ||
       seg.p1.camera.z <= CAMERA_DEPTH * 220
     ) {
       continue;
     }
-    renderSegmentSprites(ctx, seg, sprites);
+    if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state);
+    const cars = carsBySeg.get(seg);
+    if (cars) renderTraffic(ctx, seg, cars, sprites, state);
   }
 
   // Forest mist
@@ -298,13 +312,81 @@ const smoothstep = (t: number): number => {
   return c * c * (3 - 2 * c);
 };
 
+/**
+ * Draws white traffic cars on a segment, at the same size the player car would be at
+ * that distance. On the split part of the fork each car follows its own branch's road.
+ */
+function renderTraffic(
+  ctx: CanvasRenderingContext2D,
+  seg: RoadSegment,
+  cars: TrafficCar[],
+  sprites: SpriteAtlas,
+  state: GameState,
+): void {
+  const set = sprites.trafficCar;
+  const wheelFrame: 0 | 1 = Math.floor(state.time * 14) % 2 === 0 ? 0 : 1;
+  // Nearest last, within this segment
+  const ordered = cars.length > 1 ? [...cars].sort((a, b) => a.z - b.z) : cars;
+
+  for (const car of ordered) {
+    const t = (car.z % SEGMENT_LENGTH) / SEGMENT_LENGTH;
+    const scale = lerp(seg.p1.screen.scale, seg.p2.screen.scale, t);
+    if (scale <= 0 || seg.p1.camera.z <= CAMERA_DEPTH) continue;
+    const roadX = lerp(seg.p1.screen.x, seg.p2.screen.x, t);
+    const roadW = lerp(seg.p1.screen.w, seg.p2.screen.w, t);
+    const groundY = lerp(seg.p1.screen.y, seg.p2.screen.y, t);
+    const side = car.branch === 'forest' ? -1 : 1;
+    const x = roadX + (car.lane + side * forkOffset(seg)) * roadW;
+
+    // Seen from off to one side, show a little of the near flank
+    const view = clamp(-(x - SCREEN_WIDTH / 2) / (SCREEN_WIDTH / 2), -1, 1) * 0.7;
+    const frame = yawToFrameIndex(view, set.count);
+    const img = set.frames[frame][wheelFrame];
+
+    const size = scale * CAMERA_HEIGHT;
+    const w = img.width * CAR_WIDTH_SCALE * size;
+    const h = img.height * CAR_HEIGHT_SCALE * size;
+    if (w < 2 || x + w / 2 < 0 || x - w / 2 > SCREEN_WIDTH) continue;
+
+    // Hide the part behind a hill crest, like the scenery
+    const top = groundY - h + 8 * size;
+    const visibleH = Math.min(h, seg.clip - top);
+    if (visibleH <= 0) continue;
+    ctx.drawImage(
+      img,
+      0,
+      0,
+      img.width,
+      img.height * (visibleH / h),
+      Math.round(x - w / 2),
+      Math.round(top),
+      Math.round(w),
+      Math.round(visibleH),
+    );
+  }
+}
+
+/**
+ * Beat bounce for roadside scenery: sprites stretch up from the ground on each beat.
+ * Sides take turns leading (left on even beats, right on odd) for a bit of rhythm.
+ * Just a size change on the existing draw, so it costs nothing extra.
+ */
+const BEAT_PROP_STRETCH = 0.14;
+const BEAT_PROP_WIDEN = 0.05;
+const BEAT_PROP_OFFBEAT_SIDE = 0.45;
+/** Overhead signs and banners stay still so they remain readable */
+const STATIC_PROPS: ReadonlySet<string> = new Set(['forkGantry', 'startBanner', 'finishBanner']);
+
 function renderSegmentSprites(
   ctx: CanvasRenderingContext2D,
   seg: RoadSegment,
   sprites: SpriteAtlas,
+  state: GameState,
 ): void {
   const scale = seg.p1.screen.scale;
   if (scale <= 0) return;
+  const pulse = state.beatPulse;
+  const leadSide = state.beatCount % 2 === 0 ? -1 : 1;
 
   for (const item of seg.sprites) {
     const spriteCanvas = sprites.props[item.kind];
@@ -312,10 +394,16 @@ function renderSegmentSprites(
     const spriteY = seg.p1.screen.y;
 
     const isTree = TREE_KINDS.has(item.kind);
+    const beat =
+      pulse > 0.01 && !STATIC_PROPS.has(item.kind)
+        ? pulse * (Math.sign(item.offset) === leadSide ? 1 : BEAT_PROP_OFFBEAT_SIDE)
+        : 0;
     const destW =
-      spriteCanvas.width * scale * SPRITE_WORLD_SCALE * item.scale * (isTree ? TREE_WIDTH_SCALE : 1);
+      spriteCanvas.width * scale * SPRITE_WORLD_SCALE * item.scale * (isTree ? TREE_WIDTH_SCALE : 1) *
+      (1 + BEAT_PROP_WIDEN * beat);
     const destH =
-      spriteCanvas.height * scale * SPRITE_WORLD_SCALE * item.scale * (isTree ? TREE_HEIGHT_SCALE : 1);
+      spriteCanvas.height * scale * SPRITE_WORLD_SCALE * item.scale * (isTree ? TREE_HEIGHT_SCALE : 1) *
+      (1 + BEAT_PROP_STRETCH * beat);
     if (destW < 1 || destH < 1) continue;
 
     const destX = spriteX - destW / 2;
@@ -766,13 +854,16 @@ function renderBeatBadge(ctx: CanvasRenderingContext2D, state: GameState): void 
   ctx.fillStyle = colour;
   ctx.fillText(text, 712, 22);
   if (state.micStatus === 'on') {
-    // Meter: cyan = bass the mic hears right now, pink = beat kick
+    // Meter: cyan = bass the mic hears right now, white tick = loudness a beat must reach,
+    // pink = beat kick
     ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
     ctx.fillRect(712, 32, 96, 4);
     ctx.fillStyle = '#2cf6ff';
     ctx.fillRect(712, 32, Math.round(96 * Math.min(1, state.micLevel)), 2);
     ctx.fillStyle = '#ff2a85';
     ctx.fillRect(712, 34, Math.round(96 * state.beatPulse), 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(712 + Math.round(96 * Math.min(1, state.micGate)) - 1, 30, 2, 8);
   }
   ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace';
 }

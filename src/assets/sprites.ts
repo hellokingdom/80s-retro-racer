@@ -1,6 +1,6 @@
 import type { RoadsideSpriteKind, SpriteAtlas } from '../types';
 import { ROAD_SPRITE_WIDTH_RATIO, SCREEN_WIDTH } from '../engine/constants';
-import { buildCarSpriteSet } from './carSprite';
+import { buildCarSpriteSet, buildWhiteCarSpriteSet } from './carSprite';
 
 function createCanvas(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const canvas = document.createElement('canvas');
@@ -1154,6 +1154,7 @@ export function buildSpriteAtlas(): SpriteAtlas {
     mountains: createMountainsSprite(),
     hills: createHillsSprite(),
     car,
+    trafficCar: buildWhiteCarSpriteSet(car),
     props,
   };
 }
