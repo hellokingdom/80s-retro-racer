@@ -447,6 +447,12 @@ function renderRoadSegmentFromSprite(
   }
 }
 
+/** How strongly a music beat pulses the backdrop (see renderBackdrop) */
+const BEAT_SUN_GROW = 0.12;
+const BEAT_LAYER_STRETCH = 0.12;
+const BEAT_LAYER_GLOW = 0.45;
+const BEAT_SKY_GLOW = 0.32;
+
 function renderBackdrop(
   ctx: CanvasRenderingContext2D,
   sprites: SpriteAtlas,
@@ -455,6 +461,7 @@ function renderBackdrop(
   atmosphere: Atmosphere,
 ): void {
   const horizonY = Math.round(SCREEN_HEIGHT * 0.5 + horizonShift);
+  const pulse = state.beatPulse;
 
   const sky = ctx.createLinearGradient(0, 0, 0, Math.max(80, horizonY + 48));
   sky.addColorStop(0, atmosphere.skyTop);
@@ -464,20 +471,43 @@ function renderBackdrop(
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
 
-  ctx.fillStyle = `rgba(255, 250, 240, ${(0.7 * atmosphere.starAlpha).toFixed(3)})`;
+  // Beat: neon glow rises off the horizon
+  if (pulse > 0.01) {
+    const glow = ctx.createLinearGradient(0, horizonY, 0, horizonY - 240);
+    glow.addColorStop(0, `rgba(255, 42, 133, ${(BEAT_SKY_GLOW * pulse).toFixed(3)})`);
+    glow.addColorStop(0.5, `rgba(44, 246, 255, ${(BEAT_SKY_GLOW * 0.35 * pulse).toFixed(3)})`);
+    glow.addColorStop(1, 'rgba(44, 246, 255, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, horizonY - 240, SCREEN_WIDTH, 240);
+  }
+
+  const starAlpha = Math.min(1, 0.7 * atmosphere.starAlpha * (1 + 0.6 * pulse));
+  ctx.fillStyle = `rgba(255, 250, 240, ${starAlpha.toFixed(3)})`;
   for (let i = 0; i < 36; i++) {
     const sx =
       ((i * 137 + Math.round(state.skyOffset * 0.15)) % SCREEN_WIDTH + SCREEN_WIDTH) %
       SCREEN_WIDTH;
     const sy = 12 + ((i * 53) % 92);
-    const sz = i % 4 === 0 ? 2 : 1;
+    const sz = (i % 4 === 0 ? 2 : 1) + (pulse > 0.5 && i % 3 === 0 ? 1 : 0);
     ctx.fillRect(sx, sy, sz, sz);
   }
 
   const sunX = Math.round(SCREEN_WIDTH * 0.5 + ((state.skyOffset * 0.25) % 280) * 0.15);
   const alt = atmosphere.sunAltitude;
   const sunY = Math.round(horizonY - 52 - (alt >= 0 ? alt * 130 : alt * 122));
-  const sunR = 60;
+  const sunR = Math.round(60 * (1 + BEAT_SUN_GROW * pulse));
+
+  // Beat: halo around the sun
+  if (pulse > 0.01) {
+    const halo = ctx.createRadialGradient(sunX, sunY, sunR * 0.8, sunX, sunY, sunR * 2);
+    halo.addColorStop(0, atmosphere.sunMid);
+    halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.globalAlpha = 0.5 * pulse;
+    ctx.fillStyle = halo;
+    ctx.fillRect(sunX - sunR * 2, sunY - sunR * 2, sunR * 4, sunR * 4);
+    ctx.globalAlpha = 1;
+  }
+
   const sunGrad = ctx.createLinearGradient(sunX, sunY - sunR, sunX, sunY + sunR);
   sunGrad.addColorStop(0, atmosphere.sunTop);
   sunGrad.addColorStop(0.55, atmosphere.sunMid);
@@ -497,25 +527,37 @@ function renderBackdrop(
   ctx.fillStyle = '#13424c';
   ctx.fillRect(0, horizonY, SCREEN_WIDTH, SCREEN_HEIGHT - horizonY);
 
-  drawWrappedLayer(
-    ctx,
-    sprites.mountains,
-    state.mountainOffset,
-    horizonY - sprites.mountains.height + 8,
-  );
-  drawWrappedLayer(ctx, sprites.hills, state.hillOffset, horizonY - sprites.hills.height + 12);
+  // Beat: mountains and hills jump up from their base and flash brighter
+  const stretch = 1 + BEAT_LAYER_STRETCH * pulse;
+  const glow = BEAT_LAYER_GLOW * pulse;
+  drawWrappedLayer(ctx, sprites.mountains, state.mountainOffset, horizonY + 8, stretch, glow);
+  drawWrappedLayer(ctx, sprites.hills, state.hillOffset, horizonY + 12, stretch * stretch, glow);
 }
 
+/** Draws a horizontally wrapping layer whose bottom edge sits at `baseY`. */
 function drawWrappedLayer(
   ctx: CanvasRenderingContext2D,
   layer: HTMLCanvasElement,
   offset: number,
-  y: number,
+  baseY: number,
+  stretch = 1,
+  glow = 0,
 ): void {
   const w = layer.width;
+  const h = Math.round(layer.height * stretch);
+  const y = baseY - h;
   const scrollX = ((Math.round(offset) % w) + w) % w;
-  ctx.drawImage(layer, -scrollX, y);
-  ctx.drawImage(layer, w - scrollX, y);
+  ctx.drawImage(layer, -scrollX, y, w, h);
+  ctx.drawImage(layer, w - scrollX, y, w, h);
+  if (glow > 0.01) {
+    // Second additive pass brightens the neon edges
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = glow;
+    ctx.drawImage(layer, -scrollX, y, w, h);
+    ctx.drawImage(layer, w - scrollX, y, w, h);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
 }
 
 function renderSkidMarks(ctx: CanvasRenderingContext2D, state: GameState): void {
@@ -615,6 +657,30 @@ function renderPlayerCar(
       ctx.fillRect(fx - 3, fy, 6, Math.max(4, flicker - 8));
     }
   }
+}
+
+function renderBeatBadge(ctx: CanvasRenderingContext2D, state: GameState): void {
+  const labels: Record<GameState['micStatus'], [string, string]> = {
+    off: ['♪ OFF [B]', 'rgba(243, 234, 255, 0.45)'],
+    requesting: ['♪ MIC…', '#ffe96b'],
+    on: ['♪ BEAT [B]', state.beatPulse > 0.4 ? '#ff2a85' : '#2cf6ff'],
+    denied: ['♪ NO MIC', '#ff3355'],
+    unsupported: ['♪ NO MIC', '#ff3355'],
+  };
+  const [text, colour] = labels[state.micStatus];
+  ctx.font = 'bold 16px ui-monospace, Menlo, Consolas, monospace';
+  ctx.fillStyle = colour;
+  ctx.fillText(text, 712, 22);
+  if (state.micStatus === 'on') {
+    // Meter: cyan = bass the mic hears right now, pink = beat kick
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
+    ctx.fillRect(712, 32, 96, 4);
+    ctx.fillStyle = '#2cf6ff';
+    ctx.fillRect(712, 32, Math.round(96 * Math.min(1, state.micLevel)), 2);
+    ctx.fillStyle = '#ff2a85';
+    ctx.fillRect(712, 34, Math.round(96 * state.beatPulse), 2);
+  }
+  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace';
 }
 
 export function formatRaceTime(seconds: number): string {
@@ -728,6 +794,9 @@ function renderHud(ctx: CanvasRenderingContext2D, state: GameState, zoneName: st
   // Autopilot / Manual status badge
   ctx.fillStyle = state.autopilot ? '#5cff9d' : 'rgba(243, 234, 255, 0.78)';
   ctx.fillText(state.autopilot ? 'DEMO [P]' : 'MANUAL [P]', 560, 22);
+
+  // Music beat sync badge (B toggles the microphone)
+  renderBeatBadge(ctx, state);
 
   // Real-time FPS counter (color-coded)
   ctx.textAlign = 'right';

@@ -74,3 +74,6 @@ export const SEA_EDGE = 3.4;
 export const COUNTDOWN_SECONDS = 3;
 /** Results card stays up this long before the demo restarts on its own */
 export const FINISH_HOLD_SECONDS = 6;
+
+/** How fast the music-beat pulse fades (per second; ~7 = gone in about a third of a second) */
+export const BEAT_PULSE_DECAY = 7;

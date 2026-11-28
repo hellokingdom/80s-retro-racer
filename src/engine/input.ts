@@ -6,6 +6,7 @@ export interface InputCallbacks {
   onToggleResolution?: () => void;
   onToggleMap?: () => void;
   onRestart?: () => void;
+  onToggleBeat?: () => void;
 }
 
 export class InputController {
@@ -43,6 +44,8 @@ export class InputController {
         this.callbacks.onToggleMap?.();
       } else if (event.code === 'Enter') {
         this.callbacks.onRestart?.();
+      } else if (event.code === 'KeyB') {
+        this.callbacks.onToggleBeat?.();
       }
     }
 

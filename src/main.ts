@@ -7,6 +7,7 @@ import {
 import { buildSpriteAtlas } from './assets/sprites';
 import {
   ACCEL,
+  BEAT_PULSE_DECAY,
   BOOST_ACCEL,
   BOOST_MAX_SPEED,
   BRAKING,
@@ -34,6 +35,7 @@ import {
   STEER_SPEED,
 } from './engine/constants';
 import { computeAutopilot } from './engine/autopilot';
+import { MicBeat } from './engine/beat';
 import { isOffRoad, nextRouteId } from './engine/route';
 import { InputController } from './engine/input';
 import { clamp } from './engine/projection';
@@ -97,8 +99,13 @@ function bootstrap(): void {
     raceTime: 0,
     runCount: 0,
     showMap: false,
+    beatPulse: 0,
+    micStatus: 'off',
+    micLevel: 0,
     autopilot: true,
   };
+
+  const mic = new MicBeat();
 
   const input = new InputController({
     onToggleAutopilot: () => {
@@ -113,6 +120,9 @@ function bootstrap(): void {
     },
     onToggleMap: () => {
       state.showMap = !state.showMap;
+    },
+    onToggleBeat: () => {
+      void mic.toggle();
     },
     onRestart: () => {
       if (state.phase === 'finished') state.runCount += 1;
@@ -146,6 +156,12 @@ function bootstrap(): void {
       stepSimulation(state, track, input.state, sprites, FIXED_DT);
       accumulator -= FIXED_DT;
     }
+
+    // Music beat sync: kick the pulse to 1 on a beat, let it fall away quickly
+    state.beatPulse *= Math.exp(-rawDt * BEAT_PULSE_DECAY);
+    if (mic.update(rawDt)) state.beatPulse = 1;
+    state.micStatus = mic.status;
+    state.micLevel = mic.level;
 
     renderFrame(ctx, track, state, sprites);
     requestAnimationFrame(frame);

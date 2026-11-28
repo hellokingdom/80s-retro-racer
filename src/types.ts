@@ -107,6 +107,9 @@ export interface Track {
   routes: Record<RouteId, Route>;
 }
 
+/** Microphone beat-sync state */
+export type MicStatus = 'off' | 'requesting' | 'on' | 'denied' | 'unsupported';
+
 export interface InputState {
   accelerate: boolean;
   brake: boolean;
@@ -188,6 +191,12 @@ export interface GameState {
   runCount: number;
   /** Full-screen course map toggle */
   showMap: boolean;
+  /** 1 on a music beat, decaying to 0 between beats; drives the backdrop pulse */
+  beatPulse: number;
+  /** Microphone beat-sync status, for the HUD */
+  micStatus: MicStatus;
+  /** Bass level heard by the mic (0..1), for the HUD meter */
+  micLevel: number;
   /** Demo autopilot mode so the undulating road can be previewed hands-free */
   autopilot: boolean;
 }
