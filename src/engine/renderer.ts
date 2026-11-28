@@ -400,8 +400,9 @@ function renderTraffic(
 }
 
 /**
- * Beat bounce for roadside scenery: sprites stretch up from the ground on each beat.
- * Sides take turns leading (left on even beats, right on odd) for a bit of rhythm.
+ * Beat bounce for roadside scenery, in super points mode only: sprites stretch up from the
+ * ground on each beat, and settle as super mode runs out. Sides take turns leading (left on
+ * even beats, right on odd) for a bit of rhythm.
  * Just a size change on the existing draw, so it costs nothing extra.
  */
 const BEAT_PROP_STRETCH = 0.14;
@@ -418,7 +419,7 @@ function renderSegmentSprites(
 ): void {
   const scale = seg.p1.screen.scale;
   if (scale <= 0) return;
-  const pulse = state.beatPulse * (1 + SUPER_BEAT_BOOST * superBoost(state));
+  const pulse = state.beatPulse * (1 + SUPER_BEAT_BOOST) * superBoost(state);
   const leadSide = state.beatCount % 2 === 0 ? -1 : 1;
 
   for (const item of seg.sprites) {
