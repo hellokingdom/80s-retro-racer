@@ -912,7 +912,12 @@ function createColumnSprite(): HTMLCanvasElement {
 
 
 /** Overhead highway gantry spanning both fork roads with a sign over each */
-function createForkGantrySprite(): HTMLCanvasElement {
+function createForkGantrySprite(
+  leftLabel: string,
+  leftColour: string,
+  rightLabel: string,
+  rightColour: string,
+): HTMLCanvasElement {
   const width = 1760;
   const height = 460;
   const [canvas, ctx] = createCanvas(width, height);
@@ -959,8 +964,8 @@ function createForkGantrySprite(): HTMLCanvasElement {
   // Panels sit over the centre line of each fork road (about 1.5 half-widths either side)
   const panelW = 520;
   const offsetPx = 411;
-  panel(width / 2 - offsetPx - panelW / 2, panelW, '#0b6a3f', 'FOREST', true);
-  panel(width / 2 + offsetPx - panelW / 2, panelW, '#0a8fb8', 'BEACH', false);
+  panel(width / 2 - offsetPx - panelW / 2, panelW, leftColour, leftLabel, true);
+  panel(width / 2 + offsetPx - panelW / 2, panelW, rightColour, rightLabel, false);
 
   return canvas;
 }
@@ -1134,6 +1139,314 @@ function createMoonSprite(): HTMLCanvasElement {
   return canvas;
 }
 
+// ---------------------------------------------------------------------------
+// Desert
+// ---------------------------------------------------------------------------
+
+/** Tall saguaro cactus with two arms */
+function createCactusSprite(): HTMLCanvasElement {
+  const width = 70;
+  const height = 160;
+  const [canvas, ctx] = createCanvas(width, height);
+  const dark = '#1f5c3a';
+  const mid = '#2f8a52';
+  const light = '#57c47a';
+
+  const column = (x: number, y: number, w: number, h: number): void => {
+    ctx.fillStyle = dark;
+    ctx.fillRect(x, y + w / 2, w, h - w / 2);
+    ctx.beginPath();
+    ctx.arc(x + w / 2, y + w / 2, w / 2, Math.PI, 0);
+    ctx.fill();
+    ctx.fillStyle = mid;
+    ctx.fillRect(x + 3, y + w / 2, w - 8, h - w / 2);
+    ctx.fillStyle = light;
+    ctx.fillRect(x + 5, y + w / 2 + 2, 2, h - w / 2 - 4);
+    // Ribs
+    ctx.fillStyle = dark;
+    for (let ry = y + w; ry < y + h; ry += 6) ctx.fillRect(x + w - 6, ry, 2, 3);
+  };
+
+  // Trunk
+  column(26, 6, 18, 154);
+  // Left arm: out then up
+  ctx.fillStyle = dark;
+  ctx.fillRect(10, 78, 18, 12);
+  ctx.fillStyle = mid;
+  ctx.fillRect(10, 80, 18, 8);
+  column(6, 42, 14, 48);
+  // Right arm
+  ctx.fillStyle = dark;
+  ctx.fillRect(42, 96, 16, 12);
+  ctx.fillStyle = mid;
+  ctx.fillRect(42, 98, 16, 8);
+  column(52, 60, 14, 48);
+  // Flower on top
+  ctx.fillStyle = '#ff4fa3';
+  ctx.fillRect(32, 4, 6, 4);
+  ctx.fillStyle = '#ffe96b';
+  ctx.fillRect(34, 5, 2, 2);
+  return canvas;
+}
+
+/** Layered red-rock mesa for the desert horizon */
+function createMesaSprite(): HTMLCanvasElement {
+  const width = 260;
+  const height = 140;
+  const [canvas, ctx] = createCanvas(width, height);
+
+  fillPoly(ctx, [[0, 140], [20, 60], [50, 40], [200, 34], [228, 58], [260, 140]], '#7a2e2a');
+  fillPoly(ctx, [[14, 140], [30, 70], [56, 52], [196, 46], [220, 70], [246, 140]], '#b0452f');
+  // Sun-lit cap and strata
+  fillPoly(ctx, [[50, 40], [200, 34], [206, 44], [56, 50]], '#e98447');
+  const strata = ['#c95a36', '#a43f2d', '#d86f3e', '#9a3a2b'];
+  strata.forEach((colour, i) => {
+    ctx.fillStyle = colour;
+    const y = 64 + i * 16;
+    ctx.fillRect(28 + i * 3, y, 200 - i * 4, 5);
+  });
+  // Shadowed right face
+  fillPoly(ctx, [[200, 34], [228, 58], [260, 140], [222, 140], [206, 46]], 'rgba(40, 10, 30, 0.45)');
+  return canvas;
+}
+
+/** Dry desert scrub with a little tumbleweed tangle */
+function createDryShrubSprite(): HTMLCanvasElement {
+  const width = 48;
+  const height = 30;
+  const [canvas, ctx] = createCanvas(width, height);
+  ctx.strokeStyle = '#8a6a3a';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 9; i++) {
+    const a = Math.PI * (0.1 + (i / 8) * 0.8);
+    ctx.beginPath();
+    ctx.moveTo(24, 29);
+    ctx.lineTo(24 - Math.cos(a) * (14 + (i % 3) * 5), 29 - Math.sin(a) * (16 + (i % 2) * 6));
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#b39257';
+  for (const [x, y] of [[10, 14], [36, 12], [22, 8], [30, 18], [16, 20]]) ctx.fillRect(x, y, 3, 3);
+  return canvas;
+}
+
+// ---------------------------------------------------------------------------
+// Neon city
+// ---------------------------------------------------------------------------
+
+/** Tall dark skyscraper with lit windows, neon outline stripes and a rooftop beacon */
+function createNeonTowerSprite(neon: string, accent: string): HTMLCanvasElement {
+  const width = 150;
+  const height = 400;
+  const [canvas, ctx] = createCanvas(width, height);
+
+  // Antenna + beacon
+  ctx.fillStyle = '#2a2342';
+  ctx.fillRect(72, 0, 6, 40);
+  ctx.fillStyle = accent;
+  ctx.fillRect(70, 0, 10, 6);
+
+  // Stepped tower silhouette
+  ctx.fillStyle = '#120c24';
+  ctx.fillRect(40, 36, 70, 30);
+  ctx.fillRect(20, 62, 110, 40);
+  ctx.fillRect(8, 98, 134, 302);
+
+  // Windows: rows of lit / dark panes
+  for (let y = 110; y < 392; y += 12) {
+    for (let x = 16; x < 134; x += 12) {
+      const lit = ((x * 7 + y * 3) % 5) !== 0;
+      ctx.fillStyle = lit ? (((x + y) % 3) === 0 ? '#ffd56b' : '#6be6ff') : '#1e1838';
+      ctx.fillRect(x, y, 7, 6);
+    }
+  }
+  for (let y = 70; y < 98; y += 10) {
+    for (let x = 28; x < 124; x += 12) {
+      ctx.fillStyle = (x + y) % 4 === 0 ? '#1e1838' : '#6be6ff';
+      ctx.fillRect(x, y, 7, 5);
+    }
+  }
+
+  // Neon outlines
+  ctx.fillStyle = neon;
+  ctx.fillRect(8, 98, 134, 3);
+  ctx.fillRect(20, 62, 110, 3);
+  ctx.fillRect(40, 36, 70, 3);
+  ctx.fillRect(8, 98, 3, 302);
+  ctx.fillRect(139, 98, 3, 302);
+  ctx.fillStyle = accent;
+  ctx.fillRect(8, 200, 134, 2);
+  ctx.fillRect(8, 300, 134, 2);
+  return canvas;
+}
+
+/** Vertical neon sign on a bracket (big glowing letters, one per row) */
+function createNeonSignSprite(label: string, bg: string, glow: string): HTMLCanvasElement {
+  const width = 56;
+  const rows = label.length;
+  const height = 28 + rows * 30;
+  const [canvas, ctx] = createCanvas(width, height);
+  ctx.fillStyle = '#2a2342';
+  ctx.fillRect(24, height - 16, 8, 16);
+  ctx.fillStyle = '#0a0618';
+  ctx.fillRect(2, 2, width - 4, height - 18);
+  ctx.fillStyle = glow;
+  ctx.fillRect(5, 5, width - 10, height - 24);
+  ctx.fillStyle = bg;
+  ctx.fillRect(8, 8, width - 16, height - 30);
+  ctx.font = 'bold 24px ui-monospace, Menlo, Consolas, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (let i = 0; i < rows; i++) {
+    ctx.fillStyle = glow;
+    ctx.fillText(label[i], width / 2 + 1, 24 + i * 30 + 1);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(label[i], width / 2, 24 + i * 30);
+  }
+  return canvas;
+}
+
+/** Street light with a glowing neon head, leaning over the road */
+function createStreetLightSprite(): HTMLCanvasElement {
+  const width = 60;
+  const height = 150;
+  const [canvas, ctx] = createCanvas(width, height);
+  ctx.fillStyle = '#3a3158';
+  ctx.fillRect(8, 20, 6, 130);
+  ctx.fillRect(8, 18, 40, 5);
+  ctx.fillStyle = '#5c4f8a';
+  ctx.fillRect(9, 20, 2, 130);
+  // Lamp head + glow
+  const glow = ctx.createRadialGradient(46, 26, 2, 46, 26, 16);
+  glow.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  glow.addColorStop(0.35, 'rgba(255, 42, 133, 0.9)');
+  glow.addColorStop(1, 'rgba(255, 42, 133, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(28, 8, 32, 34);
+  ctx.fillStyle = '#ff2a85';
+  ctx.fillRect(38, 22, 16, 5);
+  return canvas;
+}
+
+// ---------------------------------------------------------------------------
+// Ancient ruins
+// ---------------------------------------------------------------------------
+
+/** Weathered fluted stone column, optionally broken off at the top */
+function createRuinColumnSprite(broken: boolean): HTMLCanvasElement {
+  const width = 60;
+  const height = 170;
+  const [canvas, ctx] = createCanvas(width, height);
+  const top = broken ? 40 : 14;
+
+  // Base
+  ctx.fillStyle = '#8a7f68';
+  ctx.fillRect(4, height - 16, 52, 16);
+  ctx.fillStyle = '#a89c80';
+  ctx.fillRect(4, height - 16, 52, 4);
+  // Shaft with flutes
+  ctx.fillStyle = '#b8ac8e';
+  ctx.fillRect(12, top, 36, height - 16 - top);
+  for (let x = 14; x < 46; x += 7) {
+    ctx.fillStyle = '#968a70';
+    ctx.fillRect(x, top, 2, height - 16 - top);
+    ctx.fillStyle = '#d6cbad';
+    ctx.fillRect(x + 2, top, 1, height - 16 - top);
+  }
+  if (broken) {
+    // Jagged broken top
+    fillPoly(ctx, [[12, top], [20, top - 10], [28, top - 4], [36, top - 16], [48, top - 2], [48, top + 4], [12, top + 4]], '#b8ac8e');
+    fillPoly(ctx, [[36, top - 16], [48, top - 2], [44, top - 2]], '#968a70');
+  } else {
+    // Capital
+    ctx.fillStyle = '#a89c80';
+    ctx.fillRect(6, 4, 48, 12);
+    ctx.fillStyle = '#d6cbad';
+    ctx.fillRect(6, 4, 48, 3);
+  }
+  // Cracks and moss
+  // Zigzag crack
+  ctx.fillStyle = '#5e5546';
+  ctx.fillRect(26, top + 30, 2, 6);
+  ctx.fillRect(28, top + 36, 2, 6);
+  ctx.fillRect(26, top + 42, 2, 6);
+  ctx.fillRect(28, top + 48, 2, 5);
+  ctx.fillStyle = '#4f7a3a';
+  ctx.fillRect(12, height - 40, 8, 6);
+  ctx.fillRect(40, height - 28, 8, 5);
+  ctx.fillStyle = '#6fa34c';
+  ctx.fillRect(14, height - 42, 4, 3);
+  return canvas;
+}
+
+/** Ruined stone archway: two pillars and a cracked lintel with a missing chunk */
+function createRuinArchSprite(): HTMLCanvasElement {
+  const width = 220;
+  const height = 180;
+  const [canvas, ctx] = createCanvas(width, height);
+  const stone = '#a89c80';
+  const dark = '#7d725d';
+  for (const x of [16, 170]) {
+    ctx.fillStyle = dark;
+    ctx.fillRect(x, 40, 36, 140);
+    ctx.fillStyle = stone;
+    ctx.fillRect(x + 3, 40, 28, 140);
+    for (let y = 56; y < 180; y += 22) {
+      ctx.fillStyle = dark;
+      ctx.fillRect(x + 3, y, 28, 2);
+    }
+  }
+  // Lintel (broken on the right)
+  fillPoly(ctx, [[8, 24], [150, 24], [158, 32], [150, 44], [8, 44]], stone);
+  ctx.fillStyle = dark;
+  ctx.fillRect(8, 40, 142, 4);
+  // Glyphs
+  ctx.fillStyle = '#5e5546';
+  for (let x = 24; x < 140; x += 18) {
+    ctx.fillRect(x, 30, 8, 2);
+    ctx.fillRect(x + 3, 33, 2, 5);
+  }
+  // Fallen block at the foot
+  fillPoly(ctx, [[150, 180], [160, 160], [196, 164], [204, 180]], dark);
+  // Vines
+  ctx.fillStyle = '#4f7a3a';
+  ctx.fillRect(20, 44, 3, 40);
+  ctx.fillRect(48, 44, 3, 26);
+  ctx.fillRect(70, 44, 3, 18);
+  return canvas;
+}
+
+/** Tall obelisk with carved glyphs and a gold cap */
+function createObeliskSprite(): HTMLCanvasElement {
+  const width = 54;
+  const height = 210;
+  const [canvas, ctx] = createCanvas(width, height);
+  fillPoly(ctx, [[10, 210], [16, 30], [38, 30], [44, 210]], '#9b8f74');
+  fillPoly(ctx, [[27, 30], [38, 30], [44, 210], [27, 210]], '#7d725d');
+  fillPoly(ctx, [[16, 30], [27, 6], [38, 30]], '#ffd56b');
+  fillPoly(ctx, [[27, 6], [38, 30], [27, 30]], '#d9a73e');
+  ctx.fillStyle = '#4f4637';
+  for (let y = 46; y < 196; y += 16) {
+    ctx.fillRect(20, y, 6, 2);
+    ctx.fillRect(22, y + 4, 2, 6);
+    ctx.fillRect(30, y + 2, 6, 6);
+  }
+  return canvas;
+}
+
+/** Tumbled stone blocks */
+function createRubbleSprite(): HTMLCanvasElement {
+  const width = 80;
+  const height = 34;
+  const [canvas, ctx] = createCanvas(width, height);
+  fillPoly(ctx, [[2, 34], [6, 18], [30, 14], [34, 34]], '#8a7f68');
+  fillPoly(ctx, [[26, 34], [32, 10], [58, 6], [62, 34]], '#a89c80');
+  fillPoly(ctx, [[54, 34], [58, 20], [76, 22], [78, 34]], '#7d725d');
+  ctx.fillStyle = '#4f7a3a';
+  ctx.fillRect(34, 10, 10, 3);
+  ctx.fillRect(8, 18, 6, 2);
+  return canvas;
+}
+
 /** Build all procedural retro sprites synchronously on offscreen canvases */
 export function buildSpriteAtlas(): SpriteAtlas {
   const uprightPalm: PalmVariantConfig = {
@@ -1182,11 +1495,26 @@ export function buildSpriteAtlas(): SpriteAtlas {
     chevronLeft: createChevronSprite('left'),
     chevronRight: createChevronSprite('right'),
     column: createColumnSprite(),
-    forkGantry: createForkGantrySprite(),
+    forkGantry: createForkGantrySprite('FOREST', '#0b6a3f', 'BEACH', '#0a8fb8'),
+    forkGantryForest: createForkGantrySprite('RUINS', '#7a6a3a', 'DEEP FOREST', '#0d4f34'),
+    forkGantryBeach: createForkGantrySprite('NEON CITY', '#6a1b7a', 'DESERT', '#b0552f'),
     startBanner: createLineBannerSprite('START', '#2cf6ff'),
     finishBanner: createLineBannerSprite('FINISH', '#ff2a85'),
     beachUmbrella: createBeachUmbrellaSprite(),
     lifeguardTower: createLifeguardTowerSprite(),
+    cactus: createCactusSprite(),
+    mesa: createMesaSprite(),
+    dryShrub: createDryShrubSprite(),
+    neonTowerPink: createNeonTowerSprite('#ff2a85', '#2cf6ff'),
+    neonTowerCyan: createNeonTowerSprite('#2cf6ff', '#ffe96b'),
+    neonSignArcade: createNeonSignSprite('ARCADE', '#3b0e57', '#ff2a85'),
+    neonSignDisco: createNeonSignSprite('DISCO', '#06343f', '#2cf6ff'),
+    streetLight: createStreetLightSprite(),
+    ruinColumn: createRuinColumnSprite(false),
+    ruinColumnBroken: createRuinColumnSprite(true),
+    ruinArch: createRuinArchSprite(),
+    obelisk: createObeliskSprite(),
+    rubble: createRubbleSprite(),
   };
 
   const car = buildCarSpriteSet();

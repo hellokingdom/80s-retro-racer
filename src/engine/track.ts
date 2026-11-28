@@ -9,8 +9,9 @@ import type {
 } from '../types';
 import { FORK_SEPARATION, ROAD_HALF_WIDTH, RUMBLE_LENGTH, SEA_EDGE, SEGMENT_LENGTH } from './constants';
 import { easeIn, easeInOut, easeOut } from './projection';
+import { ALL_ROUTES, FINISH_ROUTES, ROUTE_TREE } from './route';
 import { COURSE, START_LINE_SEGMENT } from './course';
-import type { CourseStep } from './course';
+import type { CourseStep, ForkKind } from './course';
 
 export type ZoneId =
   | 'oceanDrive'
@@ -24,7 +25,12 @@ export type ZoneId =
   | 'deepForest'
   | 'miamiBeach'
   | 'forestApproach'
-  | 'coastApproach';
+  | 'coastApproach'
+  | 'desert'
+  | 'neonCity'
+  | 'ancientRuins'
+  | 'forestFork'
+  | 'beachFork';
 
 interface ZoneStyle {
   id: ZoneId;
@@ -99,6 +105,36 @@ const ZONES: Record<ZoneId, ZoneStyle> = {
     grassLight: '#ecd092',
     grassDark: '#dfc07f',
     waterSide: 1,
+  },
+  forestFork: {
+    id: 'forestFork',
+    name: 'FOREST FORK',
+    grassLight: '#2f5e3a',
+    grassDark: '#264f30',
+  },
+  beachFork: {
+    id: 'beachFork',
+    name: 'COAST FORK',
+    grassLight: '#cfa868',
+    grassDark: '#c0985a',
+  },
+  desert: {
+    id: 'desert',
+    name: 'DESERT HIGHWAY',
+    grassLight: '#d79a55',
+    grassDark: '#c88a47',
+  },
+  neonCity: {
+    id: 'neonCity',
+    name: 'NEON CITY',
+    grassLight: '#1d1838',
+    grassDark: '#16122c',
+  },
+  ancientRuins: {
+    id: 'ancientRuins',
+    name: 'ANCIENT RUINS',
+    grassLight: '#5f6b3a',
+    grassDark: '#525c31',
   },
   forestApproach: {
     id: 'forestApproach',
@@ -208,9 +244,10 @@ class TrackBuilder {
   /**
    * Long fork approach: one straight road that gradually splits into two diverging roads.
    */
-  addForkZone(): this {
+  addForkZone(kind: ForkKind = 'main'): this {
     const startIdx = this.segments.length;
-    this.addSection('fork', 0, FORK_LENGTH, 0, 0, 0);
+    const zone: ZoneId = kind === 'forest' ? 'forestFork' : kind === 'beach' ? 'beachFork' : 'fork';
+    this.addSection(zone, 0, FORK_LENGTH, 0, 0, 0);
     for (let j = 0; j < FORK_LENGTH; j++) {
       this.segments[startIdx + j].fork = smoothstep((j - FORK_WHOLE_LENGTH) / FORK_SPLIT_LENGTH);
     }
@@ -377,6 +414,38 @@ class TrackBuilder {
       return { kind: side < 0 ? 'palmLeftArch' : 'palmRightArch', extraOffset: 0.14 };
     }
     return { kind: side < 0 ? 'palmLeftOverhang' : 'palmRightOverhang', extraOffset: 0.28 };
+  }
+
+  /**
+   * One prop for a side of a fork (offset is how far beyond the road edge it stands).
+   * First fork: forest pines left, palms right. Forest fork: ruins left, deep pines right.
+   * Coast fork: neon towers left, cacti and mesas right.
+   */
+  private forkSideProp(zone: ZoneId, side: -1 | 1, i: number): RoadsideSprite {
+    const r = (n: number): number => rand(i * n + (side > 0 ? 17 : 0));
+    if (zone === 'forestFork') {
+      if (side < 0) {
+        return r(2.1) < 0.6
+          ? { kind: r(3.7) < 0.5 ? 'ruinColumnBroken' : 'ruinColumn', offset: r(4.3) * 1.4, scale: 1.4 }
+          : { kind: 'obelisk', offset: 1 + r(5.1) * 2, scale: 1.6 };
+      }
+      return { kind: r(6.3) < 0.75 ? 'pine' : 'cypress', offset: r(7.1) * 2.4, scale: 1.6 + r(8.9) * 0.6 };
+    }
+    if (zone === 'beachFork') {
+      if (side < 0) {
+        return r(2.9) < 0.5
+          ? { kind: r(3.3) < 0.5 ? 'neonTowerPink' : 'neonTowerCyan', offset: 0.6 + r(4.7) * 1.2, scale: 1.9 }
+          : { kind: 'streetLight', offset: r(5.3) * 0.6, scale: 1.2 };
+      }
+      return r(6.1) < 0.8
+        ? { kind: 'cactus', offset: r(7.3) * 2, scale: 1.3 + r(8.1) * 0.5 }
+        : { kind: 'mesa', offset: 1.5 + r(9.7) * 2.5, scale: 2.2 };
+    }
+    if (side < 0) {
+      return { kind: r(2.3) < 0.7 ? 'pine' : 'cypress', offset: r(3.1) * 2.4, scale: 1.5 + r(4.7) * 0.6 };
+    }
+    const p = this.pickPalm(1, i * 5.3);
+    return { kind: p.kind, offset: r(6.1) * 2.2 + p.extraOffset, scale: 1.3 + r(7.7) * 0.5 };
   }
 
   private populateZone(span: ZoneSpan): void {
@@ -631,111 +700,128 @@ class TrackBuilder {
         break;
       }
 
-      case 'fork': {
-        // Long approach with big overhead signs; forest on the left, palms on the right
+      case 'fork':
+      case 'forestFork':
+      case 'beachFork': {
+        // Long approach with big overhead signs. Each side shows a taste of where its road
+        // goes, so you can see the choice coming before you read the signs.
+        const gantry: RoadsideSpriteKind =
+          zone.id === 'forestFork' ? 'forkGantryForest' : zone.id === 'beachFork' ? 'forkGantryBeach' : 'forkGantry';
         for (let i = start; i < end; i++) {
           const local = i - start;
           const split = FORK_SEPARATION * this.segments[i].fork;
           if (local === 40 || local === 220 || local === 380) {
-            this.addSprite(i, { kind: 'forkGantry', offset: 0, scale: 1 });
+            this.addSprite(i, { kind: gantry, offset: 0, scale: 1 });
           }
           if (local % 2 === 0) {
-            this.addSprite(i, {
-              kind: rand(i * 2.3) < 0.7 ? 'pine' : 'cypress',
-              offset: -(2.5 + split + rand(i * 3.1) * 2.4),
-              scale: 1.5 + rand(i * 4.7) * 0.6,
-            });
-            const p = this.pickPalm(1, i * 5.3);
-            this.addSprite(i, {
-              kind: p.kind,
-              offset: 2.5 + split + rand(i * 6.1) * 2.2 + p.extraOffset,
-              scale: 1.3 + rand(i * 7.7) * 0.5,
-            });
+            const left = this.forkSideProp(zone.id, -1, i);
+            const right = this.forkSideProp(zone.id, 1, i);
+            this.addSprite(i, { ...left, offset: -(2.5 + split + left.offset) });
+            this.addSprite(i, { ...right, offset: 2.5 + split + right.offset });
           }
           // Scrub on the island between the two roads
           if (split > 1.2 && local % 4 === 0) {
-            this.addSprite(i, { kind: 'bush', offset: 0, scale: 1.1 });
+            this.addSprite(i, { kind: zone.id === 'beachFork' ? 'dryShrub' : 'bush', offset: 0, scale: 1.1 });
           }
         }
         break;
       }
 
-      case 'forestApproach': {
-        // Open meadow after the fork: a few lone pines, then the treeline closes in
-        // and the first jacarandas & banyans of Blossom Hills appear near the end
+      case 'desert': {
+        // Open sand: saguaros along the verge, red-rock mesas on the skyline, dry scrub
         for (let i = start; i < end; i++) {
           const local = i - start;
-          const t = local / len;
-          const density = smoothstep((t - 0.35) / 0.65);
-          const blossom = smoothstep((t - 0.7) / 0.3);
-
-          if (local % 16 === 8) {
-            const side: -1 | 1 = rand(i * 1.7) < 0.5 ? -1 : 1;
+          if (local % 4 === 0) {
+            const side: -1 | 1 = local % 8 === 0 ? -1 : 1;
             this.addSprite(i, {
-              kind: 'pine',
-              offset: side * (3.4 + rand(i * 2.9) * 3.2),
-              scale: 1.6 + rand(i * 3.3) * 0.6,
+              kind: 'cactus',
+              offset: side * (1.6 + rand(i * 2.3) * 0.9),
+              scale: 1.3 + rand(i * 3.1) * 0.5,
             });
           }
-          if (local % 3 === 0) {
-            for (const side of [-1, 1] as const) {
-              if (rand(i * 4.1 + side * 13) >= density * 0.85) continue;
-              const r = rand(i * 5.3 + side * 7);
-              const kind: RoadsideSpriteKind =
-                r < blossom * 0.7 ? (r < blossom * 0.45 ? 'jacaranda' : 'banyan') : r < 0.8 ? 'pine' : 'cypress';
-              this.addSprite(i, {
-                kind,
-                offset: side * (1.6 + (1 - density) * 1.8 + rand(i * 6.7 + side) * 0.8),
-                scale: 1.3 + rand(i * 7.9 + side) * 0.5,
-              });
-            }
+          if (local % 22 === 7) {
+            const side: -1 | 1 = rand(i * 4.7) < 0.5 ? -1 : 1;
+            this.addSprite(i, {
+              kind: 'mesa',
+              offset: side * (3.8 + rand(i * 5.3) * 2.6),
+              scale: 2.2 + rand(i * 6.1) * 0.8,
+            });
           }
-          if (local % 5 === 2 && rand(i * 8.3) < 0.15 + density * 0.55) {
-            const side: -1 | 1 = rand(i * 9.1) < 0.5 ? -1 : 1;
-            this.addSprite(i, { kind: 'bush', offset: side * (1.45 + rand(i * 9.7) * 0.4), scale: 1.05 });
+          if (local % 5 === 2) {
+            const side: -1 | 1 = rand(i * 7.9) < 0.5 ? -1 : 1;
+            this.addSprite(i, { kind: 'dryShrub', offset: side * (1.45 + rand(i * 8.3) * 1.2), scale: 1.1 });
           }
         }
         break;
       }
 
-      case 'coastApproach': {
-        // Low scrub and the odd lone palm; the sand and sea arrive, then palms and
-        // umbrellas thicken into Miami Beach
+      case 'neonCity': {
+        // A canyon of glowing towers, neon street lights on both kerbs, vertical signs
         for (let i = start; i < end; i++) {
           const local = i - start;
-          const t = local / len;
-          const density = smoothstep((t - 0.35) / 0.65);
-
-          if (local % 18 === 9) {
-            const side: -1 | 1 = rand(i * 1.3) < 0.5 ? -1 : 1;
-            const p = this.pickPalm(side, i * 2.1);
+          if (local % 6 === 0) {
             this.addSprite(i, {
-              kind: p.kind,
-              offset: side * (3.2 + rand(i * 2.7) * 2.4),
-              scale: 1.4 + rand(i * 3.9) * 0.4,
+              kind: local % 12 === 0 ? 'neonTowerPink' : 'neonTowerCyan',
+              offset: -(2.3 + rand(i * 2.9) * 0.5),
+              scale: 1.9 + rand(i * 3.7) * 0.5,
             });
           }
-          if (local % 3 === 0) {
-            for (const side of [-1, 1] as const) {
-              if (rand(i * 4.7 + side * 11) >= density * 0.85) continue;
-              const p = this.pickPalm(side, i * 5.9 + side);
-              this.addSprite(i, {
-                kind: p.kind,
-                offset: side * (1.5 + (1 - density) * 1.6 + p.extraOffset),
-                scale: 1.2,
-              });
-            }
-          }
-          if (local % 9 === 4 && rand(i * 6.1) < 0.6 * (1 - density)) {
-            const side: -1 | 1 = rand(i * 6.9) < 0.5 ? -1 : 1;
-            this.addSprite(i, { kind: 'bush', offset: side * (1.5 + rand(i * 7.3) * 0.8), scale: 0.95 });
-          }
-          if (t > 0.75 && local % 6 === 1 && rand(i * 8.7) < density) {
-            const side: -1 | 1 = local % 12 === 1 ? -1 : 1;
+          if (local % 6 === 3) {
             this.addSprite(i, {
-              kind: 'beachUmbrella',
-              offset: side * (1.9 + rand(i * 9.3) * 0.9),
-              scale: 1.1 + rand(i * 9.9) * 0.3,
+              kind: local % 12 === 3 ? 'neonTowerCyan' : 'neonTowerPink',
+              offset: 2.3 + rand(i * 4.1) * 0.5,
+              scale: 1.9 + rand(i * 4.9) * 0.5,
+            });
+          }
+          if (local % 4 === 1) {
+            this.addSprite(i, { kind: 'streetLight', offset: -1.35, scale: 1.2 });
+            this.addSprite(i, { kind: 'streetLight', offset: 1.35, scale: 1.2 });
+          }
+          if (local % 9 === 5) {
+            const side: -1 | 1 = local % 18 === 5 ? -1 : 1;
+            this.addSprite(i, {
+              kind: rand(i * 6.7) < 0.5 ? 'neonSignArcade' : 'neonSignDisco',
+              offset: side * 1.85,
+              scale: 1.15,
+            });
+          }
+        }
+        // A row of boardings to announce the city
+        this.addBillboardRow(start + 4, 3, 4, -1, 1.56, 1.25);
+        break;
+      }
+
+      case 'ancientRuins': {
+        // Rows of standing and broken columns, crumbling arches, obelisks and rubble
+        for (let i = start; i < end; i++) {
+          const local = i - start;
+          if (local % 5 === 0) {
+            const broken = rand(i * 2.1) < 0.45;
+            this.addSprite(i, { kind: broken ? 'ruinColumnBroken' : 'ruinColumn', offset: -1.6, scale: 1.35 });
+          }
+          if (local % 5 === 2) {
+            const broken = rand(i * 3.3) < 0.45;
+            this.addSprite(i, { kind: broken ? 'ruinColumnBroken' : 'ruinColumn', offset: 1.6, scale: 1.35 });
+          }
+          if (local % 28 === 14) {
+            const side: -1 | 1 = local % 56 === 14 ? -1 : 1;
+            this.addSprite(i, { kind: 'ruinArch', offset: side * (2.7 + rand(i * 4.1) * 0.6), scale: 1.8 });
+          }
+          if (local % 17 === 9) {
+            const side: -1 | 1 = rand(i * 5.9) < 0.5 ? -1 : 1;
+            this.addSprite(i, { kind: 'obelisk', offset: side * (3.3 + rand(i * 6.3) * 1.6), scale: 1.7 });
+          }
+          if (local % 4 === 3) {
+            const side: -1 | 1 = rand(i * 7.1) < 0.5 ? -1 : 1;
+            this.addSprite(i, { kind: 'rubble', offset: side * (1.45 + rand(i * 8.7) * 0.9), scale: 1.1 });
+          }
+          // The forest is creeping back in
+          if (local % 7 === 4) {
+            const side: -1 | 1 = rand(i * 9.7) < 0.5 ? -1 : 1;
+            this.addSprite(i, {
+              kind: rand(i * 10.3) < 0.6 ? 'banyan' : 'cypress',
+              offset: side * (2.6 + rand(i * 11.1) * 1.8),
+              scale: 1.4 + rand(i * 12.7) * 0.5,
             });
           }
         }
@@ -846,7 +932,7 @@ class TrackBuilder {
           break;
         }
         case 'fork':
-          this.addForkZone();
+          this.addForkZone(step.kind);
           break;
         case 'finish':
           this.addFinish(step.zone, step.lead, step.runoff);
@@ -943,45 +1029,59 @@ class TrackBuilder {
 
 /** A course to build: the hand-made one in course.ts, or one generated for a song */
 export interface CourseLayout {
-  trunk: CourseStep[];
-  forest: CourseStep[];
-  beach: CourseStep[];
-  /** Song courses: where each branch's finish starts out, and how far it may move */
-  finish?: { forest: { expected: number; min: number; max: number }; beach: { expected: number; min: number; max: number } };
+  /** Steps for every route in the tree (see ROUTE_TREE) */
+  routes: Record<RouteId, CourseStep[]>;
+  /** Song courses: where each finish line starts out, and how far it may move */
+  finish?: Partial<Record<RouteId, { expected: number; min: number; max: number }>>;
 }
 
-/** Builds a course: start -> trunk -> fork -> (forest | beach) -> finish. */
-export function buildTrack(course: CourseLayout = COURSE): Track {
-  const trunk = new TrackBuilder('trunk', 0).addSteps(course.trunk);
-  trunk.markLine(START_LINE_SEGMENT, 'startBanner');
-  const forkY = trunk.currentY();
+/** Builds a course: start -> shared road -> fork -> fork -> one of four finishes. */
+export function buildTrack(course: CourseLayout = { routes: COURSE }): Track {
+  const builders = {} as Record<RouteId, TrackBuilder>;
+  const parent: Track['parent'] = {};
+  const depth = { trunk: 0 } as Record<RouteId, number>;
 
-  const forest = new TrackBuilder('forest', forkY).addSteps(course.forest).peelFrom(-1);
-  const beach = new TrackBuilder('beach', forkY).addSteps(course.beach).peelFrom(1);
-
-  const track: Track = {
-    routes: {
-      trunk: trunk.build(),
-      forest: forest.build(),
-      beach: beach.build(),
-    },
-  };
-
-  // Song courses: the finish line starts at the expected arrival point and may move
-  if (course.finish) {
-    for (const id of ['forest', 'beach'] as const) {
-      const plan = course.finish[id];
-      const route = track.routes[id];
-      route.finishRange = [plan.min, plan.max];
-      moveFinishLine(route, plan.expected);
+  builders.trunk = new TrackBuilder('trunk', 0).addSteps(course.routes.trunk);
+  builders.trunk.markLine(START_LINE_SEGMENT, 'startBanner');
+  // Parents first: each child starts at its parent's end height and peels off its side
+  for (const id of ALL_ROUTES) {
+    const kids = ROUTE_TREE[id];
+    if (!kids) continue;
+    const y = builders[id].currentY();
+    for (const [child, side] of [
+      [kids.left, -1],
+      [kids.right, 1],
+    ] as const) {
+      builders[child] = new TrackBuilder(child, y).addSteps(course.routes[child]).peelFrom(side);
+      parent[child] = id;
+      depth[child] = depth[id] + 1;
     }
+  }
+
+  const routes = {} as Record<RouteId, Route>;
+  for (const id of ALL_ROUTES) routes[id] = builders[id].build();
+  const offset = { trunk: 0 } as Record<RouteId, number>;
+  for (const id of ALL_ROUTES) {
+    const p = parent[id];
+    if (p) offset[id] = offset[p] + routes[p].segments.length;
+  }
+
+  const track: Track = { routes, children: { ...ROUTE_TREE }, parent, offset, depth };
+
+  // Song courses: each finish line starts at the expected arrival point and may move
+  for (const id of FINISH_ROUTES) {
+    const plan = course.finish?.[id];
+    if (!plan) continue;
+    const route = track.routes[id];
+    route.finishRange = [plan.min, plan.max];
+    moveFinishLine(route, plan.expected);
   }
   return track;
 }
 
 /** The hand-made course from course.ts */
 export function buildDemoTrack(): Track {
-  return buildTrack(COURSE);
+  return buildTrack({ routes: COURSE });
 }
 
 /**

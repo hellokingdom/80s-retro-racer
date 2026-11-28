@@ -47,10 +47,14 @@ src/
 The course is fixed and written out by hand in `src/engine/course.ts`. Edit that file to change the layout.
 
 - Each run starts on the grid with a 3-second countdown under the START banner. The full course map is shown during the countdown.
-- The shared road runs to THE FORK. Steer onto the left road for the forest route or the right road for the beach route.
-- Each branch ends at a FINISH banner. Your time is shown, then press `Enter` to race again.
+- **OutRun-style branching:** The road forks twice, so there are four finishes.
+  - The shared road runs through Ocean Drive, Palm Canopy, Neon Causeway, Sunset Promenade and Midtown Strip to the first fork: **FOREST** or **BEACH**.
+  - The forest road passes Blossom Hills and Cypress Ridge to the **FOREST FORK**: **ANCIENT RUINS** or **DEEP FOREST**.
+  - The beach road passes Miami Beach and Palm Canopy to the **COAST FORK**: **NEON CITY** or **DESERT HIGHWAY**.
+  - At each fork, steer onto the left or right road. Each side shows a taste of where it goes, with signs overhead.
+- Each of the four routes ends at a FINISH banner. Your time is shown, then press `Enter` to race again.
 - A minimap in the top-right corner shows where you are. Press `M` to toggle the full course map.
-- Autopilot takes the forest on one run and the beach on the next.
+- Autopilot works through all four finishes in turn.
 
 ## Spotify now playing
 

@@ -46,7 +46,7 @@ import { fetchTempo } from './spotify/tempo';
 import { hasAllScopes } from './spotify/auth';
 import { MusicSelect } from './spotify/musicSelect';
 import { SpotifyNowPlaying } from './spotify/nowPlaying';
-import { isOffRoad, nextRouteId } from './engine/route';
+import { FINISH_ROUTES, isOffRoad, isOnPathTo, nextRouteId } from './engine/route';
 import { InputController } from './engine/input';
 import { clamp } from './engine/projection';
 import { renderFrame } from './engine/renderer';
@@ -88,7 +88,7 @@ function bootstrap(): void {
 
   const state: GameState = {
     routeId: 'trunk',
-    forkChoice: 'beach',
+    forkChoice: 'right',
     fogMix: 0,
     position: 0,
     playerX: 0,
@@ -195,7 +195,7 @@ function bootstrap(): void {
     songRace.startedAt ??= nowS;
     const elapsed = nowS - songRace.startedAt;
     const playerSegs = state.position / SEGMENT_LENGTH;
-    const progress = state.routeId === 'trunk' ? playerSegs : track.routes.trunk.segments.length + playerSegs;
+    const progress = track.offset[state.routeId] + playerSegs;
     // Average pace so far, leaning on the expected pace for the first few seconds
     const pace = (progress + EXPECTED_SEGMENTS_PER_SECOND * PACE_WARMUP) / (elapsed + PACE_WARMUP);
 
@@ -205,11 +205,12 @@ function bootstrap(): void {
       song ? (song.durationMs - spotify.positionMs(performance.now())) / 1000 : songRace.endsAt - nowS,
     );
 
-    for (const id of ['forest', 'beach'] as const) {
+    for (const id of FINISH_ROUTES) {
       const route = track.routes[id];
       if (!route.finishRange || route.finishIndex === undefined) continue;
-      if (state.routeId !== 'trunk' && state.routeId !== id) continue;
-      const here = state.routeId === 'trunk' ? playerSegs - track.routes.trunk.segments.length : playerSegs;
+      // Only finishes you can still reach from where you are
+      if (!isOnPathTo(track, state.routeId, id)) continue;
+      const here = progress - track.offset[id]; // negative while it's still ahead of you
       const wanted = here + pace * remaining;
       const ahead = route.finishIndex - here;
       if (ahead > FINISH_LOCK && wanted - here > FINISH_LOCK && Math.abs(wanted - route.finishIndex) > 3) {
@@ -451,7 +452,7 @@ function bootstrap(): void {
 /** Puts the car back on the starting grid for a new run. */
 function resetToGrid(state: GameState): void {
   state.routeId = 'trunk';
-  state.forkChoice = 'beach';
+  state.forkChoice = 'right';
   state.position = 0;
   state.playerX = 0;
   state.lateralVelocity = 0;
@@ -497,15 +498,15 @@ function stepSimulation(
   const segIndex = Math.floor(state.position / SEGMENT_LENGTH) % route.segments.length;
   const currentSegment = route.segments[segIndex];
 
-  // At the fork the road ahead follows whichever side the player leans to
-  // (autopilot alternates: forest on even-numbered runs, beach on odd)
-  if (state.routeId === 'trunk' && currentSegment.fork > 0.25) {
+  // At a fork the road ahead follows whichever side the player leans to. The autopilot
+  // works through all four finishes in turn: run 0 left-left, 1 right-left, 2 left-right...
+  if (track.children[state.routeId] && currentSegment.fork > 0.25) {
     if (state.autopilot) {
-      state.forkChoice = state.runCount % 2 === 0 ? 'forest' : 'beach';
+      state.forkChoice = (state.runCount >> track.depth[state.routeId]) & 1 ? 'right' : 'left';
     } else if (state.playerX < -0.5) {
-      state.forkChoice = 'forest';
+      state.forkChoice = 'left';
     } else if (state.playerX > 0.5) {
-      state.forkChoice = 'beach';
+      state.forkChoice = 'right';
     }
   }
   state.fogMix += ((currentSegment.foggy ? 1 : 0) - state.fogMix) * Math.min(1, dt * 1.5);
@@ -624,7 +625,7 @@ function stepSimulation(
 
   state.position += state.speed * dt;
   while (state.position >= track.routes[state.routeId].length) {
-    const next = nextRouteId(state.routeId, state.forkChoice);
+    const next = nextRouteId(track, state.routeId, state.forkChoice);
     if (!next) {
       // End of the run-off: park at the end of the road
       state.position = track.routes[state.routeId].length - 1;

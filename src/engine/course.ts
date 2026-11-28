@@ -1,11 +1,15 @@
+import type { RouteId } from '../types';
 import type { ZoneId } from './track';
 
 /**
  * The course, written out by hand. Edit this file to change the layout.
  *
- *   START -> trunk (Ocean Drive ... Midtown) -> THE FORK
- *                                               |-- left:  Forest Road -> forest biomes -> FINISH
- *                                               '-- right: Coast Road  -> beach biomes  -> FINISH
+ * OutRun style: the road forks twice, so there are four finishes.
+ *
+ *   START -> shared road -> FORK -+- forest -> FORK -+- ancient ruins  -> FINISH
+ *                                 |                  '- deep forest    -> FINISH
+ *                                 '- beach  -> FORK -+- neon city      -> FINISH
+ *                                                    '- desert highway -> FINISH
  *
  * Every number here is fixed, so the road is identical on every run. Roadside scenery
  * is placed by fixed per-zone patterns, so that is identical on every run too.
@@ -44,7 +48,12 @@ export interface ApproachStep {
 
 export interface ForkStep {
   type: 'fork';
+  /** Which fork: sets its signs and roadside scenery (default: the first fork) */
+  kind?: ForkKind;
 }
+
+/** main: forest or beach; forest: ancient ruins or deep forest; beach: neon city or desert */
+export type ForkKind = 'main' | 'forest' | 'beach';
 
 export interface FinishStep {
   type: 'finish';
@@ -69,8 +78,37 @@ const s = (
 /** Start line sits this many segments ahead of the starting grid */
 export const START_LINE_SEGMENT = 30;
 
-export const COURSE: { trunk: CourseStep[]; forest: CourseStep[]; beach: CourseStep[] } = {
-  // ---- Shared road: start grid to the fork (~2,900 segments) ----
+export type CourseLayoutSteps = Record<RouteId, CourseStep[]>;
+
+const FOREST_APPROACH: ApproachStep = {
+  type: 'approach',
+  zone: 'forestApproach',
+  shapes: [
+    [60, 90, 60, -1.4, 6],
+    [50, 110, 60, 0.9, -4],
+  ],
+  midLight: '#4a7a3c',
+  midDark: '#3d6832',
+  toLight: '#1c5e45',
+  toDark: '#154b37',
+};
+
+const COAST_APPROACH: ApproachStep = {
+  type: 'approach',
+  zone: 'coastApproach',
+  shapes: [
+    [60, 90, 60, 1.4, -4],
+    [50, 110, 60, -0.9, 2],
+  ],
+  midLight: '#8f9a5e',
+  midDark: '#7d8851',
+  toLight: '#ecd092',
+  toDark: '#dfc07f',
+  sea: { side: 1, from: 150, to: 430, farEdge: 18 },
+};
+
+export const COURSE: CourseLayoutSteps = {
+  // ---- Shared road: start grid to the first fork (~2,900 segments) ----
   trunk: [
     s('oceanDrive', 0, 120, 0, 0, 0), // start straight
     s('oceanDrive', 40, 80, 40, 2.0, 10),
@@ -94,97 +132,107 @@ export const COURSE: { trunk: CourseStep[]; forest: CourseStep[]; beach: CourseS
     s('neonCorridor', 20, 40, 20, -2.2, -22),
     s('midtownStrip', 25, 80, 25, -1.8, 6),
     s('midtownStrip', 25, 60, 25, 0, -4), // straight lead-in to the fork
-    { type: 'fork' }, // 450 segments: one road splits into two, with signs
+    { type: 'fork', kind: 'main' }, // FOREST or BEACH
   ],
 
-  // ---- Left branch: forest (~4,460 segments to the finish) ----
+  // ---- Left: forest, up to its own fork (~2,050 segments) ----
   forest: [
-    {
-      type: 'approach',
-      zone: 'forestApproach',
-      shapes: [
-        [60, 90, 60, -1.4, 6],
-        [50, 110, 60, 0.9, -4],
-      ],
-      midLight: '#4a7a3c',
-      midDark: '#3d6832',
-      toLight: '#1c5e45',
-      toDark: '#154b37',
-    },
+    FOREST_APPROACH,
     s('blossomHills', 35, 90, 35, -3.0, 30),
     s('blossomHills', 35, 80, 35, 2.6, -16),
     s('blossomHills', 30, 70, 30, -2.0, 20),
-    s('blossomHills', 30, 100, 30, 0, -8), // flowering straight
     s('cypressCanyon', 25, 60, 25, 3.6, -24),
     s('cypressCanyon', 25, 60, 25, -3.4, -20),
     s('cypressCanyon', 25, 50, 25, 3.0, -10),
-    s('cypressCanyon', 25, 50, 25, -3.2, 6),
+    s('blossomHills', 30, 90, 30, -2.4, 10),
+    s('blossomHills', 30, 80, 30, 2.8, -8),
+    s('cypressCanyon', 25, 60, 25, 0, 4), // straight lead-in to the fork
+    { type: 'fork', kind: 'forest' }, // ANCIENT RUINS or DEEP FOREST
+  ],
+
+  // Forest, left: lost temple ruins (~2,000 to the finish)
+  ruins: [
+    s('ancientRuins', 30, 80, 30, -2.6, 10),
+    s('ancientRuins', 30, 80, 30, 3.0, -8),
+    s('ancientRuins', 30, 70, 30, -3.2, 12),
+    s('ancientRuins', 30, 110, 30, 0, 0), // colonnade straight
+    s('cypressCanyon', 25, 60, 25, 3.4, -14),
+    s('ancientRuins', 30, 80, 30, -2.8, 8),
+    s('ancientRuins', 30, 80, 30, 2.6, -10),
+    s('ancientRuins', 30, 70, 30, -2.4, 6),
+    s('ancientRuins', 30, 80, 30, 3.0, -6),
+    s('ancientRuins', 30, 70, 30, -2.2, 4),
+    s('ancientRuins', 30, 90, 30, 2.8, -6),
+    s('ancientRuins', 30, 90, 30, -3.0, 8),
+    s('ancientRuins', 30, 100, 30, 2.2, -4),
+    { type: 'finish', zone: 'ancientRuins', lead: 120, runoff: 420 },
+  ],
+
+  // Forest, right: deep, misty pine forest (~2,000 to the finish)
+  woods: [
     s('deepForest', 30, 70, 30, 3.0, 12),
     s('deepForest', 30, 80, 30, -3.4, -10),
     s('deepForest', 30, 70, 30, 2.8, 8),
     s('deepForest', 30, 120, 30, 0, 0), // misty straight
     s('deepForest', 30, 90, 30, 2.6, -8),
     s('deepForest', 30, 90, 30, -3.0, 8),
-    s('cypressCanyon', 25, 70, 25, 3.4, -14),
-    s('cypressCanyon', 25, 70, 25, -3.0, 10),
-    s('blossomHills', 35, 90, 35, 2.4, 12),
-    s('blossomHills', 35, 90, 35, -2.6, -6),
     s('deepForest', 30, 70, 30, -2.6, 14),
     s('deepForest', 30, 70, 30, 2.4, -14),
-    s('blossomHills', 35, 80, 35, -2.2, 10),
-    s('blossomHills', 35, 80, 35, 2.8, -8),
-    s('cypressCanyon', 25, 60, 25, -3.6, -18),
-    s('cypressCanyon', 25, 60, 25, 3.2, -16),
-    s('cypressCanyon', 25, 50, 25, -2.4, 12),
     s('deepForest', 30, 80, 30, -2.8, 10),
-    s('deepForest', 30, 80, 30, 3.0, -6),
-    s('deepForest', 30, 90, 30, -2.0, 4),
     s('deepForest', 30, 80, 30, 2.2, -4),
+    s('deepForest', 30, 90, 30, -2.6, 6),
+    s('deepForest', 30, 90, 30, 3.0, -8),
+    s('deepForest', 30, 100, 30, -2.0, 4),
     { type: 'finish', zone: 'deepForest', lead: 120, runoff: 420 },
   ],
 
-  // ---- Right branch: beach (~4,280 segments to the finish) ----
+  // ---- Right: beach, up to its own fork (~2,000 segments) ----
   beach: [
-    {
-      type: 'approach',
-      zone: 'coastApproach',
-      shapes: [
-        [60, 90, 60, 1.4, -4],
-        [50, 110, 60, -0.9, 2],
-      ],
-      midLight: '#8f9a5e',
-      midDark: '#7d8851',
-      toLight: '#ecd092',
-      toDark: '#dfc07f',
-      sea: { side: 1, from: 150, to: 430, farEdge: 18 },
-    },
+    COAST_APPROACH,
     s('miamiBeach', 30, 80, 30, 2.0, 4),
     s('miamiBeach', 30, 80, 30, -2.4, -6),
     s('miamiBeach', 30, 100, 30, 0, 2), // beachfront straight
     s('miamiBeach', 30, 70, 30, 3.0, 6),
-    s('miamiBeach', 30, 70, 30, -2.0, -4),
-    s('palmCanopy', 30, 70, 30, 2.8, -10),
-    s('palmCanopy', 30, 70, 30, -3.2, 8),
-    s('palmCanopy', 30, 60, 30, 2.4, -6),
-    s('miamiBeach', 30, 80, 30, -2.6, 4),
-    s('miamiBeach', 30, 80, 30, 2.2, -2),
-    s('miamiBeach', 30, 120, 30, 0, 0), // long beachfront straight
+    s('palmCanopy', 30, 70, 30, -2.8, -10),
     s('miamiBeach', 30, 90, 30, 2.6, 4),
     s('miamiBeach', 30, 90, 30, -2.8, -4),
-    s('sunsetPromenade', 25, 80, 25, 2.4, 6),
-    s('sunsetPromenade', 25, 80, 25, -2.2, -6),
-    s('palmCanopy', 30, 80, 30, 3.0, 4),
-    s('palmCanopy', 30, 80, 30, -2.8, -4),
-    s('sunsetPromenade', 25, 70, 25, -2.8, 8),
-    s('sunsetPromenade', 25, 70, 25, 3.0, -8),
-    s('miamiBeach', 30, 80, 30, 2.6, 4),
-    s('miamiBeach', 30, 80, 30, -3.0, -4),
-    s('palmCanopy', 30, 70, 30, -2.4, 6),
-    s('palmCanopy', 30, 70, 30, 3.4, -8),
-    s('miamiBeach', 30, 80, 30, -2.2, 2),
-    s('miamiBeach', 30, 80, 30, 2.4, -2),
-    s('miamiBeach', 30, 80, 30, -1.8, 2),
-    s('miamiBeach', 30, 90, 30, 2.0, -2),
-    { type: 'finish', zone: 'miamiBeach', lead: 120, runoff: 420 },
+    s('palmCanopy', 30, 60, 30, 0, 4), // straight lead-in to the fork
+    { type: 'fork', kind: 'beach' }, // NEON CITY or DESERT
+  ],
+
+  // Beach, left: into the neon city (~2,000 to the finish)
+  neon: [
+    s('neonCity', 20, 60, 20, -2.2, 12),
+    s('neonCity', 20, 60, 20, 2.6, -10),
+    s('neonCity', 25, 70, 25, -2.8, 8),
+    s('neonCity', 25, 110, 25, 0, 0), // neon boulevard straight
+    s('neonCorridor', 20, 60, 20, 2.4, 20), // over the causeway
+    s('neonCorridor', 20, 60, 20, -2.2, -22),
+    s('neonCity', 25, 70, 25, 3.0, 6),
+    s('neonCity', 25, 70, 25, -2.6, -6),
+    s('neonCity', 25, 80, 25, 2.2, 4),
+    s('neonCity', 25, 80, 25, -2.0, -2),
+    s('neonCity', 25, 70, 25, 2.4, 2),
+    s('neonCity', 25, 90, 25, -2.6, -4),
+    s('neonCity', 25, 90, 25, 3.0, 6),
+    s('neonCity', 25, 100, 25, -2.2, -2),
+    { type: 'finish', zone: 'neonCity', lead: 120, runoff: 420 },
+  ],
+
+  // Beach, right: the coast road runs out into the desert (~2,000 to the finish)
+  desert: [
+    s('desert', 30, 80, 30, 2.4, 6),
+    s('desert', 30, 80, 30, -2.2, -6),
+    s('desert', 30, 120, 30, 0, 2), // long empty straight
+    s('desert', 30, 80, 30, 3.0, 4),
+    s('desert', 30, 80, 30, -2.8, -4),
+    s('desert', 30, 80, 30, 2.6, 4),
+    s('desert', 30, 80, 30, -3.0, -4),
+    s('desert', 30, 90, 30, 2.0, -2),
+    s('desert', 30, 80, 30, -2.4, 2),
+    s('desert', 30, 90, 30, 2.6, -4),
+    s('desert', 30, 90, 30, -3.0, 4),
+    s('desert', 30, 100, 30, 2.2, -2),
+    { type: 'finish', zone: 'desert', lead: 120, runoff: 420 },
   ],
 };

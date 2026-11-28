@@ -23,7 +23,7 @@ import { COVER_PIXELS } from '../spotify/pixelArt';
 import { courseKm } from './courseGen';
 import { getAtmosphere } from './daynight';
 import { drawCourseMap, getCourseMap } from './minimap';
-import { forkOffset, segmentAt } from './route';
+import { ROUTE_COLOURS, ROUTE_NAMES, forkOffset, segmentAt, siblingOf, sideOf } from './route';
 import { HYPER_AFTER, HYPER_DURATION, STREAK_WINDOW, SUPER_DURATION, SUPER_MULTIPLIER, SUPER_PASSES, isHyper } from './score';
 import type { Atmosphere } from './daynight';
 import { clamp, lerp, projectPoint } from './projection';
@@ -140,22 +140,23 @@ export function renderFrame(
     chosenX[n + 1] = cursor.curveX + cursor.curveDx;
   });
 
-  // The branch not being followed stays visible: ahead of the junction while on the
-  // trunk, and trailing off to the side for a while after you've committed
-  const onBranch = state.routeId === 'forest' || state.routeId === 'beach';
-  const junctionN =
-    state.routeId === 'trunk'
-      ? segments.length - baseIndex
-      : onBranch && baseIndex < ALT_TRAIL_LENGTH
-        ? -baseIndex
-        : Infinity;
+  // The road not being followed stays visible: ahead of the junction while approaching a
+  // fork, and trailing off to the side for a while after you've committed
+  const kids = track.children[state.routeId];
+  let junctionN = Infinity;
+  let altId: RouteId | null = null;
+  if (kids && segments.length - baseIndex < DRAW_DISTANCE) {
+    junctionN = segments.length - baseIndex;
+    altId = state.forkChoice === 'left' ? kids.right : kids.left;
+  } else if (track.parent[state.routeId] && baseIndex < ALT_TRAIL_LENGTH) {
+    junctionN = -baseIndex;
+    altId = siblingOf(track, state.routeId);
+  }
 
-  if (junctionN < DRAW_DISTANCE) {
-    const followed = state.routeId === 'trunk' ? state.forkChoice : state.routeId;
-    const altId: RouteId = followed === 'forest' ? 'beach' : 'forest';
+  if (altId && junctionN < DRAW_DISTANCE) {
     const alt = track.routes[altId].segments;
     const rel = relativeOffsets(track, altId);
-    const altSide = altId === 'forest' ? -1 : 1;
+    const altSide = sideOf(track, altId) < 0 ? -1 : 1;
     const separation = (k: number): number =>
       2 * FORK_SEPARATION + ALT_DIVERGE * smoothstep(k / ALT_DIVERGE_LENGTH);
     const fromN = Math.max(0, junctionN);
@@ -202,7 +203,7 @@ export function renderFrame(
     if (n < 1 || seg.p1.camera.z < PLAYER_Z) continue;
     if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state);
     const cars = carsBySeg.get(seg);
-    if (cars && projected.has(seg)) renderTraffic(ctx, seg, cars, sprites, state);
+    if (cars && projected.has(seg)) renderTraffic(ctx, track, seg, cars, sprites, state);
   }
 
   // 5. Tire Skid Marks, Smoke, High-Detail 3D-Rotated Car Sprite & Drift Sparks
@@ -224,7 +225,7 @@ export function renderFrame(
     }
     if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state);
     const cars = carsBySeg.get(seg);
-    if (cars) renderTraffic(ctx, seg, cars, sprites, state);
+    if (cars) renderTraffic(ctx, track, seg, cars, sprites, state);
   }
 
   // Forest mist
@@ -254,14 +255,20 @@ export function renderFrame(
     return;
   }
   renderMusicCard(ctx, state);
-  const courseMap = getCourseMap(track);
-  if (state.showMap || state.phase === 'countdown') {
-    drawCourseMap(ctx, courseMap, state, 'full');
-  } else {
-    drawCourseMap(ctx, courseMap, state, 'mini');
+  // Course map and minimap are hidden for now (to be improved); flip SHOW_COURSE_MAPS to bring them back
+  if (SHOW_COURSE_MAPS) {
+    const courseMap = getCourseMap(track);
+    if (state.showMap || state.phase === 'countdown') {
+      drawCourseMap(ctx, courseMap, state, 'full');
+    } else {
+      drawCourseMap(ctx, courseMap, state, 'mini');
+    }
   }
   renderRaceOverlay(ctx, state);
 }
+
+/** Course map (countdown / M key) and the corner minimap. Hidden for now. */
+const SHOW_COURSE_MAPS = false;
 
 /** Trees are drawn larger than their base sprite: taller than wide so they tower over the road. */
 const TREE_WIDTH_SCALE = 1.3;
@@ -291,15 +298,15 @@ type GroundFill = 'full' | { side: -1 | 1; partner: (n: number) => RoadSegment }
 const ALT_TRAIL_LENGTH = 260;
 
 /**
- * For the branch `altId`, how far its curves have carried it sideways (relative to the
- * other branch) at each segment after the junction. Cached per track.
+ * For the road `altId`, how far its curves have carried it sideways (relative to the
+ * other road at the same fork) at each segment after the junction. Cached per track.
  */
 const relCache = new WeakMap<Track, Partial<Record<RouteId, number[]>>>();
 function relativeOffsets(track: Track, altId: RouteId): number[] {
   const cached = relCache.get(track)?.[altId];
   if (cached) return cached;
   const alt = track.routes[altId].segments;
-  const other = track.routes[altId === 'forest' ? 'beach' : 'forest'].segments;
+  const other = track.routes[siblingOf(track, altId) ?? altId].segments;
   const out: number[] = [0];
   let dxAlt = 0;
   let dxOther = 0;
@@ -447,6 +454,7 @@ function renderRoadWave(ctx: CanvasRenderingContext2D, state: GameState, horizon
  */
 function renderTraffic(
   ctx: CanvasRenderingContext2D,
+  track: Track,
   seg: RoadSegment,
   cars: TrafficCar[],
   sprites: SpriteAtlas,
@@ -464,7 +472,7 @@ function renderTraffic(
     const roadX = lerp(seg.p1.screen.x, seg.p2.screen.x, t);
     const roadW = lerp(seg.p1.screen.w, seg.p2.screen.w, t);
     const groundY = lerp(seg.p1.screen.y, seg.p2.screen.y, t);
-    const side = car.branch === 'forest' ? -1 : 1;
+    const side = car.choices[track.depth[car.route]] === 'left' ? -1 : 1;
     const x = roadX + (car.lane + side * forkOffset(seg)) * roadW;
 
     // Seen from off to one side, show a little of the near flank
@@ -1611,8 +1619,8 @@ function renderRaceOverlay(ctx: CanvasRenderingContext2D, state: GameState): voi
     ctx.fillStyle = '#ffe96b';
     ctx.fillText(`SCORE ${String(state.score).padStart(6, '0')}`, SCREEN_WIDTH / 2, y + 124);
     ctx.font = 'bold 16px ui-monospace, Menlo, Consolas, monospace';
-    ctx.fillStyle = state.routeId === 'forest' ? '#5cff9d' : '#2cf6ff';
-    ctx.fillText(state.routeId === 'forest' ? 'FOREST ROUTE' : 'BEACH ROUTE', SCREEN_WIDTH / 2, y + 150);
+    ctx.fillStyle = ROUTE_COLOURS[state.routeId];
+    ctx.fillText(`${ROUTE_NAMES[state.routeId]} ROUTE`, SCREEN_WIDTH / 2, y + 150);
     ctx.fillStyle = 'rgba(243, 234, 255, 0.7)';
     ctx.fillText('ENTER TO RACE AGAIN', SCREEN_WIDTH / 2, y + 174);
   }

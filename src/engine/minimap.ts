@@ -1,5 +1,6 @@
 import type { GameState, RouteId, Track } from '../types';
 import { SCREEN_WIDTH, SEGMENT_LENGTH } from './constants';
+import { ALL_ROUTES, FINISH_ROUTES, ROUTE_COLOURS, ROUTE_NAMES, isOnPathTo, sideOf } from './route';
 
 /**
  * Top-down course map, traced from the same segment data the road is drawn from:
@@ -30,11 +31,6 @@ export interface CourseMap {
   track: Track;
 }
 
-const ROUTE_COLOURS: Record<RouteId, string> = {
-  trunk: '#f3eaff',
-  forest: '#5cff9d',
-  beach: '#2cf6ff',
-};
 
 const cache = new WeakMap<Track, CourseMap>();
 
@@ -84,12 +80,19 @@ export function getCourseMap(track: Track): CourseMap {
     return { pts, x, y, h };
   };
 
-  const trunk = trace('trunk', 0, 0, 0, 1);
-  const forest = trace('forest', trunk.x, trunk.y, trunk.h, -1);
-  const beach = trace('beach', trunk.x, trunk.y, trunk.h, 1);
+  // Each route starts where its parent ends, heading the same way; labels on its own side
+  const ends = {} as Record<RouteId, { x: number; y: number; h: number }>;
+  const points = {} as Record<RouteId, Float32Array>;
+  for (const id of ALL_ROUTES) {
+    const parent = track.parent[id];
+    const from = parent ? ends[parent] : { x: 0, y: 0, h: 0 };
+    const traced = trace(id, from.x, from.y, from.h, sideOf(track, id) < 0 ? -1 : 1);
+    points[id] = traced.pts;
+    ends[id] = traced;
+  }
 
   const map: CourseMap = {
-    points: { trunk: trunk.pts, forest: forest.pts, beach: beach.pts },
+    points,
     minX,
     maxX,
     minY,
@@ -151,13 +154,13 @@ export function drawCourseMap(
   const px = (x: number): number => ox + x * scale;
   const py = (y: number): number => oy + y * scale;
 
-  // Which branch is "yours": the one you're on, or the one you're leaning into at the fork
-  const committed = state.routeId !== 'trunk';
-  const yourBranch: RouteId = committed ? state.routeId : state.forkChoice;
+  // Roads you can no longer reach (the other side of a fork you've passed) are dimmed
+  const reachable = (id: RouteId): boolean =>
+    isOnPathTo(map.track, id, state.routeId) || isOnPathTo(map.track, state.routeId, id);
 
   const drawRoute = (id: RouteId): void => {
     const pts = map.points[id];
-    const dim = id !== 'trunk' && committed && id !== yourBranch;
+    const dim = !reachable(id);
     // Branches stop at their finish line (the road beyond is just run-off)
     const fi = id === 'trunk' ? undefined : map.track.routes[id].finishIndex;
     const end = fi !== undefined ? Math.min(pts.length, (fi + 1) * 2) : pts.length;
@@ -180,9 +183,8 @@ export function drawCourseMap(
     ctx.stroke();
     ctx.globalAlpha = 1;
   };
-  drawRoute('forest');
-  drawRoute('beach');
-  drawRoute('trunk');
+  // Furthest roads first so the shared road sits on top
+  for (const id of [...ALL_ROUTES].reverse()) drawRoute(id);
 
   // Start and finish flags
   const flag = (x: number, y: number, colour: string, size: number): void => {
@@ -197,7 +199,7 @@ export function drawCourseMap(
   };
   const flagSize = full ? 10 : 6;
   flag(px(map.start[0]), py(map.start[1]), '#2cf6ff', flagSize);
-  for (const id of ['forest', 'beach'] as const) {
+  for (const id of FINISH_ROUTES) {
     const fi = map.track.routes[id].finishIndex;
     const pts = map.points[id];
     if (fi === undefined || fi * 2 + 1 >= pts.length) continue;
@@ -255,14 +257,15 @@ export function drawCourseMap(
     // Legend
     ctx.font = 'bold 11px ui-monospace, Menlo, Consolas, monospace';
     ctx.textAlign = 'left';
-    const legend: Array<[string, string]> = [
-      ['SHARED', ROUTE_COLOURS.trunk],
-      ['FOREST', ROUTE_COLOURS.forest],
-      ['BEACH', ROUTE_COLOURS.beach],
-    ];
-    legend.forEach(([text, colour], i) => {
-      const lx = box.x + 14;
-      const ly = box.y + box.h - 54 + i * 16;
+    // Two columns: the shared road and stems, then the four finishes
+    const legend: RouteId[] = ['trunk', 'forest', 'beach', 'ruins', 'woods', 'neon', 'desert'];
+    legend.forEach((id, i) => {
+      const text = ROUTE_NAMES[id] === 'SHARED ROAD' ? 'SHARED' : ROUTE_NAMES[id];
+      const colour = ROUTE_COLOURS[id];
+      const col = i < 3 ? 0 : 1;
+      const row = i < 3 ? i : i - 3;
+      const lx = box.x + 14 + col * 96;
+      const ly = box.y + box.h - 70 + row * 15;
       ctx.fillStyle = colour;
       ctx.fillRect(lx, ly - 2, 16, 4);
       ctx.fillStyle = 'rgba(243, 234, 255, 0.85)';

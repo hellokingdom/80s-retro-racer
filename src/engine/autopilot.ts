@@ -73,7 +73,7 @@ export function computeAutopilot(state: GameState, track: Track): AutopilotComma
   // At the fork, drive down the centre of the chosen road
   const forkWeight = clamp(current.fork * 6, 0, 1);
   if (forkWeight > 0) {
-    const side = state.forkChoice === 'forest' ? -1 : 1;
+    const side = state.forkChoice === 'left' ? -1 : 1;
     targetX = lerp(targetX, side * forkOffset(current), forkWeight);
   }
 

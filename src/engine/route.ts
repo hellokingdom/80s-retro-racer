@@ -1,14 +1,85 @@
 import { FORK_SEPARATION } from './constants';
 import type { ForkChoice, RoadSegment, RouteId, Track } from '../types';
 
-/** Which route follows `id`: the trunk leads to the chosen branch, branches end the course. */
-export function nextRouteId(id: RouteId, choice: ForkChoice): RouteId | null {
-  return id === 'trunk' ? choice : null;
+/** The routes each fork splits into (left, right) */
+export const ROUTE_TREE: Partial<Record<RouteId, { left: RouteId; right: RouteId }>> = {
+  trunk: { left: 'forest', right: 'beach' },
+  forest: { left: 'ruins', right: 'woods' },
+  beach: { left: 'neon', right: 'desert' },
+};
+
+/** Every route, parents before children */
+export const ALL_ROUTES: RouteId[] = ['trunk', 'forest', 'beach', 'ruins', 'woods', 'neon', 'desert'];
+
+/** Routes that end in a finish line */
+export const FINISH_ROUTES: RouteId[] = ['ruins', 'woods', 'neon', 'desert'];
+
+/** Name shown on the results card */
+export const ROUTE_NAMES: Record<RouteId, string> = {
+  trunk: 'SHARED ROAD',
+  forest: 'FOREST',
+  beach: 'BEACH',
+  ruins: 'ANCIENT RUINS',
+  woods: 'DEEP FOREST',
+  neon: 'NEON CITY',
+  desert: 'DESERT HIGHWAY',
+};
+
+/** Map / HUD colour for each route */
+export const ROUTE_COLOURS: Record<RouteId, string> = {
+  trunk: '#f3eaff',
+  forest: '#5cff9d',
+  beach: '#2cf6ff',
+  ruins: '#ffd56b',
+  woods: '#1fbf6a',
+  neon: '#ff2a85',
+  desert: '#ff9b4a',
+};
+
+/** Which route follows `id` given the choice at its fork; null where the course ends. */
+export function nextRouteId(track: Track, id: RouteId, choice: ForkChoice): RouteId | null {
+  return track.children[id]?.[choice] ?? null;
+}
+
+/** Which side of its parent's fork a route is on (-1 left, +1 right; 0 for the trunk) */
+export function sideOf(track: Track, id: RouteId): -1 | 0 | 1 {
+  const parent = track.parent[id];
+  if (!parent) return 0;
+  return track.children[parent]?.left === id ? -1 : 1;
+}
+
+/** The other road at the same fork */
+export function siblingOf(track: Track, id: RouteId): RouteId | null {
+  const parent = track.parent[id];
+  if (!parent) return null;
+  const kids = track.children[parent];
+  return kids ? (kids.left === id ? kids.right : kids.left) : null;
+}
+
+/** True if `ancestor` is `id` or one of the routes leading to it */
+export function isOnPathTo(track: Track, ancestor: RouteId, id: RouteId): boolean {
+  let r: RouteId | undefined = id;
+  while (r) {
+    if (r === ancestor) return true;
+    r = track.parent[r];
+  }
+  return false;
+}
+
+/** The fork choices that lead to a route, from the first fork down */
+export function choicesTo(track: Track, id: RouteId): ForkChoice[] {
+  const out: ForkChoice[] = [];
+  let r: RouteId | undefined = id;
+  while (r && track.parent[r]) {
+    out.unshift(sideOf(track, r) < 0 ? 'left' : 'right');
+    r = track.parent[r];
+  }
+  return out;
 }
 
 /**
- * Segment `index` along `routeId`, continuing onto the chosen branch if it runs past
- * the trunk. Undefined past the end of the course.
+ * Segment `index` along `routeId`, continuing onto the chosen roads at any forks it runs
+ * past. Undefined past the end of the course.
  */
 export function segmentAt(
   track: Track,
@@ -20,7 +91,7 @@ export function segmentAt(
   let i = index;
   while (i >= route.segments.length) {
     i -= route.segments.length;
-    const next = nextRouteId(route.id, choice);
+    const next = nextRouteId(track, route.id, choice);
     if (!next) return undefined;
     route = track.routes[next];
   }

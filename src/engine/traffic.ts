@@ -1,6 +1,6 @@
-import type { ForkChoice, GameState, Track, TrafficCar } from '../types';
+import type { ForkChoice, GameState, RouteId, Track, TrafficCar } from '../types';
 import { MAX_SPEED, SEGMENT_LENGTH } from './constants';
-import { forkOffset } from './route';
+import { choicesTo, forkOffset, isOnPathTo, nextRouteId, sideOf } from './route';
 
 /** Cars kept on the road around the player at once */
 const TRAFFIC_COUNT = 7;
@@ -22,69 +22,81 @@ const PASS_MARGIN = 2;
 const GRID_CLEAR = 60;
 
 const pick = <T>(items: readonly T[]): T => items[Math.floor(Math.random() * items.length)];
+const randomChoice = (): ForkChoice => (Math.random() < 0.5 ? 'left' : 'right');
 
-/** Distance from the start line along the course, whichever road you are on. */
-function progressOf(track: Track, route: TrafficCar['route'], z: number): number {
-  return route === 'trunk' ? z : track.routes.trunk.length + z;
+/** Distance from the start line along the course (world units), whichever road it's on. */
+function progressOf(track: Track, route: RouteId, z: number): number {
+  return track.offset[route] * SEGMENT_LENGTH + z;
 }
 
-/** Puts a car at a course distance, on the trunk or on its branch. */
-function placeAt(track: Track, car: TrafficCar, progress: number, branch: ForkChoice): void {
-  const trunkLen = track.routes.trunk.length;
+/** Moves a car onto the next road(s) along its own fork choices once it runs off the end. */
+function followRoad(track: Track, car: TrafficCar): void {
+  while (car.z >= track.routes[car.route].length) {
+    const next = nextRouteId(track, car.route, car.choices[track.depth[car.route]] ?? 'left');
+    if (!next) {
+      car.z = track.routes[car.route].length - 1;
+      return;
+    }
+    car.z -= track.routes[car.route].length;
+    car.route = next;
+  }
+}
+
+/** Puts a car at a course distance along the roads its fork choices lead to. */
+function placeAt(track: Track, car: TrafficCar, progress: number, choices: [ForkChoice, ForkChoice]): void {
   car.lane = pick(LANES);
   car.speed = MAX_SPEED * (MIN_SPEED + Math.random() * (MAX_SPEED_SHARE - MIN_SPEED));
-  car.branch = branch;
+  car.choices = choices;
   car.ahead = true;
-  if (progress < trunkLen) {
-    car.route = 'trunk';
-    car.z = progress;
-  } else {
-    car.route = branch;
-    car.z = progress - trunkLen;
-  }
+  car.route = 'trunk';
+  car.z = progress;
+  followRoad(track, car);
 }
 
 /** Fresh traffic spread out ahead of the starting grid. */
 export function spawnTraffic(track: Track): TrafficCar[] {
   const cars: TrafficCar[] = [];
   for (let i = 0; i < TRAFFIC_COUNT; i++) {
-    const car: TrafficCar = { route: 'trunk', z: 0, lane: 0, speed: 0, branch: 'forest', ahead: true };
+    const car: TrafficCar = { route: 'trunk', z: 0, lane: 0, speed: 0, choices: ['left', 'left'], ahead: true };
     const ahead = GRID_CLEAR + ((RESPAWN_AHEAD_MAX - GRID_CLEAR) * (i + Math.random())) / TRAFFIC_COUNT;
-    placeAt(track, car, ahead * SEGMENT_LENGTH, Math.random() < 0.5 ? 'forest' : 'beach');
+    placeAt(track, car, ahead * SEGMENT_LENGTH, [randomChoice(), randomChoice()]);
     cars.push(car);
   }
   return cars;
 }
 
-/** True if the car is on the road you're driving (not the other road at or after the fork) */
+/**
+ * True if the car is on the road you're driving: your route (only heading your way once a
+ * fork has split into two roads), or the side of the fork ahead that you're leaning to.
+ */
 function onYourRoad(state: GameState, track: Track, car: TrafficCar): boolean {
-  const yourBranch: ForkChoice = state.routeId === 'trunk' ? state.forkChoice : state.routeId;
-  if (car.route !== 'trunk') return car.route === yourBranch;
-  // Once the fork has split into two separate roads, only cars heading your way share your road
-  const seg = track.routes.trunk.segments[Math.floor(car.z / SEGMENT_LENGTH)];
-  return !seg || forkOffset(seg) < 1 || car.branch === yourBranch;
+  if (car.route === state.routeId) {
+    if (!track.children[car.route]) return true;
+    const seg = track.routes[car.route].segments[Math.floor(car.z / SEGMENT_LENGTH)];
+    return !seg || forkOffset(seg) < 1 || car.choices[track.depth[car.route]] === state.forkChoice;
+  }
+  if (track.parent[car.route] === state.routeId) {
+    return (sideOf(track, car.route) < 0 ? 'left' : 'right') === state.forkChoice;
+  }
+  // Still on a road you've already left (just behind the junction): only if it's heading your way
+  if (isOnPathTo(track, car.route, state.routeId)) {
+    const depth = track.depth[car.route];
+    return car.choices[depth] === choicesTo(track, state.routeId)[depth];
+  }
+  return false;
 }
 
 /**
- * Moves traffic forward and recycles cars that are behind you or on the other branch.
- * Returns how many cars on your road you overtook this step.
+ * Moves traffic forward and recycles cars that are behind you or on a road you can no
+ * longer reach. Returns how many cars on your road you overtook this step.
  */
 export function updateTraffic(state: GameState, track: Track, dt: number): number {
   const playerProgress = progressOf(track, state.routeId, state.position);
-  const playerOnBranch = state.routeId !== 'trunk';
   let passes = 0;
 
   for (const car of state.traffic) {
     car.z += car.speed * dt;
-    const route = track.routes[car.route];
-    if (car.z >= route.length) {
-      if (car.route === 'trunk') {
-        car.z -= route.length;
-        car.route = car.branch;
-      } else {
-        car.z = route.length - 1;
-      }
-    }
+    followRoad(track, car);
 
     const gap = progressOf(track, car.route, car.z) - playerProgress;
     if (car.ahead && gap < -PASS_MARGIN * SEGMENT_LENGTH) {
@@ -95,21 +107,18 @@ export function updateTraffic(state: GameState, track: Track, dt: number): numbe
     }
 
     const behind = -gap > RECYCLE_BEHIND * SEGMENT_LENGTH;
-    // The other branch stays visible for a while after the junction, so only recycle later
-    const otherBranch =
-      playerOnBranch &&
-      car.route !== 'trunk' &&
-      car.route !== state.routeId &&
-      state.position > OTHER_BRANCH_VISIBLE * SEGMENT_LENGTH;
-    if (behind || otherBranch) {
+    // On the other side of a fork you've passed: the other road stays visible for a while
+    // after the junction, so only recycle once you're well down yours
+    const reachable = isOnPathTo(track, car.route, state.routeId) || isOnPathTo(track, state.routeId, car.route);
+    const otherSide = !reachable && state.position > OTHER_BRANCH_VISIBLE * SEGMENT_LENGTH;
+    if (behind || otherSide) {
       const ahead = RESPAWN_AHEAD_MIN + Math.random() * (RESPAWN_AHEAD_MAX - RESPAWN_AHEAD_MIN);
-      // Ahead of a committed player: same branch. Still on the trunk: either branch.
-      const branch: ForkChoice = playerOnBranch
-        ? (state.routeId as ForkChoice)
-        : Math.random() < 0.5
-          ? 'forest'
-          : 'beach';
-      placeAt(track, car, playerProgress + ahead * SEGMENT_LENGTH, branch);
+      // New cars follow your road so far; at forks still ahead of you they go either way
+      const path = choicesTo(track, state.routeId);
+      placeAt(track, car, playerProgress + ahead * SEGMENT_LENGTH, [
+        path[0] ?? randomChoice(),
+        path[1] ?? randomChoice(),
+      ]);
     }
   }
   return passes;

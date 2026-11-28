@@ -47,10 +47,28 @@ export type RoadsideSpriteKind =
   | 'chevronRight'
   | 'column'
   | 'forkGantry'
+  | 'forkGantryForest'
+  | 'forkGantryBeach'
   | 'startBanner'
   | 'finishBanner'
   | 'beachUmbrella'
-  | 'lifeguardTower';
+  | 'lifeguardTower'
+  // Desert
+  | 'cactus'
+  | 'mesa'
+  | 'dryShrub'
+  // Neon city
+  | 'neonTowerPink'
+  | 'neonTowerCyan'
+  | 'neonSignArcade'
+  | 'neonSignDisco'
+  | 'streetLight'
+  // Ancient ruins
+  | 'ruinColumn'
+  | 'ruinColumnBroken'
+  | 'ruinArch'
+  | 'obelisk'
+  | 'rubble';
 
 export interface RoadsideSprite {
   kind: RoadsideSpriteKind;
@@ -90,9 +108,18 @@ export interface RoadSegment {
   sprites: RoadsideSprite[];
 }
 
-/** Course is a set of routes: trunk -> (forest | beach), each branch ends at a finish line */
-export type RouteId = 'trunk' | 'forest' | 'beach';
-export type ForkChoice = 'forest' | 'beach';
+/**
+ * The course is a tree of routes, OutRun style: the shared road forks into forest and
+ * beach, and each of those forks again, giving four finishes.
+ *
+ *   trunk -+- forest -+- ruins   (Ancient Ruins)
+ *          |          '- woods   (Deep Forest)
+ *          '- beach  -+- neon    (Neon City)
+ *                     '- desert  (Desert Highway)
+ */
+export type RouteId = 'trunk' | 'forest' | 'beach' | 'ruins' | 'woods' | 'neon' | 'desert';
+/** Which road to take at a fork */
+export type ForkChoice = 'left' | 'right';
 
 export interface Route {
   id: RouteId;
@@ -107,6 +134,14 @@ export interface Route {
 
 export interface Track {
   routes: Record<RouteId, Route>;
+  /** The two roads each forking route splits into */
+  children: Partial<Record<RouteId, { left: RouteId; right: RouteId }>>;
+  /** The route each route branches off (none for the trunk) */
+  parent: Partial<Record<RouteId, RouteId>>;
+  /** Segments from the start line's route start to where each route begins */
+  offset: Record<RouteId, number>;
+  /** Forks passed to reach each route (trunk 0, forest/beach 1, the four finishes 2) */
+  depth: Record<RouteId, number>;
 }
 
 /** Microphone beat-sync state */
@@ -149,8 +184,8 @@ export interface TrafficCar {
   lane: number;
   /** World units per second */
   speed: number;
-  /** Which branch it takes at the fork */
-  branch: ForkChoice;
+  /** Which way it goes at each fork (by fork depth: first fork, second fork) */
+  choices: [ForkChoice, ForkChoice];
   /** Still in front of you (used to count overtakes) */
   ahead: boolean;
 }
