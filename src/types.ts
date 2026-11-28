@@ -193,6 +193,8 @@ export interface GameState {
   showMap: boolean;
   /** 1 on a music beat, decaying to 0 between beats; drives the backdrop pulse */
   beatPulse: number;
+  /** Beats heard so far; seeds the per-beat glitch pattern */
+  beatCount: number;
   /** Microphone beat-sync status, for the HUD */
   micStatus: MicStatus;
   /** Bass level heard by the mic (0..1), for the HUD meter */

@@ -100,6 +100,7 @@ function bootstrap(): void {
     runCount: 0,
     showMap: false,
     beatPulse: 0,
+    beatCount: 0,
     micStatus: 'off',
     micLevel: 0,
     autopilot: true,
@@ -159,7 +160,10 @@ function bootstrap(): void {
 
     // Music beat sync: kick the pulse to 1 on a beat, let it fall away quickly
     state.beatPulse *= Math.exp(-rawDt * BEAT_PULSE_DECAY);
-    if (mic.update(rawDt)) state.beatPulse = 1;
+    if (mic.update(rawDt)) {
+      state.beatPulse = 1;
+      state.beatCount += 1;
+    }
     state.micStatus = mic.status;
     state.micLevel = mic.level;
 

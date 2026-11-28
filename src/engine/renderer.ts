@@ -449,9 +449,17 @@ function renderRoadSegmentFromSprite(
 
 /** How strongly a music beat pulses the backdrop (see renderBackdrop) */
 const BEAT_SUN_GROW = 0.12;
-const BEAT_LAYER_STRETCH = 0.12;
-const BEAT_LAYER_GLOW = 0.45;
 const BEAT_SKY_GLOW = 0.32;
+/** Mountains/hills jump up by this share of their height */
+const BEAT_MOUNTAIN_STRETCH = 0.3;
+const BEAT_HILL_STRETCH = 0.2;
+/** Additive neon flash on the mountains/hills */
+const BEAT_LAYER_GLOW = 0.6;
+/** Chromatic aberration: red shifts left and blue right by up to this many pixels */
+const BEAT_RGB_SPLIT = 18;
+/** Glitch: the layers are cut into horizontal bands that slide by up to this many pixels */
+const BEAT_GLITCH_SHIFT = 34;
+const BEAT_GLITCH_BANDS = 7;
 
 function renderBackdrop(
   ctx: CanvasRenderingContext2D,
@@ -527,34 +535,120 @@ function renderBackdrop(
   ctx.fillStyle = '#13424c';
   ctx.fillRect(0, horizonY, SCREEN_WIDTH, SCREEN_HEIGHT - horizonY);
 
-  // Beat: mountains and hills jump up from their base and flash brighter
-  const stretch = 1 + BEAT_LAYER_STRETCH * pulse;
-  const glow = BEAT_LAYER_GLOW * pulse;
-  drawWrappedLayer(ctx, sprites.mountains, state.mountainOffset, horizonY + 8, stretch, glow);
-  drawWrappedLayer(ctx, sprites.hills, state.hillOffset, horizonY + 12, stretch * stretch, glow);
+  // Beat: mountains and hills jump up, split into red/green/blue (chromatic aberration),
+  // glitch into sliding bands, and flash brighter. Hills react a little less (nearer = steadier).
+  const fx = (stretch: number, strength: number): LayerFx => ({
+    stretch: 1 + stretch * pulse,
+    split: BEAT_RGB_SPLIT * pulse * strength,
+    glitch: BEAT_GLITCH_SHIFT * pulse * pulse * strength,
+    glow: BEAT_LAYER_GLOW * pulse,
+    seed: state.beatCount,
+  });
+  drawWrappedLayer(ctx, sprites.mountains, state.mountainOffset, horizonY + 8, fx(BEAT_MOUNTAIN_STRETCH, 1));
+  drawWrappedLayer(ctx, sprites.hills, state.hillOffset, horizonY + 12, fx(BEAT_HILL_STRETCH, 0.6));
 }
 
-/** Draws a horizontally wrapping layer whose bottom edge sits at `baseY`. */
+interface LayerFx {
+  /** Vertical scale from the base (1 = normal) */
+  stretch: number;
+  /** Red/blue offset in pixels */
+  split: number;
+  /** Max sideways slide of each glitch band in pixels */
+  glitch: number;
+  /** Additive brightness 0..1 */
+  glow: number;
+  /** Changes the glitch pattern each beat */
+  seed: number;
+}
+
+/** Red, green and blue-only copies of a layer (alpha kept), made once per layer. */
+const channelCache = new WeakMap<HTMLCanvasElement, [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement]>();
+function channelsOf(layer: HTMLCanvasElement): [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement] {
+  const hit = channelCache.get(layer);
+  if (hit) return hit;
+  const make = (colour: string): HTMLCanvasElement => {
+    const c = document.createElement('canvas');
+    c.width = layer.width;
+    c.height = layer.height;
+    const g = c.getContext('2d');
+    if (!g) throw new Error('Could not create channel canvas');
+    g.drawImage(layer, 0, 0);
+    g.globalCompositeOperation = 'multiply';
+    g.fillStyle = colour;
+    g.fillRect(0, 0, c.width, c.height);
+    g.globalCompositeOperation = 'destination-in';
+    g.drawImage(layer, 0, 0);
+    return c;
+  };
+  const out: [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement] = [make('#ff0000'), make('#00ff00'), make('#0000ff')];
+  channelCache.set(layer, out);
+  return out;
+}
+
+/** Deterministic 0..1 hash */
+const hash01 = (n: number): number => {
+  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return x - Math.floor(x);
+};
+
+/**
+ * Draws a horizontally wrapping layer whose bottom edge sits at `baseY`, with optional
+ * beat effects. With the effects at zero the three colour copies line up exactly and
+ * add back up to the original image.
+ */
 function drawWrappedLayer(
   ctx: CanvasRenderingContext2D,
   layer: HTMLCanvasElement,
   offset: number,
   baseY: number,
-  stretch = 1,
-  glow = 0,
+  fx?: LayerFx,
 ): void {
   const w = layer.width;
-  const h = Math.round(layer.height * stretch);
-  const y = baseY - h;
+  const stretch = fx?.stretch ?? 1;
+  const h = layer.height * stretch;
+  const top = baseY - h;
   const scrollX = ((Math.round(offset) % w) + w) % w;
-  ctx.drawImage(layer, -scrollX, y, w, h);
-  ctx.drawImage(layer, w - scrollX, y, w, h);
-  if (glow > 0.01) {
-    // Second additive pass brightens the neon edges
+  // Three tiles so a sideways shift never opens a gap at either screen edge
+  const tiles = [-w - scrollX, -scrollX, w - scrollX];
+
+  const split = fx && fx.split > 0.5 ? fx.split : 0;
+  const glitch = fx && fx.glitch > 0.5 ? fx.glitch : 0;
+  const bands = glitch ? BEAT_GLITCH_BANDS : 1;
+
+  const drawBand = (img: HTMLCanvasElement, band: number, dx: number): void => {
+    const sy = Math.floor((layer.height * band) / bands);
+    const sh = Math.floor((layer.height * (band + 1)) / bands) - sy;
+    const dy = Math.round(top + sy * stretch);
+    const dh = Math.round(top + (sy + sh) * stretch) - dy;
+    for (const tx of tiles) {
+      if (tx + dx > SCREEN_WIDTH || tx + dx + w < 0) continue;
+      ctx.drawImage(img, 0, sy, w, sh, Math.round(tx + dx), dy, w, dh);
+    }
+  };
+
+  for (let band = 0; band < bands; band++) {
+    // Each band slides by its own amount; the pattern changes every beat
+    const slide = glitch ? (hash01(fx!.seed * 13 + band) * 2 - 1) * glitch : 0;
+    if (split) {
+      const [r, g, b] = channelsOf(layer);
+      drawBand(r, band, slide - split);
+      ctx.globalCompositeOperation = 'lighter';
+      drawBand(g, band, slide);
+      drawBand(b, band, slide + split);
+      ctx.globalCompositeOperation = 'source-over';
+    } else {
+      drawBand(layer, band, slide);
+    }
+  }
+
+  if (fx && fx.glow > 0.01) {
+    // Additive pass brightens the neon edges
     ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = glow;
-    ctx.drawImage(layer, -scrollX, y, w, h);
-    ctx.drawImage(layer, w - scrollX, y, w, h);
+    ctx.globalAlpha = fx.glow;
+    for (let band = 0; band < bands; band++) {
+      const slide = glitch ? (hash01(fx.seed * 13 + band) * 2 - 1) * glitch : 0;
+      drawBand(layer, band, slide);
+    }
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
   }
