@@ -7,7 +7,7 @@ import type {
   SegmentPoint,
   Track,
 } from '../types';
-import { FORK_SEPARATION, ROAD_HALF_WIDTH, RUMBLE_LENGTH, SEGMENT_LENGTH } from './constants';
+import { FORK_SEPARATION, ROAD_HALF_WIDTH, RUMBLE_LENGTH, SEA_EDGE, SEGMENT_LENGTH } from './constants';
 import { easeIn, easeInOut, easeOut } from './projection';
 
 type ZoneId =
@@ -20,7 +20,9 @@ type ZoneId =
   | 'sunsetPromenade'
   | 'fork'
   | 'deepForest'
-  | 'miamiBeach';
+  | 'miamiBeach'
+  | 'forestApproach'
+  | 'coastApproach';
 
 interface ZoneStyle {
   id: ZoneId;
@@ -96,7 +98,45 @@ const ZONES: Record<ZoneId, ZoneStyle> = {
     grassDark: '#dfc07f',
     waterSide: 1,
   },
+  forestApproach: {
+    id: 'forestApproach',
+    name: 'FOREST ROAD',
+    grassLight: '#1c5e45',
+    grassDark: '#154b37',
+  },
+  coastApproach: {
+    id: 'coastApproach',
+    name: 'COAST ROAD',
+    grassLight: '#ecd092',
+    grassDark: '#dfc07f',
+  },
 };
+
+/** Section shape: [enter, hold, leave, curve, hillDelta] */
+type SectionShape = [number, number, number, number, number];
+
+/** Ground colour stops for an approach road: fork -> open midpoint -> next biome */
+interface ApproachStyle {
+  midLight: string;
+  midDark: string;
+  toLight: string;
+  toDark: string;
+}
+
+const hexToRgb = (h: string): [number, number, number] => [
+  parseInt(h.slice(1, 3), 16),
+  parseInt(h.slice(3, 5), 16),
+  parseInt(h.slice(5, 7), 16),
+];
+const mixHex = (a: string, b: string, t: number): string => {
+  const ca = hexToRgb(a);
+  const cb = hexToRgb(b);
+  const c = ca.map((v, i) => Math.round(v + (cb[i] - v) * t));
+  return `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+};
+/** Three-stop colour blend: a at t=0, b at t=0.5, c at t=1 */
+const mix3 = (a: string, b: string, c: string, t: number): string =>
+  t < 0.5 ? mixHex(a, b, t * 2) : mixHex(b, c, (t - 0.5) * 2);
 
 /** Fork geometry (segments) */
 const FORK_LENGTH = 450;
@@ -104,7 +144,7 @@ const FORK_LENGTH = 450;
 const FORK_WHOLE_LENGTH = 60;
 const FORK_SPLIT_LENGTH = 340;
 /** Each branch starts centred on its own road, then eases to the centre line */
-const BRANCH_PEEL_LENGTH = 50;
+const BRANCH_PEEL_LENGTH = 120;
 const smoothstep = (t: number): number => {
   const c = Math.min(1, Math.max(0, t));
   return c * c * (3 - 2 * c);
@@ -181,6 +221,42 @@ class TrackBuilder {
     return this;
   }
 
+  /**
+   * Quiet road straight after the fork: scenery starts sparse and fills in, and the
+   * ground colour blends from the fork's verge, through an open midpoint, into the
+   * next biome's colour. Built as one zone span so scenery density follows the whole length.
+   */
+  addApproach(zoneId: ZoneId, shapes: SectionShape[], style: ApproachStyle): this {
+    const startIdx = this.segments.length;
+    const spanCount = this.spans.length;
+    for (const [enter, hold, leave, curve, hill] of shapes) {
+      this.addSection(zoneId, enter, hold, leave, curve, hill);
+    }
+    this.spans.splice(spanCount);
+    this.spans.push({ zone: ZONES[zoneId], start: startIdx, end: this.segments.length });
+
+    const from = ZONES.fork;
+    const len = this.segments.length - startIdx;
+    for (let j = 0; j < len; j++) {
+      const seg = this.segments[startIdx + j];
+      const t = smoothstep(j / len);
+      seg.grassLight = mix3(from.grassLight, style.midLight, style.toLight, t);
+      seg.grassDark = mix3(from.grassDark, style.midDark, style.toDark, t);
+    }
+    return this;
+  }
+
+  /** Sea comes into view from far off and closes in on the road over the given segment range. */
+  bringInSea(side: -1 | 1, fromIdx: number, toIdx: number, farEdge: number): this {
+    for (let i = fromIdx; i < this.segments.length; i++) {
+      const seg = this.segments[i];
+      seg.waterSide = side;
+      const t = smoothstep((i - fromIdx) / Math.max(1, toIdx - fromIdx));
+      seg.waterEdge = farEdge + (SEA_EDGE - farEdge) * t;
+    }
+    return this;
+  }
+
   private addSegment(curve: number, endY: number, zone: ZoneStyle): void {
     const index = this.segments.length;
     const startY = this.lastY();
@@ -197,6 +273,7 @@ class TrackBuilder {
       fork: 0,
       lateral: 0,
       waterSide: zone.waterSide ?? 0,
+      waterEdge: SEA_EDGE,
       foggy: zone.foggy ?? false,
       sprites: [],
     });
@@ -578,6 +655,88 @@ class TrackBuilder {
         break;
       }
 
+      case 'forestApproach': {
+        // Open meadow after the fork: a few lone pines, then the treeline closes in
+        // and the first jacarandas & banyans of Blossom Hills appear near the end
+        for (let i = start; i < end; i++) {
+          const local = i - start;
+          const t = local / len;
+          const density = smoothstep((t - 0.35) / 0.65);
+          const blossom = smoothstep((t - 0.7) / 0.3);
+
+          if (local % 16 === 8) {
+            const side: -1 | 1 = rand(i * 1.7) < 0.5 ? -1 : 1;
+            this.addSprite(i, {
+              kind: 'pine',
+              offset: side * (3.4 + rand(i * 2.9) * 3.2),
+              scale: 1.6 + rand(i * 3.3) * 0.6,
+            });
+          }
+          if (local % 3 === 0) {
+            for (const side of [-1, 1] as const) {
+              if (rand(i * 4.1 + side * 13) >= density * 0.85) continue;
+              const r = rand(i * 5.3 + side * 7);
+              const kind: RoadsideSpriteKind =
+                r < blossom * 0.7 ? (r < blossom * 0.45 ? 'jacaranda' : 'banyan') : r < 0.8 ? 'pine' : 'cypress';
+              this.addSprite(i, {
+                kind,
+                offset: side * (1.6 + (1 - density) * 1.8 + rand(i * 6.7 + side) * 0.8),
+                scale: 1.3 + rand(i * 7.9 + side) * 0.5,
+              });
+            }
+          }
+          if (local % 5 === 2 && rand(i * 8.3) < 0.15 + density * 0.55) {
+            const side: -1 | 1 = rand(i * 9.1) < 0.5 ? -1 : 1;
+            this.addSprite(i, { kind: 'bush', offset: side * (1.45 + rand(i * 9.7) * 0.4), scale: 1.05 });
+          }
+        }
+        break;
+      }
+
+      case 'coastApproach': {
+        // Low scrub and the odd lone palm; the sand and sea arrive, then palms and
+        // umbrellas thicken into Miami Beach
+        for (let i = start; i < end; i++) {
+          const local = i - start;
+          const t = local / len;
+          const density = smoothstep((t - 0.35) / 0.65);
+
+          if (local % 18 === 9) {
+            const side: -1 | 1 = rand(i * 1.3) < 0.5 ? -1 : 1;
+            const p = this.pickPalm(side, i * 2.1);
+            this.addSprite(i, {
+              kind: p.kind,
+              offset: side * (3.2 + rand(i * 2.7) * 2.4),
+              scale: 1.4 + rand(i * 3.9) * 0.4,
+            });
+          }
+          if (local % 3 === 0) {
+            for (const side of [-1, 1] as const) {
+              if (rand(i * 4.7 + side * 11) >= density * 0.85) continue;
+              const p = this.pickPalm(side, i * 5.9 + side);
+              this.addSprite(i, {
+                kind: p.kind,
+                offset: side * (1.5 + (1 - density) * 1.6 + p.extraOffset),
+                scale: 1.2,
+              });
+            }
+          }
+          if (local % 9 === 4 && rand(i * 6.1) < 0.6 * (1 - density)) {
+            const side: -1 | 1 = rand(i * 6.9) < 0.5 ? -1 : 1;
+            this.addSprite(i, { kind: 'bush', offset: side * (1.5 + rand(i * 7.3) * 0.8), scale: 0.95 });
+          }
+          if (t > 0.75 && local % 6 === 1 && rand(i * 8.7) < density) {
+            const side: -1 | 1 = local % 12 === 1 ? -1 : 1;
+            this.addSprite(i, {
+              kind: 'beachUmbrella',
+              offset: side * (1.9 + rand(i * 9.3) * 0.9),
+              scale: 1.1 + rand(i * 9.9) * 0.3,
+            });
+          }
+        }
+        break;
+      }
+
       case 'deepForest': {
         // Deep, dark, misty pine forest: layered walls of tall trees on both sides
         for (let i = start; i < end; i++) {
@@ -734,8 +893,8 @@ class TrackBuilder {
 /**
  * Branching Miami highway:
  *   trunk:  Ocean Drive -> Palm Canopy -> Neon Causeway x2 -> Palm Canopy -> Midtown Strip -> THE FORK
- *   left:   Blossom Hills -> Cypress Ridge x2 -> Deep Forest x4
- *   right:  Miami Beach x6
+ *   left:   Forest Road -> Blossom Hills -> Cypress Ridge x2 -> Deep Forest x4
+ *   right:  Coast Road -> Miami Beach x6
  *   merge:  Neon Causeway -> Palm Canopy -> Sunset Promenade -> back to the start
  * Every route's hills are balanced so branches join with matching heights.
  */
@@ -757,6 +916,15 @@ export function buildDemoTrack(): Track {
 
   // Left: forest
   const forest = new TrackBuilder('forest', forkY);
+  // Bends away to the left through open meadow before the forest proper
+  forest.addApproach(
+    'forestApproach',
+    [
+      [60, 90, 60, -1.4, 6],
+      [50, 110, 60, 0.9, -4],
+    ],
+    { midLight: '#4a7a3c', midDark: '#3d6832', toLight: '#1c5e45', toDark: '#154b37' },
+  );
   forest.addSection('blossomHills', 35, 65, 35, -4.0, 42);
   forest.addSection('cypressCanyon', 25, 38, 25, 3.6, -24);
   forest.addSection('cypressCanyon', 25, 38, 25, -3.4, -20);
@@ -768,6 +936,16 @@ export function buildDemoTrack(): Track {
 
   // Right: beach
   const beach = new TrackBuilder('beach', forkY);
+  // Bends away to the right through coastal scrub; the sea rises into view
+  beach.addApproach(
+    'coastApproach',
+    [
+      [60, 90, 60, 1.4, -4],
+      [50, 110, 60, -0.9, 2],
+    ],
+    { midLight: '#8f9a5e', midDark: '#7d8851', toLight: '#ecd092', toDark: '#dfc07f' },
+  );
+  beach.bringInSea(1, 150, 430, 18);
   beach.addSection('miamiBeach', 30, 55, 30, 2.0, 4);
   beach.addSection('miamiBeach', 30, 55, 30, -2.4, -6);
   beach.addSection('miamiBeach', 30, 55, 30, 3.0, 6);

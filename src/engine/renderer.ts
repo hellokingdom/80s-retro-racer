@@ -68,13 +68,17 @@ export function renderFrame(
     maxY: number;
   }
 
-  /** Projects and paints one road strand near-to-far, hiding anything behind hills. */
+  /**
+   * Projects and paints one road strand near-to-far, hiding anything behind hills.
+   * `centreOf` gives the screen-space road-centre offsets at the near/far edge of the
+   * segment; by default they come from accumulating the strand's own curves.
+   */
   const walkStrand = (
     getSeg: (n: number) => RoadSegment | undefined,
     fromN: number,
     start: Cursor,
     ground: GroundFill,
-    shiftFor?: (n: number, seg: RoadSegment) => [number, number],
+    centreOf?: (n: number, seg: RoadSegment) => [number, number],
     onStep?: (n: number, cursor: Cursor) => void,
   ): void => {
     const cursor = { ...start };
@@ -86,28 +90,12 @@ export function renderFrame(
       // Distance ahead is n segments minus how far we are into the current one,
       // regardless of which route the segment belongs to
       const camZ = seg.p1.world.z - (n - basePercent) * SEGMENT_LENGTH;
-      const [shift1, shift2] = shiftFor ? shiftFor(n, seg) : [0, 0];
+      const [x1, x2] = centreOf
+        ? centreOf(n, seg)
+        : [cursor.curveX, cursor.curveX + cursor.curveDx];
 
-      projectPoint(
-        seg.p1,
-        camX - cursor.curveX - shift1,
-        camY,
-        camZ,
-        CAMERA_DEPTH,
-        SCREEN_WIDTH,
-        SCREEN_HEIGHT,
-        ROAD_HALF_WIDTH,
-      );
-      projectPoint(
-        seg.p2,
-        camX - cursor.curveX - cursor.curveDx - shift2,
-        camY,
-        camZ,
-        CAMERA_DEPTH,
-        SCREEN_WIDTH,
-        SCREEN_HEIGHT,
-        ROAD_HALF_WIDTH,
-      );
+      projectPoint(seg.p1, camX - x1, camY, camZ, CAMERA_DEPTH, SCREEN_WIDTH, SCREEN_HEIGHT, ROAD_HALF_WIDTH);
+      projectPoint(seg.p2, camX - x2, camY, camZ, CAMERA_DEPTH, SCREEN_WIDTH, SCREEN_HEIGHT, ROAD_HALF_WIDTH);
 
       cursor.curveX += cursor.curveDx;
       cursor.curveDx += seg.curve;
@@ -135,40 +123,51 @@ export function renderFrame(
   };
 
   const startCursor: Cursor = { curveX: 0, curveDx: -(baseSegment.curve * basePercent), maxY: SCREEN_HEIGHT };
-
-  // Where (in segments ahead) the trunk ends and the two branches begin
-  const junctionN = state.routeId === 'trunk' ? segments.length - baseIndex : Infinity;
-  let junctionCursor: Cursor | null = null;
   const chosen = (n: number): RoadSegment => segmentAt(track, state.routeId, baseIndex + n, state.forkChoice);
 
+  // Followed road's curve offset at every distance ahead, so the other branch can be placed relative to it
+  const chosenX: number[] = [];
   walkStrand(chosen, 0, startCursor, 'full', undefined, (n, cursor) => {
-    if (n === junctionN) junctionCursor = { ...cursor };
+    chosenX[n] = cursor.curveX;
+    chosenX[n + 1] = cursor.curveX + cursor.curveDx;
   });
 
-  // The branch not being followed keeps going, so the fork is visible from the trunk
-  if (junctionCursor && junctionN < DRAW_DISTANCE) {
-    const altId: RouteId = state.forkChoice === 'forest' ? 'beach' : 'forest';
+  // The branch not being followed stays visible: ahead of the junction while on the
+  // trunk, and trailing off to the side for a while after you've committed
+  const onBranch = state.routeId === 'forest' || state.routeId === 'beach';
+  const junctionN =
+    state.routeId === 'trunk'
+      ? segments.length - baseIndex
+      : onBranch && baseIndex < ALT_TRAIL_LENGTH
+        ? -baseIndex
+        : Infinity;
+
+  if (junctionN < DRAW_DISTANCE) {
+    const followed = state.routeId === 'trunk' ? state.forkChoice : state.routeId;
+    const altId: RouteId = followed === 'forest' ? 'beach' : 'forest';
     const alt = track.routes[altId].segments;
+    const rel = relativeOffsets(track, altId);
     const altSide = altId === 'forest' ? -1 : 1;
     const separation = (k: number): number =>
       2 * FORK_SEPARATION + ALT_DIVERGE * smoothstep(k / ALT_DIVERGE_LENGTH);
-    const lateralOf = (n: number): number => chosen(n).lateral;
+    const fromN = Math.max(0, junctionN);
+    const sharedCursor: Cursor = { curveX: 0, curveDx: 0, maxY: SCREEN_HEIGHT };
 
     walkStrand(
       (n) => alt[n - junctionN],
-      junctionN,
-      junctionCursor,
+      fromN,
+      sharedCursor,
       { side: altSide, partner: (n) => chosen(n) },
       (n, seg) => {
-        // Keep the unfollowed road swinging away from the followed one
+        // Followed road's centre, plus how far the two branches' curves have pulled apart
+        // since the junction, plus the side-by-side separation (which keeps widening)
         const k = n - junctionN;
-        const next = alt[k + 1];
-        const want1 = (lateralOf(n) + altSide * separation(k)) * ROAD_HALF_WIDTH;
-        const want2 = (lateralOf(n + 1) + altSide * separation(k + 1)) * ROAD_HALF_WIDTH;
-        return [
-          want1 - seg.p1.world.x,
-          want2 - (next ? next.lateral * ROAD_HALF_WIDTH : seg.p2.world.x),
-        ];
+        const at = (j: number, nn: number): number =>
+          (chosenX[nn] ?? 0) +
+          (rel[j] ?? rel[rel.length - 1]) +
+          (chosen(nn).lateral + altSide * separation(j)) * ROAD_HALF_WIDTH;
+        // projectPoint adds world.x back on, so return only the offset beyond it
+        return [at(k, n) - seg.p1.world.x, at(k + 1, n + 1) - seg.p2.world.x];
       },
     );
   }
@@ -247,6 +246,39 @@ interface StrandEntry {
 /** How the ground behind a road is filled: whole width, or only on one side of a partner road */
 type GroundFill = 'full' | { side: -1 | 1; partner: (n: number) => RoadSegment };
 
+/** Keep drawing the other branch for this many segments after the junction */
+const ALT_TRAIL_LENGTH = 260;
+
+/**
+ * For the branch `altId`, how far its curves have carried it sideways (relative to the
+ * other branch) at each segment after the junction. Cached per track.
+ */
+const relCache = new WeakMap<Track, Partial<Record<RouteId, number[]>>>();
+function relativeOffsets(track: Track, altId: RouteId): number[] {
+  const cached = relCache.get(track)?.[altId];
+  if (cached) return cached;
+  const alt = track.routes[altId].segments;
+  const other = track.routes[altId === 'forest' ? 'beach' : 'forest'].segments;
+  const out: number[] = [0];
+  let dxAlt = 0;
+  let dxOther = 0;
+  let xAlt = 0;
+  let xOther = 0;
+  const count = Math.min(alt.length, other.length);
+  for (let k = 0; k < count; k++) {
+    xAlt += dxAlt;
+    xOther += dxOther;
+    out[k] = xAlt - xOther;
+    dxAlt += alt[k].curve;
+    dxOther += other[k].curve;
+  }
+  out[count] = xAlt + dxAlt - (xOther + dxOther);
+  const entry = relCache.get(track) ?? {};
+  entry[altId] = out;
+  relCache.set(track, entry);
+  return out;
+}
+
 /** The branch you're not following swings this much further away from the one you are */
 const ALT_DIVERGE = 3.0;
 const ALT_DIVERGE_LENGTH = 100;
@@ -303,8 +335,6 @@ function renderSegmentSprites(
 /** Asphalt strip inside the edge lines, as a fraction of the road half-width */
 const ASPHALT_RATIO = 0.94;
 
-/** Sea starts this many road-half-widths from the road centre */
-const WATER_EDGE = 3.4;
 const SEA_LIGHT = '#22c3e6';
 const SEA_DARK = '#1aa8d0';
 const FOAM_LIGHT = '#f2fdff';
@@ -353,7 +383,7 @@ function renderRoadSegmentFromSprite(
     const destHalfW = halfRoadW * ROAD_SPRITE_WIDTH_RATIO;
 
     if (seg.waterSide !== 0) {
-      const edge = centerX + seg.waterSide * halfRoadW * WATER_EDGE;
+      const edge = centerX + seg.waterSide * halfRoadW * seg.waterEdge;
       const foamW = Math.max(1, halfRoadW * 0.07);
       const x0 = seg.waterSide > 0 ? edge : 0;
       const w = seg.waterSide > 0 ? SCREEN_WIDTH - edge : edge;

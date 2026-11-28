@@ -79,6 +79,8 @@ export interface RoadSegment {
   lateral: number;
   /** Which side of the road has open sea (0 = none) */
   waterSide: -1 | 0 | 1;
+  /** Shoreline distance from the road centre in road half-widths (large = sea far off) */
+  waterEdge: number;
   /** Misty forest zone (drives fog overlay) */
   foggy: boolean;
   sprites: RoadsideSprite[];

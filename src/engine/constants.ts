@@ -66,3 +66,6 @@ export const CAR_HEIGHT_SCALE = 0.9 * 1.15;
  * 2 * (FORK_SEPARATION - 1)).
  */
 export const FORK_SEPARATION = 1.7;
+
+/** Default distance of the shoreline from the road centre, in road half-widths */
+export const SEA_EDGE = 3.4;
