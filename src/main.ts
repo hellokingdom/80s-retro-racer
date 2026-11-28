@@ -35,6 +35,7 @@ import {
   STEER_SPEED,
 } from './engine/constants';
 import { computeAutopilot } from './engine/autopilot';
+import { registerPasses, resetScore, updateScore } from './engine/score';
 import { spawnTraffic, updateTraffic } from './engine/traffic';
 import { MicBeat } from './engine/beat';
 import { isOffRoad, nextRouteId } from './engine/route';
@@ -89,6 +90,14 @@ function bootstrap(): void {
     boostTimer: 0,
     isBraking: false,
     traffic: [],
+    score: 0,
+    passStreak: 0,
+    streakTimer: 0,
+    superTimer: 0,
+    superAge: 99,
+    lastPassAge: 99,
+    lastPassPoints: 0,
+    lightStreaks: [],
     particles: [],
     skidMarks: [],
     skyOffset: 0,
@@ -200,6 +209,7 @@ function resetToGrid(state: GameState): void {
   state.phase = 'countdown';
   state.phaseTime = 0;
   state.raceTime = 0;
+  resetScore(state);
 }
 
 function stepSimulation(
@@ -429,11 +439,63 @@ function stepSimulation(
 
   // --- 7. Traffic (pass-through for now: no collisions) ---
   if (state.phase !== 'countdown') {
-    updateTraffic(state, track, dt);
+    const passes = updateTraffic(state, track, dt);
+    // Passes only score while racing (not after the finish line)
+    if (state.phase === 'racing') registerPasses(state, passes);
   }
+  updateScore(state, dt);
 
   // --- 8. Update Drift Smoke, Sparks, Off-Road Dust & Skid Marks ---
   updateDriftEffects(state, sprites, dt, offRoad, activeSpeedFactor);
+}
+
+/** Streaks emitted per tyre per second in super mode */
+const STREAK_RATE = 150;
+const MAX_STREAKS = 280;
+
+/**
+ * Super mode: glowing streaks shoot out sideways and back from each rear tyre.
+ * (The camera sits right behind the car, so there's little road visible behind the
+ * tyres; streaks fanning out to the sides read much better than trails on the road.)
+ */
+function updateLightStreaks(
+  state: GameState,
+  lx: number,
+  ly: number,
+  rx: number,
+  ry: number,
+  dt: number,
+  speedRatio: number,
+): void {
+  for (let i = state.lightStreaks.length - 1; i >= 0; i--) {
+    const s = state.lightStreaks[i];
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
+    s.life -= dt;
+    if (s.life <= 0) state.lightStreaks.splice(i, 1);
+  }
+
+  if (state.superTimer <= 0 || speedRatio < 0.15) return;
+  const tyres: Array<[number, number, 0 | 1]> = [
+    [lx, ly, 0],
+    [rx, ry, 1],
+  ];
+  for (const [x, y, tyre] of tyres) {
+    const side = tyre === 0 ? -1 : 1;
+    const count = Math.floor(STREAK_RATE * dt + Math.random());
+    for (let k = 0; k < count && state.lightStreaks.length < MAX_STREAKS; k++) {
+      const life = 0.22 + Math.random() * 0.25;
+      state.lightStreaks.push({
+        x: x + side * Math.random() * 6,
+        y: y - Math.random() * 10,
+        vx: side * (260 + Math.random() * 560) * speedRatio - state.lateralVelocity * 120,
+        vy: -40 + Math.random() * 130,
+        life,
+        maxLife: life,
+        tyre,
+      });
+    }
+  }
 }
 
 function updateDriftEffects(
@@ -454,6 +516,8 @@ function updateDriftEffects(
   const rightWheelX = carLeft + anchors.rightTire.x * CAR_WIDTH_SCALE;
   const rightWheelY = carTop + anchors.rightTire.y * CAR_HEIGHT_SCALE;
   const wheelY = (leftWheelY + rightWheelY) / 2;
+
+  updateLightStreaks(state, leftWheelX, leftWheelY, rightWheelX, rightWheelY, dt, speedRatio);
 
   for (let i = state.skidMarks.length - 1; i >= 0; i--) {
     const mark = state.skidMarks[i];

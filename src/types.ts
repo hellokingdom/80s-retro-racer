@@ -149,6 +149,20 @@ export interface TrafficCar {
   speed: number;
   /** Which branch it takes at the fork */
   branch: ForkChoice;
+  /** Still in front of you (used to count overtakes) */
+  ahead: boolean;
+}
+
+/** Glowing streak shot out from a rear tyre in super mode (screen space) */
+export interface LightStreak {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  /** 0 = left tyre (pink), 1 = right tyre (cyan) */
+  tyre: 0 | 1;
 }
 
 export interface GameState {
@@ -184,6 +198,22 @@ export interface GameState {
   isBraking: boolean;
   /** Traffic cars on the course */
   traffic: TrafficCar[];
+  /** Points this run */
+  score: number;
+  /** Cars passed in the current streak (resets if you go too long without passing) */
+  passStreak: number;
+  /** Seconds left to make the next pass before the streak resets */
+  streakTimer: number;
+  /** Seconds of super points mode left (0 = off) */
+  superTimer: number;
+  /** Seconds since super mode last started, for the banner */
+  superAge: number;
+  /** Seconds since the last pass, for the +points popup */
+  lastPassAge: number;
+  /** Points from the last pass, for the popup */
+  lastPassPoints: number;
+  /** Tyre light streaks shown in super mode */
+  lightStreaks: LightStreak[];
   /** Tire smoke, drift sparks, and off-road dust particles */
   particles: DriftParticle[];
   /** Short-lived rubber skid ribbons behind rear tires */

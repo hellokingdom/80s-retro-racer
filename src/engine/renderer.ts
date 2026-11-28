@@ -21,6 +21,7 @@ import {
 import { getAtmosphere } from './daynight';
 import { drawCourseMap, getCourseMap } from './minimap';
 import { forkOffset, segmentAt } from './route';
+import { STREAK_WINDOW, SUPER_DURATION, SUPER_MULTIPLIER, SUPER_PASSES } from './score';
 import type { Atmosphere } from './daynight';
 import { clamp, lerp, projectPoint } from './projection';
 
@@ -203,6 +204,7 @@ export function renderFrame(
   renderParticles(ctx, state, 'back');
   renderPlayerCar(ctx, state, sprites, slope);
   renderParticles(ctx, state, 'front');
+  renderLightStreaks(ctx, state);
 
   // Very close roadside sprites passing between the car and camera
   for (const { seg, n } of entries) {
@@ -806,6 +808,23 @@ function renderPlayerCar(
 
   ctx.drawImage(car, carX, carY, carDrawW, carDrawH);
 
+  // Super mode: the rear tyres glow (pink left, cyan right), fading out as it ends
+  if (state.superTimer > 0) {
+    const fade = Math.min(1, state.superTimer) * (0.75 + 0.25 * Math.sin(state.time * 30));
+    ctx.globalCompositeOperation = 'lighter';
+    [anchors.leftTire, anchors.rightTire].forEach((tyre, i) => {
+      const tx = carX + tyre.x * CAR_WIDTH_SCALE;
+      const ty = carY + tyre.y * CAR_HEIGHT_SCALE;
+      const glow = ctx.createRadialGradient(tx, ty, 2, tx, ty, 34);
+      glow.addColorStop(0, `rgba(255, 255, 255, ${(0.9 * fade).toFixed(3)})`);
+      glow.addColorStop(0.3, `rgba(${STREAK_COLOURS[i]}, ${(0.7 * fade).toFixed(3)})`);
+      glow.addColorStop(1, `rgba(${STREAK_COLOURS[i]}, 0)`);
+      ctx.fillStyle = glow;
+      ctx.fillRect(tx - 34, ty - 34, 68, 68);
+    });
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
   // Dynamic glowing brake lights locked to rotated 3D taillight clusters
   if (state.isBraking) {
     for (const baseLight of [anchors.leftLight, anchors.rightLight]) {
@@ -839,6 +858,96 @@ function renderPlayerCar(
       ctx.fillRect(fx - 3, fy, 6, Math.max(4, flicker - 8));
     }
   }
+}
+
+const STREAK_COLOURS = ['255, 42, 133', '44, 246, 255'];
+
+/** Super-mode tyre streaks: a soft coloured glow with a white-hot core, drawn additively. */
+function renderLightStreaks(ctx: CanvasRenderingContext2D, state: GameState): void {
+  if (state.lightStreaks.length === 0) return;
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = 'round';
+  for (const s of state.lightStreaks) {
+    const a = s.life / s.maxLife;
+    const tailX = s.x - s.vx * 0.075;
+    const tailY = s.y - s.vy * 0.075;
+    ctx.strokeStyle = `rgba(${STREAK_COLOURS[s.tyre]}, ${(0.45 * a).toFixed(3)})`;
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(tailX, tailY);
+    ctx.lineTo(s.x, s.y);
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(255, 255, 255, ${(0.85 * a).toFixed(3)})`;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+/** Score, pass streak / super mode, +points popup and the SUPER banner. */
+function renderScore(ctx: CanvasRenderingContext2D, state: GameState): void {
+  const x = 16;
+  const y = 52;
+  const superOn = state.superTimer > 0;
+
+  ctx.fillStyle = 'rgba(10, 6, 22, 0.62)';
+  ctx.fillRect(x - 6, y, 196, 50);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 18px ui-monospace, Menlo, Consolas, monospace';
+  ctx.fillStyle = '#f8f3ff';
+  ctx.fillText(`SCORE ${String(state.score).padStart(6, '0')}`, x, y + 13);
+
+  // "+300" pop-up after a pass
+  if (state.lastPassAge < 0.8) {
+    ctx.font = 'bold 16px ui-monospace, Menlo, Consolas, monospace';
+    ctx.fillStyle = superOn ? '#ffe96b' : '#5cff9d';
+    ctx.globalAlpha = 1 - state.lastPassAge / 0.8;
+    ctx.fillText(`+${state.lastPassPoints}`, x + 196, y + 13 - state.lastPassAge * 20);
+    ctx.globalAlpha = 1;
+  }
+
+  ctx.font = 'bold 12px ui-monospace, Menlo, Consolas, monospace';
+  if (superOn) {
+    const flash = Math.floor(state.time * 10) % 2 === 0;
+    ctx.fillStyle = flash ? '#ff2a85' : '#ffe96b';
+    ctx.fillText(`SUPER x${SUPER_MULTIPLIER}`, x, y + 34);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
+    ctx.fillRect(x + 82, y + 30, 100, 8);
+    ctx.fillStyle = flash ? '#ffe96b' : '#ff2a85';
+    ctx.fillRect(x + 82, y + 30, Math.round(100 * Math.min(1, state.superTimer / SUPER_DURATION)), 8);
+  } else {
+    ctx.fillStyle = 'rgba(243, 234, 255, 0.75)';
+    ctx.fillText('PASS', x, y + 34);
+    for (let i = 0; i < SUPER_PASSES; i++) {
+      ctx.fillStyle = i < state.passStreak ? '#2cf6ff' : 'rgba(255, 255, 255, 0.15)';
+      ctx.fillRect(x + 42 + i * 20, y + 28, 14, 12);
+    }
+    // Streak window draining away
+    if (state.passStreak > 0) {
+      ctx.fillStyle = '#2cf6ff';
+      ctx.fillRect(x + 42, y + 42, Math.round(94 * Math.max(0, state.streakTimer / STREAK_WINDOW)), 2);
+    }
+  }
+
+  // Big banner when super mode starts
+  if (superOn && state.superAge < 1.8) {
+    const t = state.superAge / 1.8;
+    const size = Math.round(64 * (1 + 0.25 * Math.max(0, 1 - state.superAge * 4)));
+    ctx.font = `bold ${size}px ui-monospace, Menlo, Consolas, monospace`;
+    ctx.textAlign = 'center';
+    ctx.globalAlpha = t < 0.75 ? 1 : 1 - (t - 0.75) / 0.25;
+    const cy = SCREEN_HEIGHT / 2 - 90;
+    ctx.fillStyle = '#0d0424';
+    ctx.fillText('SUPER POINTS!', SCREEN_WIDTH / 2 + 5, cy + 5);
+    ctx.fillStyle = Math.floor(state.time * 12) % 2 === 0 ? '#ff2a85' : '#2cf6ff';
+    ctx.fillText('SUPER POINTS!', SCREEN_WIDTH / 2 + 2, cy + 2);
+    ctx.fillStyle = '#ffe96b';
+    ctx.fillText('SUPER POINTS!', SCREEN_WIDTH / 2, cy);
+    ctx.globalAlpha = 1;
+    ctx.textAlign = 'left';
+  }
+  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace';
 }
 
 function renderBeatBadge(ctx: CanvasRenderingContext2D, state: GameState): void {
@@ -899,7 +1008,7 @@ function renderRaceOverlay(ctx: CanvasRenderingContext2D, state: GameState): voi
     ctx.fillText('GO!', SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 - 40);
   } else if (state.phase === 'finished') {
     const w = 440;
-    const h = 170;
+    const h = 196;
     const x = SCREEN_WIDTH / 2 - w / 2;
     const y = SCREEN_HEIGHT / 2 - h / 2 - 50;
     ctx.fillStyle = 'rgba(10, 6, 22, 0.82)';
@@ -915,11 +1024,14 @@ function renderRaceOverlay(ctx: CanvasRenderingContext2D, state: GameState): voi
     ctx.font = 'bold 30px ui-monospace, Menlo, Consolas, monospace';
     ctx.fillStyle = '#f8f3ff';
     ctx.fillText(formatRaceTime(state.raceTime), SCREEN_WIDTH / 2, y + 92);
+    ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace';
+    ctx.fillStyle = '#ffe96b';
+    ctx.fillText(`SCORE ${String(state.score).padStart(6, '0')}`, SCREEN_WIDTH / 2, y + 124);
     ctx.font = 'bold 16px ui-monospace, Menlo, Consolas, monospace';
     ctx.fillStyle = state.routeId === 'forest' ? '#5cff9d' : '#2cf6ff';
-    ctx.fillText(state.routeId === 'forest' ? 'FOREST ROUTE' : 'BEACH ROUTE', SCREEN_WIDTH / 2, y + 124);
+    ctx.fillText(state.routeId === 'forest' ? 'FOREST ROUTE' : 'BEACH ROUTE', SCREEN_WIDTH / 2, y + 150);
     ctx.fillStyle = 'rgba(243, 234, 255, 0.7)';
-    ctx.fillText('ENTER TO RACE AGAIN', SCREEN_WIDTH / 2, y + 148);
+    ctx.fillText('ENTER TO RACE AGAIN', SCREEN_WIDTH / 2, y + 174);
   }
 
   ctx.textAlign = 'left';
@@ -979,6 +1091,8 @@ function renderHud(ctx: CanvasRenderingContext2D, state: GameState, zoneName: st
   // Autopilot / Manual status badge
   ctx.fillStyle = state.autopilot ? '#5cff9d' : 'rgba(243, 234, 255, 0.78)';
   ctx.fillText(state.autopilot ? 'DEMO [P]' : 'MANUAL [P]', 560, 22);
+
+  renderScore(ctx, state);
 
   // Music beat sync badge (B toggles the microphone)
   renderBeatBadge(ctx, state);
