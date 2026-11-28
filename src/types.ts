@@ -177,12 +177,28 @@ export interface LightStreak {
   tyre: 0 | 1;
 }
 
+/** What the renderer needs to draw the SELECT MUSIC screen */
+export interface SelectView {
+  sourceName: string;
+  sourceCount: number;
+  sourceIndex: number;
+  /** 1-based position of the selected song, and how many there are */
+  position: number;
+  total: number;
+  /** The selected song (offset 0) and its neighbours (negative = left) */
+  cards: Array<{ offset: number; title: string; artist: string; cover: HTMLCanvasElement | null; bpm: number | null }>;
+  loading: boolean;
+  /** Waiting for Spotify to start the song */
+  busy: boolean;
+  message: string;
+}
+
 /** What the HUD needs to show the now-playing card (filled from Spotify each frame) */
 export interface MusicView {
   status: 'not-configured' | 'signed-out' | 'connecting' | 'playing' | 'paused' | 'nothing-playing' | 'error';
   title: string;
   artist: string;
-  /** 32x32 pixel-art cover, or null while loading */
+  /** 38x38 pixel-art cover, or null while loading */
   cover: HTMLCanvasElement | null;
   /** 0..1 through the song */
   progress: number;
@@ -236,6 +252,8 @@ export interface GameState {
   streakTimer: number;
   /** Seconds of super points mode left (0 = off) */
   superTimer: number;
+  /** Super modes earned this run (from the 3rd, super mode is HYPER mode) */
+  superCount: number;
   /** Seconds since super mode last started, for the banner */
   superAge: number;
   /** Seconds since the last pass, for the +points popup */
@@ -256,8 +274,11 @@ export interface GameState {
   time: number;
   /** Smoothed frames per second */
   fps: number;
-  /** Race flow: grid countdown, racing, then finished (results, then back to the grid) */
-  phase: 'countdown' | 'racing' | 'finished';
+  /**
+   * Race flow: music select (when Spotify is connected), grid countdown, racing, then
+   * finished (results, then back to the grid)
+   */
+  phase: 'select' | 'countdown' | 'racing' | 'finished';
   /** Seconds spent in the current phase */
   phaseTime: number;
   /** Race clock (seconds since GO) */
@@ -285,6 +306,8 @@ export interface GameState {
   streakBurst: number;
   /** Spotify now-playing card */
   music: MusicView;
+  /** SELECT MUSIC screen contents (only used in the select phase) */
+  select: SelectView | null;
   /** Microphone beat-sync status, for the HUD */
   micStatus: MicStatus;
   /** Bass level heard by the mic (0..1), for the HUD meter */

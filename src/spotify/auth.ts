@@ -8,7 +8,21 @@
  */
 
 const CLIENT_ID = import.meta.env.VITE_SPOTIFY_CLIENT_ID?.trim() || '';
-const SCOPES = 'user-read-currently-playing user-read-playback-state';
+/**
+ * Permissions the game asks for:
+ * - see what's playing and your devices (now-playing card, picking a device)
+ * - start playback (music select)
+ * - read your top tracks and playlists (music select)
+ */
+const SCOPE_LIST = [
+  'user-read-currently-playing',
+  'user-read-playback-state',
+  'user-modify-playback-state',
+  'user-top-read',
+  'playlist-read-private',
+  'playlist-read-collaborative',
+];
+const SCOPES = SCOPE_LIST.join(' ');
 const AUTHORIZE_URL = 'https://accounts.spotify.com/authorize';
 const TOKEN_URL = 'https://accounts.spotify.com/api/token';
 
@@ -21,6 +35,8 @@ interface StoredTokens {
   refreshToken: string;
   /** Epoch ms when the access token expires */
   expiresAt: number;
+  /** Space-separated permissions this session was granted */
+  scope?: string;
 }
 
 export function isConfigured(): boolean {
@@ -55,19 +71,34 @@ function loadTokens(): StoredTokens | null {
   }
 }
 
-function saveTokens(json: { access_token: string; refresh_token?: string; expires_in: number }): void {
+function saveTokens(json: {
+  access_token: string;
+  refresh_token?: string;
+  expires_in: number;
+  scope?: string;
+}): void {
   const previous = loadTokens();
   const tokens: StoredTokens = {
     accessToken: json.access_token,
     // Spotify doesn't always send a new refresh token; keep the old one if not
     refreshToken: json.refresh_token ?? previous?.refreshToken ?? '',
     expiresAt: Date.now() + json.expires_in * 1000,
+    scope: json.scope ?? previous?.scope ?? '',
   };
   localStorage.setItem(TOKENS_KEY, JSON.stringify(tokens));
 }
 
 export function hasSession(): boolean {
   return loadTokens() !== null;
+}
+
+/**
+ * True if this session was granted every permission the game now asks for. Sessions from
+ * before music select was added only have the now-playing ones and need to sign in again.
+ */
+export function hasAllScopes(): boolean {
+  const granted = new Set((loadTokens()?.scope ?? '').split(' '));
+  return SCOPE_LIST.every((s) => granted.has(s));
 }
 
 /** Sends the browser to Spotify's sign-in page. */

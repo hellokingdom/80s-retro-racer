@@ -1,4 +1,5 @@
 import { getAccessToken, handleRedirect, hasSession, isConfigured, login, logout } from './auth';
+import type { LibraryTrack } from './library';
 import { loadPixelCover } from './pixelArt';
 
 export type SpotifyStatus =
@@ -50,6 +51,9 @@ export class SpotifyNowPlaying {
 
   private progressMs = 0;
   private progressAt = 0;
+  /** A song we just asked Spotify to play, and until when to trust it over the API */
+  private expectedId = '';
+  private expectedUntil = 0;
   private timer: number | undefined;
   private coverFor = '';
 
@@ -70,6 +74,35 @@ export class SpotifyNowPlaying {
     if (!hasSession()) await login(); // leaves the page; we come back via start()
   }
 
+  /** Signs in again, e.g. to grant new permissions (leaves the page) */
+  async reconnect(): Promise<void> {
+    if (isConfigured()) await login();
+  }
+
+  get signedIn(): boolean {
+    return isConfigured() && hasSession();
+  }
+
+  /**
+   * We just started this song from the music select screen: show it straight away, from
+   * the beginning, and ignore Spotify still reporting the old song for a few seconds.
+   */
+  expect(track: LibraryTrack): void {
+    this.expectedId = track.id;
+    this.expectedUntil = performance.now() + 6000;
+    if (this.track?.id !== track.id) {
+      this.changedAt = performance.now();
+      this.cover = null;
+      this.coverFor = '';
+    }
+    this.track = { ...track, album: '' };
+    this.progressMs = 0;
+    this.progressAt = performance.now();
+    this.status = 'playing';
+    this.loadCover(track.coverUrl);
+    this.schedule(1500);
+  }
+
   disconnect(): void {
     window.clearTimeout(this.timer);
     logout();
@@ -83,6 +116,18 @@ export class SpotifyNowPlaying {
     if (!this.track) return 0;
     const running = this.status === 'playing' ? now - this.progressAt : 0;
     return Math.min(this.track.durationMs, this.progressMs + running);
+  }
+
+  private loadCover(url: string | null): void {
+    if (!url || this.coverFor === url) return;
+    this.coverFor = url;
+    loadPixelCover(url)
+      .then((c) => {
+        if (this.track?.coverUrl === url) this.cover = c;
+      })
+      .catch(() => {
+        this.coverFor = '';
+      });
   }
 
   private schedule(ms: number): void {
@@ -119,7 +164,10 @@ export class SpotifyNowPlaying {
       const wait = Number(response.headers.get('Retry-After') ?? '10');
       return Math.max(POLL_MS, wait * 1000);
     }
+    // Just after we start a song, Spotify can briefly report nothing (or the old song)
+    const waitingForExpected = this.expectedId !== '' && performance.now() < this.expectedUntil;
     if (response.status === 204) {
+      if (waitingForExpected) return 1000;
       this.status = 'nothing-playing';
       return POLL_MS;
     }
@@ -130,18 +178,22 @@ export class SpotifyNowPlaying {
 
     const data = (await response.json()) as CurrentlyPlayingResponse;
     if (!data.item || data.currently_playing_type !== 'track') {
+      if (waitingForExpected) return 1000;
       this.status = 'nothing-playing';
       return POLL_MS;
     }
 
     const item = data.item;
-    // Smallest cover that is still at least 64px: we only need 32x32
+    if (waitingForExpected && item.id !== this.expectedId) return 1000;
+    this.expectedId = '';
+    // Smallest cover that is still at least 64px: we only need 38x38
     const images = [...(item.album?.images ?? [])].sort((a, b) => (a.width ?? 0) - (b.width ?? 0));
     const image = images.find((i) => (i.width ?? 0) >= 64) ?? images[images.length - 1];
 
     if (this.track?.id !== item.id) {
       this.changedAt = performance.now();
       this.cover = null;
+      this.coverFor = '';
     }
     this.track = {
       id: item.id,
@@ -155,17 +207,7 @@ export class SpotifyNowPlaying {
     this.progressAt = performance.now();
     this.status = data.is_playing ? 'playing' : 'paused';
 
-    if (this.track.coverUrl && this.coverFor !== this.track.coverUrl) {
-      const url = this.track.coverUrl;
-      this.coverFor = url;
-      loadPixelCover(url)
-        .then((c) => {
-          if (this.track?.coverUrl === url) this.cover = c;
-        })
-        .catch(() => {
-          this.coverFor = '';
-        });
-    }
+    this.loadCover(this.track.coverUrl);
 
     // Check again just after this song should end, so the next one shows up promptly
     const remaining = this.track.durationMs - this.progressMs;

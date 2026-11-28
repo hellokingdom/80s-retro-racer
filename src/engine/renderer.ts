@@ -1,5 +1,5 @@
 import { yawToFrameIndex } from '../assets/carSprite';
-import type { GameState, RoadSegment, RouteId, SpriteAtlas, Track, TrafficCar } from '../types';
+import type { GameState, RoadSegment, RouteId, SelectView, SpriteAtlas, Track, TrafficCar } from '../types';
 import {
   CAMERA_DEPTH,
   CAMERA_HEIGHT,
@@ -19,10 +19,11 @@ import {
   SPRITE_WORLD_SCALE,
   STREAK_VP_ABOVE,
 } from './constants';
+import { COVER_PIXELS } from '../spotify/pixelArt';
 import { getAtmosphere } from './daynight';
 import { drawCourseMap, getCourseMap } from './minimap';
 import { forkOffset, segmentAt } from './route';
-import { STREAK_WINDOW, SUPER_DURATION, SUPER_MULTIPLIER, SUPER_PASSES } from './score';
+import { HYPER_AFTER, STREAK_WINDOW, SUPER_DURATION, SUPER_MULTIPLIER, SUPER_PASSES, isHyper } from './score';
 import type { Atmosphere } from './daynight';
 import { clamp, lerp, projectPoint } from './projection';
 
@@ -242,8 +243,15 @@ export function renderFrame(
   ctx.fillStyle = atmosphere.tint;
   ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
 
+  // Hyper mode: VHS colour split and tape tear on each beat (whole scene, not the HUD)
+  renderVhsGlitch(ctx, state);
+
   // 6. Retro Arcade HUD (with current highway zone indicator), minimap, race overlays
   renderHud(ctx, state, baseSegment.zoneName);
+  if (state.phase === 'select' && state.select) {
+    renderMusicSelect(ctx, state.select, state);
+    return;
+  }
   renderMusicCard(ctx, state);
   const courseMap = getCourseMap(track);
   if (state.showMap || state.phase === 'countdown') {
@@ -318,6 +326,93 @@ const smoothstep = (t: number): number => {
   const c = Math.min(1, Math.max(0, t));
   return c * c * (3 - 2 * c);
 };
+
+/**
+ * Hyper mode: laser beams fanning up from behind the sun. The fan sweeps slowly, jumps on
+ * every beat and brightens on the first beat of a bar.
+ */
+function renderLaserFan(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  originX: number,
+  horizonY: number,
+  hyper: number,
+): void {
+  const sweep = Math.sin(state.time * 0.7) * 0.25 + (state.beatIndex % 2 === 0 ? 0.06 : -0.06);
+  const length = 700;
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < HYPER_BEAMS; i++) {
+    const spread = (i / (HYPER_BEAMS - 1) - 0.5) * 2.6; // about -75° to +75° from straight up
+    const angle = -Math.PI / 2 + spread + sweep;
+    const ex = originX + Math.cos(angle) * length;
+    const ey = horizonY + Math.sin(angle) * length;
+    const colour = i % 2 === 0 ? '255, 42, 133' : '44, 246, 255';
+    const a = hyper * (0.12 + 0.3 * state.beatPulse + 0.25 * state.barPulse);
+    const beam = ctx.createLinearGradient(originX, horizonY, ex, ey);
+    beam.addColorStop(0, `rgba(255, 255, 255, ${a.toFixed(3)})`);
+    beam.addColorStop(0.2, `rgba(${colour}, ${(a * 0.9).toFixed(3)})`);
+    beam.addColorStop(1, `rgba(${colour}, 0)`);
+    ctx.fillStyle = beam;
+    taper(ctx, originX, horizonY, 2, ex, ey, 46);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+/** Offscreen copies used by the VHS colour split */
+let vhsLayers: [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement] | null = null;
+
+/**
+ * Hyper mode: VHS glitch on each beat. The picture splits into red / green / blue copies
+ * pushed apart sideways (they add back up to the normal picture when aligned), and a few
+ * horizontal bands tear sideways like a worn tape. Only runs on the strong part of a beat.
+ */
+function renderVhsGlitch(ctx: CanvasRenderingContext2D, state: GameState): void {
+  const hyper = hyperBoost(state);
+  const hit = state.beatPulse * hyper;
+  if (hit < 0.08) return;
+  const canvas = ctx.canvas;
+  const scale = canvas.width / SCREEN_WIDTH; // backing pixels per screen unit
+
+  // Colour split
+  const split = HYPER_VHS_SPLIT * hit;
+  if (split >= 0.5) {
+    if (!vhsLayers || vhsLayers[0].width !== canvas.width || vhsLayers[0].height !== canvas.height) {
+      vhsLayers = [0, 1, 2].map(() => {
+        const c = document.createElement('canvas');
+        c.width = canvas.width;
+        c.height = canvas.height;
+        return c;
+      }) as [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement];
+    }
+    const colours = ['#ff0000', '#00ff00', '#0000ff'];
+    vhsLayers.forEach((layer, i) => {
+      const g = layer.getContext('2d');
+      if (!g) return;
+      g.globalCompositeOperation = 'source-over';
+      g.drawImage(canvas, 0, 0);
+      g.globalCompositeOperation = 'multiply';
+      g.fillStyle = colours[i];
+      g.fillRect(0, 0, layer.width, layer.height);
+    });
+    const [r, gLayer, b] = vhsLayers;
+    ctx.drawImage(r, -split, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(gLayer, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+    ctx.drawImage(b, split, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  // Tape tear: a few bands slide sideways (pattern changes every beat)
+  const tear = HYPER_VHS_TEAR * hit * hit;
+  if (tear >= 1) {
+    for (let i = 0; i < HYPER_VHS_TEAR_BANDS; i++) {
+      const y = Math.floor(hash01(state.beatCount * 7 + i) * (SCREEN_HEIGHT - 30)) + 10;
+      const h = 4 + Math.floor(hash01(state.beatCount * 11 + i * 3) * 16);
+      const dx = (hash01(state.beatCount * 5 + i * 9) * 2 - 1) * tear;
+      ctx.drawImage(canvas, 0, y * scale, canvas.width, h * scale, dx, y, SCREEN_WIDTH, h);
+    }
+  }
+}
 
 /**
  * Super-mode road wave: a glowing band that travels from the horizon to the car. With the
@@ -581,6 +676,18 @@ const SUPER_BAR_FLASH = 0.3;
 /** Road wave strength in super mode */
 const SUPER_ROAD_WAVE = 0.55;
 
+/**
+ * HYPER mode (the 3rd super mode in a run, and every one after): 0 normally, 1 in hyper
+ * mode, fading out with super mode.
+ */
+const hyperBoost = (state: GameState): number => (isHyper(state) ? superBoost(state) : 0);
+/** Hyper mode: laser beams fanning out from the sun */
+const HYPER_BEAMS = 9;
+/** Hyper mode: VHS colour split (pixels) and tape tear on each beat */
+const HYPER_VHS_SPLIT = 9;
+const HYPER_VHS_TEAR = 28;
+const HYPER_VHS_TEAR_BANDS = 4;
+
 /** How strongly a music beat pulses the backdrop (see renderBackdrop) */
 const BEAT_SUN_GROW = 0.12;
 const BEAT_SKY_GLOW = 0.32;
@@ -670,11 +777,25 @@ function renderBackdrop(
   ctx.fill();
 
   ctx.fillStyle = atmosphere.skyLow;
-  for (let band = 0; band < 6; band++) {
-    const by = sunY + 8 + band * 9;
-    const bh = 2 + Math.floor(band * 1.1);
-    ctx.fillRect(sunX - sunR, by, sunR * 2, bh);
+  const hyper = hyperBoost(state);
+  if (hyper > 0) {
+    // Hyper: classic striped retro sun, bands sliding down and thickening as they go
+    const scroll = (state.time * 22) % 10;
+    for (let band = -1; band < 9; band++) {
+      const by = sunY - sunR * 0.15 + band * 10 + scroll;
+      const t = (by - (sunY - sunR * 0.15)) / (sunR * 1.15);
+      if (t < 0 || by > sunY + sunR) continue;
+      const bh = 1 + t * 7 * hyper;
+      ctx.fillRect(sunX - sunR, by, sunR * 2, bh);
+    }
+  } else {
+    for (let band = 0; band < 6; band++) {
+      const by = sunY + 8 + band * 9;
+      const bh = 2 + Math.floor(band * 1.1);
+      ctx.fillRect(sunX - sunR, by, sunR * 2, bh);
+    }
   }
+  if (hyper > 0) renderLaserFan(ctx, state, sunX, horizonY, hyper);
 
   ctx.fillStyle = '#13424c';
   ctx.fillRect(0, horizonY, SCREEN_WIDTH, SCREEN_HEIGHT - horizonY);
@@ -1012,7 +1133,7 @@ function renderScore(ctx: CanvasRenderingContext2D, state: GameState): void {
   if (superOn) {
     const flash = Math.floor(state.time * 10) % 2 === 0;
     ctx.fillStyle = flash ? '#ff2a85' : '#ffe96b';
-    ctx.fillText(`SUPER x${SUPER_MULTIPLIER}`, x, y + 34);
+    ctx.fillText(`${isHyper(state) ? 'HYPER' : 'SUPER'} x${SUPER_MULTIPLIER}`, x, y + 34);
     ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
     ctx.fillRect(x + 82, y + 30, 100, 8);
     ctx.fillStyle = flash ? '#ffe96b' : '#ff2a85';
@@ -1023,6 +1144,11 @@ function renderScore(ctx: CanvasRenderingContext2D, state: GameState): void {
     for (let i = 0; i < SUPER_PASSES; i++) {
       ctx.fillStyle = i < state.passStreak ? '#2cf6ff' : 'rgba(255, 255, 255, 0.15)';
       ctx.fillRect(x + 42 + i * 20, y + 28, 14, 12);
+    }
+    // Supers earned this run, towards HYPER mode
+    for (let i = 0; i < HYPER_AFTER; i++) {
+      ctx.fillStyle = i < state.superCount ? '#ffe96b' : 'rgba(255, 255, 255, 0.2)';
+      ctx.fillText('★', x + 146 + i * 14, y + 34);
     }
     // Streak window draining away
     if (state.passStreak > 0) {
@@ -1039,16 +1165,136 @@ function renderScore(ctx: CanvasRenderingContext2D, state: GameState): void {
     ctx.textAlign = 'center';
     ctx.globalAlpha = t < 0.75 ? 1 : 1 - (t - 0.75) / 0.25;
     const cy = SCREEN_HEIGHT / 2 - 90;
+    const label = isHyper(state) ? 'HYPER MODE!' : 'SUPER POINTS!';
     ctx.fillStyle = '#0d0424';
-    ctx.fillText('SUPER POINTS!', SCREEN_WIDTH / 2 + 5, cy + 5);
+    ctx.fillText(label, SCREEN_WIDTH / 2 + 5, cy + 5);
     ctx.fillStyle = Math.floor(state.time * 12) % 2 === 0 ? '#ff2a85' : '#2cf6ff';
-    ctx.fillText('SUPER POINTS!', SCREEN_WIDTH / 2 + 2, cy + 2);
+    ctx.fillText(label, SCREEN_WIDTH / 2 + 2, cy + 2);
     ctx.fillStyle = '#ffe96b';
-    ctx.fillText('SUPER POINTS!', SCREEN_WIDTH / 2, cy);
+    ctx.fillText(label, SCREEN_WIDTH / 2, cy);
     ctx.globalAlpha = 1;
     ctx.textAlign = 'left';
   }
   ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace';
+}
+
+/** Sizes of the covers on the music select screen, by distance from the selected one */
+const SELECT_CARD = [
+  { size: COVER_PIXELS * 3, x: 0, alpha: 1 },
+  { size: COVER_PIXELS * 2, x: 150, alpha: 0.75 },
+  { size: COVER_PIXELS * 1.5, x: 262, alpha: 0.45 },
+];
+
+/**
+ * SELECT MUSIC screen before the race (like OutRun's radio): a carousel of pixel-art
+ * covers from your top tracks or a playlist, with each song's BPM.
+ */
+function renderMusicSelect(ctx: CanvasRenderingContext2D, view: SelectView, state: GameState): void {
+  const px = 120;
+  const py = 70;
+  const pw = SCREEN_WIDTH - 240;
+  const ph = 400;
+  const cx = SCREEN_WIDTH / 2;
+  const coverY = 262;
+  const mono = (size: number): string => `bold ${size}px ui-monospace, Menlo, Consolas, monospace`;
+
+  ctx.fillStyle = 'rgba(8, 4, 20, 0.88)';
+  ctx.fillRect(px, py, pw, ph);
+  ctx.fillStyle = '#2cf6ff';
+  ctx.fillRect(px, py, pw, 3);
+  ctx.fillStyle = '#ff2a85';
+  ctx.fillRect(px, py + ph - 3, pw, 3);
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  // Title
+  ctx.font = mono(34);
+  ctx.fillStyle = '#ff2a85';
+  ctx.fillText('SELECT MUSIC', cx + 3, py + 34 + 3);
+  ctx.fillStyle = '#ffe96b';
+  ctx.fillText('SELECT MUSIC', cx, py + 34);
+
+  // Which list (▲ ▼ to change)
+  ctx.font = mono(15);
+  ctx.fillStyle = '#2cf6ff';
+  const many = view.sourceCount > 1;
+  ctx.fillText(`${many ? '▲  ' : ''}${view.sourceName.toUpperCase()}${many ? '  ▼' : ''}`, cx, py + 74);
+  ctx.font = mono(11);
+  ctx.fillStyle = 'rgba(243, 234, 255, 0.6)';
+  if (view.total) ctx.fillText(`SONG ${view.position} OF ${view.total}`, cx, py + 94);
+
+  // Cover carousel: furthest first so the selected one sits on top
+  const smoothing = ctx.imageSmoothingEnabled;
+  ctx.imageSmoothingEnabled = false;
+  const cards = [...view.cards].sort((a, b) => Math.abs(b.offset) - Math.abs(a.offset));
+  for (const card of cards) {
+    const look = SELECT_CARD[Math.min(SELECT_CARD.length - 1, Math.abs(card.offset))];
+    const x = cx + Math.sign(card.offset) * look.x - look.size / 2;
+    const y = coverY - look.size / 2;
+    ctx.globalAlpha = look.alpha;
+    if (card.cover) {
+      ctx.drawImage(card.cover, x, y, look.size, look.size);
+    } else {
+      ctx.fillStyle = '#1a0b3d';
+      ctx.fillRect(x, y, look.size, look.size);
+      ctx.fillStyle = '#ff2a85';
+      ctx.font = mono(Math.round(look.size * 0.4));
+      ctx.fillText('♫', x + look.size / 2, y + look.size / 2);
+    }
+    ctx.globalAlpha = 1;
+    if (card.offset === 0) {
+      // Neon frame around the selected song, breathing slowly
+      const glow = 0.6 + 0.4 * Math.sin(state.time * 5);
+      ctx.strokeStyle = `rgba(44, 246, 255, ${glow.toFixed(3)})`;
+      ctx.lineWidth = 3;
+      ctx.strokeRect(x - 6, y - 6, look.size + 12, look.size + 12);
+      ctx.strokeStyle = `rgba(255, 42, 133, ${(1 - glow * 0.6).toFixed(3)})`;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x - 10, y - 10, look.size + 20, look.size + 20);
+    }
+  }
+  ctx.imageSmoothingEnabled = smoothing;
+
+  if (view.cards.length > 1) {
+    ctx.font = mono(26);
+    ctx.fillStyle = Math.floor(state.time * 3) % 2 === 0 ? '#ffe96b' : '#ff2a85';
+    ctx.fillText('◀', px + 34, coverY);
+    ctx.fillText('▶', px + pw - 34, coverY);
+  }
+
+  // Selected song details
+  const chosen = view.cards.find((c) => c.offset === 0);
+  if (chosen) {
+    ctx.font = mono(19);
+    ctx.fillStyle = '#f8f3ff';
+    ctx.fillText(fitText(ctx, chosen.title.toUpperCase(), pw - 80), cx, coverY + 92);
+    ctx.font = mono(13);
+    ctx.fillStyle = '#2cf6ff';
+    ctx.fillText(fitText(ctx, chosen.artist.toUpperCase(), pw - 80), cx, coverY + 116);
+    ctx.font = mono(15);
+    ctx.fillStyle = chosen.bpm ? '#ffe96b' : 'rgba(243, 234, 255, 0.45)';
+    ctx.fillText(chosen.bpm ? `${Math.round(chosen.bpm)} BPM` : 'BPM ?', cx, coverY + 140);
+  } else {
+    ctx.font = mono(16);
+    ctx.fillStyle = 'rgba(243, 234, 255, 0.7)';
+    ctx.fillText(view.loading ? 'LOADING SONGS…' : 'NO SONGS TO SHOW', cx, coverY);
+  }
+
+  // Status / problems (e.g. no Spotify app open)
+  if (view.message) {
+    ctx.font = mono(13);
+    ctx.fillStyle = view.busy ? '#5cff9d' : '#ffe96b';
+    ctx.fillText(view.message, cx, py + ph - 50);
+  }
+
+  // Controls
+  ctx.font = mono(11);
+  ctx.fillStyle = 'rgba(243, 234, 255, 0.75)';
+  ctx.fillText('◀ ▶ SONG    ▲ ▼ LIST    ENTER  PLAY & RACE    BACKSPACE  SKIP', cx, py + ph - 22);
+
+  ctx.textAlign = 'left';
+  ctx.font = mono(20);
 }
 
 /** Shortens text with an ellipsis to fit a pixel width (uses the current font) */
@@ -1059,7 +1305,8 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, maxW: number): str
   return `${t}…`;
 }
 
-const COVER_SCALE = 3; // 32x32 pixel cover drawn at 96x96
+/** Now-playing cover drawn at a whole-number scale so every pixel is the same size */
+const COVER_SCALE = 3;
 
 /**
  * Spotify now-playing card (bottom-left): pixel-art cover, title, artist and a progress
@@ -1068,7 +1315,7 @@ const COVER_SCALE = 3; // 32x32 pixel cover drawn at 96x96
 function renderMusicCard(ctx: CanvasRenderingContext2D, state: GameState): void {
   const m = state.music;
   const x = 16;
-  const coverSize = 32 * COVER_SCALE;
+  const coverSize = Math.round(COVER_PIXELS * COVER_SCALE);
   const y = SCREEN_HEIGHT - 16 - coverSize;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';

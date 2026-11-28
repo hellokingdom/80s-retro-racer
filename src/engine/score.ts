@@ -10,6 +10,13 @@ export const STREAK_WINDOW = 6;
 export const SUPER_MULTIPLIER = 3;
 /** Super mode lasts this long; then you need a fresh streak to get it back */
 export const SUPER_DURATION = 8;
+/** From this many super modes in one run, super mode becomes HYPER mode (more visuals) */
+export const HYPER_AFTER = 3;
+
+/** True while super mode is on and it's at least the HYPER_AFTER-th one this run */
+export function isHyper(state: GameState): boolean {
+  return state.superTimer > 0 && state.superCount >= HYPER_AFTER;
+}
 
 /** Scores overtakes and starts super mode after a streak. */
 export function registerPasses(state: GameState, passes: number): void {
@@ -27,6 +34,7 @@ export function registerPasses(state: GameState, passes: number): void {
       state.superTimer = SUPER_DURATION;
       state.superAge = 0;
       state.passStreak = 0;
+      state.superCount += 1;
     }
   }
 }
@@ -48,6 +56,7 @@ export function resetScore(state: GameState): void {
   state.passStreak = 0;
   state.streakTimer = 0;
   state.superTimer = 0;
+  state.superCount = 0;
   state.superAge = 99;
   state.lastPassAge = 99;
   state.lastPassPoints = 0;

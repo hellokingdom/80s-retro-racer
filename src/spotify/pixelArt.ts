@@ -1,10 +1,11 @@
 /**
  * Turns album art into a small pixel-art version in the game's synthwave palette:
- * downsample to 32x32, then map every pixel to the nearest palette colour with ordered
+ * downsample to 38x38, then map every pixel to the nearest palette colour with ordered
  * (Bayer) dithering, like an 80s arcade sprite.
  */
 
-export const COVER_PIXELS = 32;
+/** Cover resolution in pixels (was 32; 38 is 20% more detail) */
+export const COVER_PIXELS = 38;
 
 /** 16-colour synthwave palette (matches the game's sky, neon and road colours) */
 const PALETTE: Array<[number, number, number]> = [
@@ -36,7 +37,7 @@ function nearest(r: number, g: number, b: number): [number, number, number] {
   return best;
 }
 
-/** Pixel-art version of an image (32x32 canvas; draw it scaled up with smoothing off). */
+/** Pixel-art version of an image (38x38 canvas; draw it scaled up with smoothing off). */
 export function pixelateImage(img: CanvasImageSource): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = COVER_PIXELS;

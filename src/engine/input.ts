@@ -6,6 +6,10 @@ export interface InputCallbacks {
   onToggleResolution?: () => void;
   onToggleMap?: () => void;
   onRestart?: () => void;
+  /** Menu navigation (music select): arrows / WASD, repeats while held */
+  onMenu?: (direction: 'left' | 'right' | 'up' | 'down') => void;
+  /** Backspace / Escape: leave the menu */
+  onBack?: () => void;
   onToggleBeat?: () => void;
   /** T: tap along to the beat. Shift+T: stop the beat clock */
   onTap?: (shift: boolean) => void;
@@ -35,6 +39,22 @@ export class InputController {
   private handleKeyDown = (event: KeyboardEvent): void => {
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(event.code)) {
       event.preventDefault();
+    }
+
+    const menu: Record<string, 'left' | 'right' | 'up' | 'down'> = {
+      ArrowLeft: 'left',
+      KeyA: 'left',
+      ArrowRight: 'right',
+      KeyD: 'right',
+      ArrowUp: 'up',
+      KeyW: 'up',
+      ArrowDown: 'down',
+      KeyS: 'down',
+    };
+    if (menu[event.code]) this.callbacks.onMenu?.(menu[event.code]);
+    if (event.code === 'Backspace' || event.code === 'Escape') {
+      event.preventDefault();
+      if (!event.repeat) this.callbacks.onBack?.();
     }
 
     if (!event.repeat) {

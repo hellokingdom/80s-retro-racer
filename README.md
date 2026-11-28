@@ -61,6 +61,17 @@ Shows a pixel-art version of the song playing on your Spotify account (on any de
 3. Restart `npm run dev`, open **http://127.0.0.1:5173/**, and press `N` to sign in.
 
 - `N` connects, then shows or hides the card. `Shift+N` disconnects.
+- If you signed in before music select was added, press `N` once more to grant the new permissions: start playback, and read your top tracks and playlists.
+
+### Music select
+
+When Spotify is connected, each race starts with a SELECT MUSIC screen.
+
+- `◀ ▶` browses songs. Each song shows its pixel cover and BPM.
+- `▲ ▼` switches between your top tracks and your playlists. Only playlists you own or collaborate on are listed, because Spotify doesn't return the songs of other playlists.
+- `Enter` plays the song on your Spotify app and starts the countdown. A Spotify app must be open on one of your devices, and playback needs Premium.
+- `Backspace` races without changing the music.
+- After the finish, `Enter` comes back here.
 - Sign-in uses the Authorization Code flow with PKCE, so there's no client secret. Tokens are stored only in this browser's localStorage.
 - Spotify requires the app owner to have Premium for apps in development mode, and up to 5 allow-listed users can use the app.
 

@@ -58,3 +58,48 @@ export async function fetchTempo(spotifyTrackId: string): Promise<SongTempo | nu
   writeCache(cache);
   return result;
 }
+
+/** Most IDs per ReccoBeats request */
+const BATCH = 20;
+
+/**
+ * Tempos for many tracks at once (for the music select screen). Unknown songs map to null.
+ * Uses and fills the same cache as fetchTempo.
+ */
+export async function fetchTempos(spotifyTrackIds: string[]): Promise<Record<string, SongTempo | null>> {
+  const cache = readCache();
+  const out: Record<string, SongTempo | null> = {};
+  const missing: string[] = [];
+  for (const id of spotifyTrackIds) {
+    if (id in cache) out[id] = cache[id];
+    else missing.push(id);
+  }
+  for (let i = 0; i < missing.length; i += BATCH) {
+    const ids = missing.slice(i, i + BATCH);
+    const response = await fetch(`${ENDPOINT}?ids=${ids.map(encodeURIComponent).join(',')}`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (!response.ok) throw new Error(`ReccoBeats ${response.status}`);
+    const json = (await response.json()) as {
+      content?: Array<{ href?: string; tempo?: number; energy?: number }>;
+    };
+    // Results come back in any order; match them up by the Spotify link
+    const byId = new Map<string, { tempo?: number; energy?: number }>();
+    for (const item of json.content ?? []) {
+      const id = item.href?.split('/track/')[1]?.split('?')[0];
+      if (id) byId.set(id, item);
+    }
+    for (const id of ids) {
+      const item = byId.get(id);
+      const bpm = item?.tempo;
+      const result: SongTempo | null =
+        typeof bpm === 'number' && bpm >= MIN_BPM && bpm <= MAX_BPM
+          ? { bpm, energy: typeof item?.energy === 'number' ? item.energy : 0.6 }
+          : null;
+      out[id] = result;
+      cache[id] = result;
+    }
+  }
+  writeCache(cache);
+  return out;
+}

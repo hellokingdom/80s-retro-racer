@@ -42,6 +42,8 @@ import { spawnTraffic, updateTraffic } from './engine/traffic';
 import { MicBeat } from './engine/beat';
 import { BeatClock } from './engine/beatClock';
 import { fetchTempo } from './spotify/tempo';
+import { hasAllScopes } from './spotify/auth';
+import { MusicSelect } from './spotify/musicSelect';
 import { SpotifyNowPlaying } from './spotify/nowPlaying';
 import { isOffRoad, nextRouteId } from './engine/route';
 import { InputController } from './engine/input';
@@ -99,6 +101,7 @@ function bootstrap(): void {
     passStreak: 0,
     streakTimer: 0,
     superTimer: 0,
+    superCount: 0,
     superAge: 99,
     lastPassAge: 99,
     lastPassPoints: 0,
@@ -125,6 +128,7 @@ function bootstrap(): void {
     beatLabel: '',
     streakBurst: 0,
     micStatus: 'off',
+    select: null,
     music: {
       status: 'not-configured',
       title: '',
@@ -144,10 +148,45 @@ function bootstrap(): void {
   state.traffic = spawnTraffic(track);
   const mic = new MicBeat();
   const clock = new BeatClock();
+  /** Super-mode fallback beat when there's nothing to follow */
+  const FALLBACK_BPM = 120;
+  /** Seconds without a mic beat before the fallback may take over */
+  const FALLBACK_AFTER = 2;
+  let fallbackPhase = 0.999;
+  let lastMicBeatAt = -Infinity;
   // Which song the beat clock's tempo belongs to
   let tempoTrackId = '';
   const spotify = new SpotifyNowPlaying();
   void spotify.start();
+  const musicSelect = new MusicSelect();
+
+  /** Back to the grid: SELECT MUSIC first if Spotify is connected, otherwise the countdown */
+  const toGrid = (withMusicSelect: boolean): void => {
+    resetToGrid(state);
+    state.traffic = spawnTraffic(track);
+    if (withMusicSelect && spotify.signedIn) {
+      state.phase = 'select';
+      musicSelect.open();
+    }
+  };
+
+  /** Plays the selected song on your Spotify app, then starts the countdown */
+  const confirmMusic = async (): Promise<void> => {
+    const picked = musicSelect.selectedTrack;
+    if (!picked || !(await musicSelect.confirm()) || state.phase !== 'select') return;
+    spotify.expect(picked);
+    // The beat clock can use the song's BPM straight away
+    tempoTrackId = picked.id;
+    clock.setSong(musicSelect.bpmOf(picked.id));
+    fetchTempo(picked.id)
+      .then((tempo) => {
+        if (tempoTrackId === picked.id) clock.setSong(tempo?.bpm ?? null);
+      })
+      .catch(() => {});
+    state.phase = 'countdown';
+    state.phaseTime = 0;
+  };
+  if (spotify.signedIn) toGrid(true);
   const showHint = (text: string): void => {
     state.music.hint = text;
     state.music.hintAge = 0;
@@ -185,6 +224,10 @@ function bootstrap(): void {
         showHint('SPOTIFY DISCONNECTED');
       } else if (spotify.status === 'not-configured') {
         showHint('ADD VITE_SPOTIFY_CLIENT_ID TO .env.local');
+      } else if (spotify.signedIn && !hasAllScopes()) {
+        // Signed in before music select existed: ask for the extra permissions
+        showHint('RECONNECTING FOR MUSIC SELECT…');
+        void spotify.reconnect();
       } else if (spotify.status === 'signed-out') {
         // Spotify only accepts 127.0.0.1 (not "localhost") as a local redirect address
         if (location.hostname === 'localhost') {
@@ -198,9 +241,25 @@ function bootstrap(): void {
       }
     },
     onRestart: () => {
+      if (state.phase === 'select') {
+        void confirmMusic();
+        return;
+      }
       if (state.phase === 'finished') state.runCount += 1;
-      resetToGrid(state);
-      state.traffic = spawnTraffic(track);
+      toGrid(true);
+    },
+    onMenu: (direction) => {
+      if (state.phase !== 'select') return;
+      if (direction === 'left') musicSelect.move(-1);
+      else if (direction === 'right') musicSelect.move(1);
+      else musicSelect.switchSource(direction === 'up' ? -1 : 1);
+    },
+    onBack: () => {
+      // Race without changing the music
+      if (state.phase === 'select') {
+        state.phase = 'countdown';
+        state.phaseTime = 0;
+      }
     },
   });
 
@@ -222,7 +281,8 @@ function bootstrap(): void {
       fpsLastSample = now;
     }
 
-    if (state.autopilot && input.hasDrivingInput()) {
+    // (Browsing the music list with the arrows shouldn't take over from the demo driver)
+    if (state.autopilot && state.phase !== 'select' && input.hasDrivingInput()) {
       state.autopilot = false;
     }
 
@@ -258,12 +318,31 @@ function bootstrap(): void {
     state.beatSynced = clock.active;
     state.beatLabel = clock.label;
 
-    // The steady clock drives the pulses when it's running; otherwise raw mic beats do
-    const beat = clock.active ? tick.beat : micBeat;
+    // The steady clock drives the pulses when it's running; otherwise raw mic beats do.
+    // If super mode starts with no beat to follow at all (mic off or hearing nothing, and
+    // no BPM for the song), it keeps its own 120 BPM beat so the scenery still animates.
+    if (micBeat) lastMicBeatAt = nowS;
+    const noBeatSource = !clock.active && nowS - lastMicBeatAt > FALLBACK_AFTER;
+    let fallbackBeat = false;
+    if (noBeatSource && state.superTimer > 0) {
+      fallbackPhase += rawDt / (60 / FALLBACK_BPM);
+      if (fallbackPhase >= 1) {
+        fallbackPhase -= Math.floor(fallbackPhase);
+        fallbackBeat = true;
+      }
+    } else {
+      fallbackPhase = 0.999; // first fallback beat lands as soon as it's needed
+    }
+    const usingFallback = noBeatSource && state.superTimer > 0;
+    const beat = clock.active ? tick.beat : micBeat || fallbackBeat;
     state.beatPulse *= Math.exp(-rawDt * BEAT_PULSE_DECAY);
     state.barPulse *= Math.exp(-rawDt * BAR_PULSE_DECAY);
     if (clock.active) {
       state.beatPhase = tick.phase;
+    } else if (usingFallback) {
+      state.beatPhase = fallbackPhase;
+      state.beatSynced = true; // a steady beat, so the road wave can time itself to it
+      state.beatLabel = `${FALLBACK_BPM} AUTO`;
     } else {
       state.beatPhase = 0;
     }
@@ -290,6 +369,7 @@ function bootstrap(): void {
     music.progress = spotify.track ? spotify.positionMs(now) / Math.max(1, spotify.track.durationMs) : 0;
     music.changedAge = (now - spotify.changedAt) / 1000;
     music.hintAge += rawDt;
+    state.select = state.phase === 'select' ? musicSelect.view() : null;
 
     renderFrame(ctx, track, state, sprites);
     requestAnimationFrame(frame);
@@ -439,7 +519,7 @@ function stepSimulation(
   const boosting = state.boostTimer > 0;
   const topSpeed = boosting ? BOOST_MAX_SPEED : MAX_SPEED;
 
-  if (state.phase === 'countdown') {
+  if (state.phase === 'countdown' || state.phase === 'select') {
     state.speed = 0;
   } else if (state.phase === 'finished') {
     // Roll to a stop on the run-off
@@ -547,7 +627,7 @@ function stepSimulation(
   state.hillOffset += curveScroll * 2.2;
 
   // --- 7. Traffic (pass-through for now: no collisions) ---
-  if (state.phase !== 'countdown') {
+  if (state.phase === 'racing' || state.phase === 'finished') {
     const passes = updateTraffic(state, track, dt);
     // Passes only score while racing (not after the finish line)
     if (state.phase === 'racing') registerPasses(state, passes);
