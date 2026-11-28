@@ -1091,6 +1091,49 @@ function createLifeguardTowerSprite(): HTMLCanvasElement {
   return canvas;
 }
 
+/**
+ * Pixel-art crescent moon: a pale disc with craters, with an offset disc cut away to
+ * leave the crescent (the cut-out shows the sky behind it).
+ */
+function createMoonSprite(): HTMLCanvasElement {
+  const size = 56;
+  const r = 24;
+  const c = size / 2;
+  const [canvas, ctx] = createCanvas(size, size);
+
+  const disc = ctx.createRadialGradient(c - 6, c - 6, 2, c, c, r);
+  disc.addColorStop(0, '#fffdf2');
+  disc.addColorStop(0.7, '#efe6ff');
+  disc.addColorStop(1, '#c9b8ef');
+  ctx.fillStyle = disc;
+  ctx.beginPath();
+  ctx.arc(c, c, r, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Craters
+  for (const [x, y, cr] of [
+    [c - 9, c - 4, 4],
+    [c - 3, c + 9, 3],
+    [c - 13, c + 6, 2],
+    [c - 2, c - 12, 2],
+  ]) {
+    ctx.fillStyle = 'rgba(150, 128, 200, 0.55)';
+    ctx.beginPath();
+    ctx.arc(x, y, cr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+    ctx.fillRect(x - cr * 0.6, y - cr * 0.7, Math.max(1, cr * 0.6), 1);
+  }
+
+  // Cut the crescent
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.beginPath();
+  ctx.arc(c + 13, c - 6, r - 1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
+  return canvas;
+}
+
 /** Build all procedural retro sprites synchronously on offscreen canvases */
 export function buildSpriteAtlas(): SpriteAtlas {
   const uprightPalm: PalmVariantConfig = {
@@ -1152,6 +1195,7 @@ export function buildSpriteAtlas(): SpriteAtlas {
     roadLight: createRoadSprite(true),
     roadDark: createRoadSprite(false),
     mountains: createMountainsSprite(),
+    moon: createMoonSprite(),
     hills: createHillsSprite(),
     car,
     trafficCar: buildWhiteCarSpriteSet(car),

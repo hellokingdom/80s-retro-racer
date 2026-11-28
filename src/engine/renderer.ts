@@ -24,7 +24,7 @@ import { courseKm } from './courseGen';
 import { getAtmosphere } from './daynight';
 import { drawCourseMap, getCourseMap } from './minimap';
 import { forkOffset, segmentAt } from './route';
-import { HYPER_AFTER, STREAK_WINDOW, SUPER_DURATION, SUPER_MULTIPLIER, SUPER_PASSES, isHyper } from './score';
+import { HYPER_AFTER, HYPER_DURATION, STREAK_WINDOW, SUPER_DURATION, SUPER_MULTIPLIER, SUPER_PASSES, isHyper } from './score';
 import type { Atmosphere } from './daynight';
 import { clamp, lerp, projectPoint } from './projection';
 
@@ -741,16 +741,8 @@ function renderBackdrop(
     ctx.fillRect(0, horizonY - 240, SCREEN_WIDTH, 240);
   }
 
-  const starAlpha = Math.min(1, 0.7 * atmosphere.starAlpha * (1 + 0.6 * pulse));
-  ctx.fillStyle = `rgba(255, 250, 240, ${starAlpha.toFixed(3)})`;
-  for (let i = 0; i < 36; i++) {
-    const sx =
-      ((i * 137 + Math.round(state.skyOffset * 0.15)) % SCREEN_WIDTH + SCREEN_WIDTH) %
-      SCREEN_WIDTH;
-    const sy = 12 + ((i * 53) % 92);
-    const sz = (i % 4 === 0 ? 2 : 1) + (pulse > 0.5 && i % 3 === 0 ? 1 : 0);
-    ctx.fillRect(sx, sy, sz, sz);
-  }
+  renderStars(ctx, state, atmosphere.starAlpha, horizonY, pulse);
+  renderMoon(ctx, sprites.moon, state, atmosphere.sunAltitude, horizonY);
 
   const sunX = Math.round(SCREEN_WIDTH * 0.5 + ((state.skyOffset * 0.25) % 280) * 0.15);
   const alt = atmosphere.sunAltitude;
@@ -768,34 +760,8 @@ function renderBackdrop(
     ctx.globalAlpha = 1;
   }
 
-  const sunGrad = ctx.createLinearGradient(sunX, sunY - sunR, sunX, sunY + sunR);
-  sunGrad.addColorStop(0, atmosphere.sunTop);
-  sunGrad.addColorStop(0.55, atmosphere.sunMid);
-  sunGrad.addColorStop(1, atmosphere.sunBottom);
-  ctx.fillStyle = sunGrad;
-  ctx.beginPath();
-  ctx.arc(sunX, sunY, sunR, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = atmosphere.skyLow;
   const hyper = hyperBoost(state);
-  if (hyper > 0) {
-    // Hyper: classic striped retro sun, bands sliding down and thickening as they go
-    const scroll = (state.time * 22) % 10;
-    for (let band = -1; band < 9; band++) {
-      const by = sunY - sunR * 0.15 + band * 10 + scroll;
-      const t = (by - (sunY - sunR * 0.15)) / (sunR * 1.15);
-      if (t < 0 || by > sunY + sunR) continue;
-      const bh = 1 + t * 7 * hyper;
-      ctx.fillRect(sunX - sunR, by, sunR * 2, bh);
-    }
-  } else {
-    for (let band = 0; band < 6; band++) {
-      const by = sunY + 8 + band * 9;
-      const bh = 2 + Math.floor(band * 1.1);
-      ctx.fillRect(sunX - sunR, by, sunR * 2, bh);
-    }
-  }
+  drawSun(ctx, atmosphere, sunX, sunY, sunR, hyper, state.time);
   if (hyper > 0) renderLaserFan(ctx, state, sunX, horizonY, hyper);
 
   ctx.fillStyle = '#13424c';
@@ -812,6 +778,155 @@ function renderBackdrop(
   });
   drawWrappedLayer(ctx, sprites.mountains, state.mountainOffset, horizonY + 8, fx(BEAT_MOUNTAIN_STRETCH, 1));
   drawWrappedLayer(ctx, sprites.hills, state.hillOffset, horizonY + 12, fx(BEAT_HILL_STRETCH, 0.6));
+}
+
+/** Offscreen canvas the sun is drawn on, so its bands can be cut out as real gaps */
+let sunCanvas: HTMLCanvasElement | null = null;
+const SUN_CANVAS = 200;
+
+/**
+ * The synthwave sun: a gradient disc with horizontal gaps across its lower half. The gaps
+ * are cut out (not painted on), so the sky, halo and lasers show through them and they
+ * follow the round edge. In hyper mode the gaps slide down and widen as they go.
+ */
+function drawSun(
+  ctx: CanvasRenderingContext2D,
+  atmosphere: Atmosphere,
+  x: number,
+  y: number,
+  r: number,
+  hyper: number,
+  time: number,
+): void {
+  if (!sunCanvas) {
+    sunCanvas = document.createElement('canvas');
+    sunCanvas.width = SUN_CANVAS;
+    sunCanvas.height = SUN_CANVAS;
+  }
+  const g = sunCanvas.getContext('2d');
+  if (!g) return;
+  const c = SUN_CANVAS / 2;
+  g.clearRect(0, 0, SUN_CANVAS, SUN_CANVAS);
+
+  const grad = g.createLinearGradient(c, c - r, c, c + r);
+  grad.addColorStop(0, atmosphere.sunTop);
+  grad.addColorStop(0.55, atmosphere.sunMid);
+  grad.addColorStop(1, atmosphere.sunBottom);
+  g.fillStyle = grad;
+  g.beginPath();
+  g.arc(c, c, r, 0, Math.PI * 2);
+  g.fill();
+
+  g.globalCompositeOperation = 'destination-out';
+  g.fillStyle = '#000';
+  if (hyper > 0) {
+    const scroll = (time * 22) % 10;
+    for (let band = -1; band < 9; band++) {
+      const by = c - r * 0.15 + band * 10 + scroll;
+      const t = (by - (c - r * 0.15)) / (r * 1.15);
+      if (t < 0 || by > c + r) continue;
+      g.fillRect(0, by, SUN_CANVAS, 1 + t * 7 * hyper);
+    }
+  } else {
+    // Gaps get wider towards the bottom
+    for (let band = 0; band < 6; band++) {
+      g.fillRect(0, c + 8 + band * 9, SUN_CANVAS, 2 + Math.floor(band * 1.1));
+    }
+  }
+  g.globalCompositeOperation = 'source-over';
+
+  ctx.drawImage(sunCanvas, x - c, y - c);
+}
+
+interface Star {
+  x: number;
+  /** 0 = top of the sky, 1 = just above the horizon */
+  depth: number;
+  size: number;
+  colour: string;
+  twinkleSpeed: number;
+  phase: number;
+  /** A few bright stars get a 4-point sparkle */
+  sparkle: boolean;
+}
+
+/** Fixed starfield (same every run), built the first time it's drawn */
+let starfield: Star[] | null = null;
+const buildStars = (): Star[] => Array.from({ length: 190 }, (_, i) => {
+  const h = (n: number): number => hash01(i * 17.3 + n);
+  const roll = h(4);
+  return {
+    x: h(1) * SCREEN_WIDTH,
+    depth: Math.pow(h(2), 1.4), // more stars high up
+    size: roll > 0.8 ? 2 : 1,
+    colour: roll < 0.12 ? '255, 170, 220' : roll < 0.24 ? '160, 240, 255' : '255, 250, 240',
+    twinkleSpeed: 1.5 + h(3) * 4,
+    phase: h(5) * Math.PI * 2,
+    sparkle: i % 19 === 0,
+  };
+});
+
+/**
+ * Starfield: fades in at dusk, full at night, gone by day. Stars twinkle, fade towards the
+ * horizon, drift slowly with the road's curves, and a few bright ones sparkle.
+ */
+function renderStars(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  visibility: number,
+  horizonY: number,
+  pulse: number,
+): void {
+  if (visibility < 0.02) return;
+  const skyH = Math.max(60, horizonY - 30);
+  const drift = state.skyOffset * 0.15;
+  starfield ??= buildStars();
+  for (const s of starfield) {
+    const x = (((s.x + drift) % SCREEN_WIDTH) + SCREEN_WIDTH) % SCREEN_WIDTH;
+    const y = 8 + s.depth * skyH;
+    const twinkle = 0.55 + 0.45 * Math.sin(state.time * s.twinkleSpeed + s.phase);
+    // Bright enough to read through the night colour grade (which darkens the scene by half)
+    const a = Math.min(1, 1.6 * visibility * twinkle * (1 - s.depth * 0.6) * (1 + 0.6 * pulse));
+    if (a < 0.03) continue;
+    ctx.fillStyle = `rgba(${s.colour}, ${a.toFixed(3)})`;
+    const size = s.size + (pulse > 0.5 && s.size > 1 ? 1 : 0);
+    ctx.fillRect(Math.round(x), Math.round(y), size, size);
+    if (s.sparkle) {
+      const arm = Math.round(2 + 3 * twinkle);
+      ctx.fillStyle = `rgba(${s.colour}, ${(a * 0.6).toFixed(3)})`;
+      ctx.fillRect(Math.round(x) - arm, Math.round(y), arm * 2 + 1, 1);
+      ctx.fillRect(Math.round(x), Math.round(y) - arm, 1, arm * 2 + 1);
+    }
+  }
+}
+
+/**
+ * Crescent moon on the opposite side of the sky to the sun: it rises as the sun sets, is
+ * high at night and sinks at sunrise, with a soft glow. Hills and mountains cover it near
+ * the horizon.
+ */
+function renderMoon(
+  ctx: CanvasRenderingContext2D,
+  moon: HTMLCanvasElement,
+  state: GameState,
+  sunAltitude: number,
+  horizonY: number,
+): void {
+  const alt = -sunAltitude; // up when the sun is down
+  if (alt < -0.25) return;
+  const x = Math.round(SCREEN_WIDTH * 0.27 + ((state.skyOffset * 0.12) % 220) * 0.1);
+  const y = Math.round(horizonY - 30 - alt * 170);
+  const visible = Math.min(1, (alt + 0.25) * 1.6);
+
+  const glow = ctx.createRadialGradient(x, y, 8, x, y, 70);
+  glow.addColorStop(0, `rgba(220, 210, 255, ${(0.35 * visible).toFixed(3)})`);
+  glow.addColorStop(1, 'rgba(220, 210, 255, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(x - 70, y - 70, 140, 140);
+
+  ctx.globalAlpha = visible;
+  ctx.drawImage(moon, x - moon.width / 2, y - moon.height / 2);
+  ctx.globalAlpha = 1;
 }
 
 interface LayerFx {
@@ -1138,7 +1253,7 @@ function renderScore(ctx: CanvasRenderingContext2D, state: GameState): void {
     ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
     ctx.fillRect(x + 82, y + 30, 100, 8);
     ctx.fillStyle = flash ? '#ffe96b' : '#ff2a85';
-    ctx.fillRect(x + 82, y + 30, Math.round(100 * Math.min(1, state.superTimer / SUPER_DURATION)), 8);
+    ctx.fillRect(x + 82, y + 30, Math.round(100 * Math.min(1, state.superTimer / (isHyper(state) ? HYPER_DURATION : SUPER_DURATION))), 8);
   } else {
     ctx.fillStyle = 'rgba(243, 234, 255, 0.75)';
     ctx.fillText('PASS', x, y + 34);

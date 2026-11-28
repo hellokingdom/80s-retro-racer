@@ -334,6 +334,8 @@ export interface SpriteAtlas {
   /** Seamless horizontally tileable background layers */
   mountains: HTMLCanvasElement;
   hills: HTMLCanvasElement;
+  /** Pixel-art crescent moon for the night sky */
+  moon: HTMLCanvasElement;
   /** 3D-projected 17-angle × 2-wheel-frame high-detail sports car sprite set */
   car: CarSpriteSet;
   /** White version of the car for traffic */
