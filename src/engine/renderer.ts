@@ -3,6 +3,8 @@ import type { GameState, RoadSegment, SpriteAtlas, Track } from '../types';
 import {
   CAMERA_DEPTH,
   CAMERA_HEIGHT,
+  CAR_HEIGHT_SCALE,
+  CAR_WIDTH_SCALE,
   DRAW_DISTANCE,
   DRIFT_BOOST_THRESHOLD,
   MAX_SPEED,
@@ -131,6 +133,22 @@ export function renderFrame(
   renderHud(ctx, state, baseSegment.zoneName);
 }
 
+/** Trees are drawn larger than their base sprite: taller than wide so they tower over the road. */
+const TREE_WIDTH_SCALE = 1.3;
+const TREE_HEIGHT_SCALE = 1.7;
+const TREE_KINDS: ReadonlySet<string> = new Set([
+  'palmLeftUpright',
+  'palmRightUpright',
+  'palmLeftArch',
+  'palmRightArch',
+  'palmLeftOverhang',
+  'palmRightOverhang',
+  'pine',
+  'cypress',
+  'jacaranda',
+  'banyan',
+]);
+
 function renderSegmentSprites(
   ctx: CanvasRenderingContext2D,
   seg: RoadSegment,
@@ -144,8 +162,11 @@ function renderSegmentSprites(
     const spriteX = seg.p1.screen.x + scale * item.offset * ROAD_HALF_WIDTH * (SCREEN_WIDTH / 2);
     const spriteY = seg.p1.screen.y;
 
-    const destW = spriteCanvas.width * scale * SPRITE_WORLD_SCALE * item.scale;
-    const destH = spriteCanvas.height * scale * SPRITE_WORLD_SCALE * item.scale;
+    const isTree = TREE_KINDS.has(item.kind);
+    const destW =
+      spriteCanvas.width * scale * SPRITE_WORLD_SCALE * item.scale * (isTree ? TREE_WIDTH_SCALE : 1);
+    const destH =
+      spriteCanvas.height * scale * SPRITE_WORLD_SCALE * item.scale * (isTree ? TREE_HEIGHT_SCALE : 1);
     if (destW < 1 || destH < 1) continue;
 
     const destX = spriteX - destW / 2;
@@ -343,16 +364,23 @@ function renderPlayerCar(
   const slopeOffset = clamp(-slope * 10, -6, 6);
 
   const driftScreenShift = state.visualYaw * 30;
-  const carX = Math.round(SCREEN_WIDTH / 2 - car.width / 2 + driftScreenShift);
-  const carY = Math.round(SCREEN_HEIGHT - car.height + 8 + bounce + slopeOffset);
+  const carDrawW = car.width * CAR_WIDTH_SCALE;
+  const carX = Math.round(SCREEN_WIDTH / 2 - carDrawW / 2 + driftScreenShift);
+  const carDrawH = car.height * CAR_HEIGHT_SCALE;
+  const carY = Math.round(SCREEN_HEIGHT - carDrawH + 8 + bounce + slopeOffset);
 
-  ctx.drawImage(car, carX, carY);
+  ctx.drawImage(car, carX, carY, carDrawW, carDrawH);
 
   // Dynamic glowing brake lights locked to rotated 3D taillight clusters
   if (state.isBraking) {
-    for (const light of [anchors.leftLight, anchors.rightLight]) {
-      const lx = carX + light.x;
-      const ly = carY + light.y;
+    for (const baseLight of [anchors.leftLight, anchors.rightLight]) {
+      const light = {
+        ...baseLight,
+        w: baseLight.w * CAR_WIDTH_SCALE,
+        h: baseLight.h * CAR_HEIGHT_SCALE,
+      };
+      const lx = carX + baseLight.x * CAR_WIDTH_SCALE;
+      const ly = carY + baseLight.y * CAR_HEIGHT_SCALE;
       ctx.fillStyle = 'rgba(255, 28, 68, 0.45)';
       ctx.fillRect(lx - 7, ly - 6, light.w + 14, light.h + 12);
       ctx.fillStyle = '#ff6982';
@@ -366,8 +394,8 @@ function renderPlayerCar(
   if (state.boostTimer > 0) {
     const flicker = 14 + ((Math.floor(state.time * 42) % 3) * 6);
     for (const ex of anchors.exhausts) {
-      const fx = Math.round(carX + ex.x);
-      const fy = Math.round(carY + ex.y);
+      const fx = Math.round(carX + ex.x * CAR_WIDTH_SCALE);
+      const fy = Math.round(carY + ex.y * CAR_HEIGHT_SCALE);
       ctx.fillStyle = '#2cf6ff';
       ctx.fillRect(fx - 9, fy, 18, flicker);
       ctx.fillStyle = '#ff2a85';

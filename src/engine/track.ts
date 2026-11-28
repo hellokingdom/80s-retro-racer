@@ -477,10 +477,63 @@ class TrackBuilder {
       this.populateZone(span);
     }
 
+    this.regularizeRoadsideTrees();
+
     return {
       segments: this.segments,
       length: this.segments.length * SEGMENT_LENGTH,
     };
+  }
+
+  /**
+   * Arcade-style tree rows: trees hugging the road are snapped onto a fixed
+   * lane per side, evenly spaced and staggered left/right, at one consistent
+   * size, so they read as a rhythmic row rushing past (OutRun-style) rather
+   * than random scatter. Far background trees are left as placed.
+   */
+  private regularizeRoadsideTrees(): void {
+    const NEAR_LIMIT = 2.3;
+    const SPACING = 6; // segments between trees on one side
+    const NEAR_LANE = 1.5;
+    const NEAR_SCALE = 1.2;
+    const treeKinds = new Set<RoadsideSpriteKind>([
+      'palmLeftUpright',
+      'palmRightUpright',
+      'palmLeftArch',
+      'palmRightArch',
+      'palmLeftOverhang',
+      'palmRightOverhang',
+      'pine',
+      'cypress',
+      'jacaranda',
+      'banyan',
+    ]);
+    const canopyReach = (kind: RoadsideSpriteKind): number =>
+      kind.endsWith('Overhang') ? 0.28 : kind.endsWith('Arch') ? 0.14 : 0;
+
+    const moved: Array<{ index: number; sprite: RoadsideSprite }> = [];
+    for (const seg of this.segments) {
+      seg.sprites = seg.sprites.filter((sprite) => {
+        const isNearTree = treeKinds.has(sprite.kind) && Math.abs(sprite.offset) <= NEAR_LIMIT;
+        if (isNearTree) moved.push({ index: seg.index, sprite });
+        return !isNearTree;
+      });
+    }
+
+    const taken = new Set<string>();
+    for (const { index, sprite } of moved) {
+      const side = sprite.offset < 0 ? -1 : 1;
+      const phase = side < 0 ? 0 : SPACING / 2;
+      const slot = Math.round((index - phase) / SPACING) * SPACING + phase;
+      const key = `${side}:${slot}`;
+      if (taken.has(key) || slot < 0 || slot >= this.segments.length) continue;
+      taken.add(key);
+      this.addSprite(slot, {
+        kind: sprite.kind,
+        offset: side * (NEAR_LANE + canopyReach(sprite.kind)),
+        scale: NEAR_SCALE,
+      });
+    }
   }
 }
 

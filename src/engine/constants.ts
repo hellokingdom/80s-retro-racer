@@ -52,3 +52,10 @@ export const DRIFT_BOOST_DURATION = 1.05; // Seconds of boost burst
 
 /** Day/night cycle: sunset -> night -> sunrise -> day, then repeats */
 export const DAY_CYCLE_SECONDS = 120;
+
+/**
+ * Player car sprite scale. 0.9 width = 10% smaller overall; height is 0.9 x 1.15,
+ * i.e. 15% taller than its own width ratio (was 30%), for a flatter look.
+ */
+export const CAR_WIDTH_SCALE = 0.9;
+export const CAR_HEIGHT_SCALE = 0.9 * 1.15;

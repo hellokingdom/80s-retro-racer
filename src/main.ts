@@ -10,6 +10,8 @@ import {
   BOOST_ACCEL,
   BOOST_MAX_SPEED,
   BRAKING,
+  CAR_HEIGHT_SCALE,
+  CAR_WIDTH_SCALE,
   CENTRIFUGAL_FORCE,
   DECEL,
   DRIFT_BOOST_DURATION,
@@ -320,13 +322,13 @@ function updateDriftEffects(
   const frameIdx = yawToFrameIndex(state.visualYaw, sprites.car.count);
   const anchors = sprites.car.anchors[frameIdx];
   const driftScreenShift = state.visualYaw * 30;
-  const carLeft = SCREEN_WIDTH / 2 - CAR_CANVAS_WIDTH / 2 + driftScreenShift;
-  const carTop = SCREEN_HEIGHT - CAR_CANVAS_HEIGHT + 8;
+  const carLeft = SCREEN_WIDTH / 2 - (CAR_CANVAS_WIDTH * CAR_WIDTH_SCALE) / 2 + driftScreenShift;
+  const carTop = SCREEN_HEIGHT - CAR_CANVAS_HEIGHT * CAR_HEIGHT_SCALE + 8;
 
-  const leftWheelX = carLeft + anchors.leftTire.x;
-  const leftWheelY = carTop + anchors.leftTire.y;
-  const rightWheelX = carLeft + anchors.rightTire.x;
-  const rightWheelY = carTop + anchors.rightTire.y;
+  const leftWheelX = carLeft + anchors.leftTire.x * CAR_WIDTH_SCALE;
+  const leftWheelY = carTop + anchors.leftTire.y * CAR_HEIGHT_SCALE;
+  const rightWheelX = carLeft + anchors.rightTire.x * CAR_WIDTH_SCALE;
+  const rightWheelY = carTop + anchors.rightTire.y * CAR_HEIGHT_SCALE;
   const wheelY = (leftWheelY + rightWheelY) / 2;
 
   for (let i = state.skidMarks.length - 1; i >= 0; i--) {
