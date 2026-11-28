@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OUTRUN '86 — 80s Pseudo-3D Arcade Racer</title>
+  </head>
+  <body>
+    <main class="arcade-shell">
+      <div class="crt-bezel">
+        <canvas id="game-canvas" width="960" height="540" aria-label="80s Arcade Racer"></canvas>
+        <div class="crt-scanlines" aria-hidden="true"></div>
+      </div>
+      <footer class="controls-bar">
+        <span><kbd>↑</kbd>/<kbd>W</kbd> Gas</span>
+        <span><kbd>↓</kbd>/<kbd>S</kbd> Brake</span>
+        <span><kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd> Steer</span>
+        <span><kbd>Space</kbd>/<kbd>Shift</kbd> Drift</span>
+        <span><kbd>P</kbd> Autopilot</span>
+        <span><kbd>C</kbd> Scanlines</span>
+      </footer>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

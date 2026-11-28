@@ -1,0 +1,441 @@
+import { yawToFrameIndex } from '../assets/carSprite';
+import type { GameState, RoadSegment, SpriteAtlas, Track } from '../types';
+import {
+  CAMERA_DEPTH,
+  CAMERA_HEIGHT,
+  DRAW_DISTANCE,
+  DRIFT_BOOST_THRESHOLD,
+  MAX_SPEED,
+  PLAYER_Z,
+  ROAD_HALF_WIDTH,
+  ROAD_SPRITE_WIDTH_RATIO,
+  SCREEN_HEIGHT,
+  SCREEN_WIDTH,
+  SEGMENT_LENGTH,
+  SPRITE_WORLD_SCALE,
+} from './constants';
+import { clamp, lerp, projectPoint } from './projection';
+
+/**
+ * Renders the 80s pseudo-3D scene at crisp 960x540 resolution:
+ * 1. Synthwave sunset sky & glowing sliced sun
+ * 2. Parallax background sprite layers (mountains + coastal hills)
+ * 3. Undulating road rendered by slicing horizontal strips from the road sprite
+ * 4. Perspective-scaled roadside sprites clipped behind hills
+ * 5. Tire skid marks, smoke, high-detail 3D-rotated car sprite, brake glow & boost flames
+ * 6. Retro arcade HUD with speed, gear, lap, drift/turbo gauge, and FPS counter
+ */
+export function renderFrame(
+  ctx: CanvasRenderingContext2D,
+  track: Track,
+  state: GameState,
+  sprites: SpriteAtlas,
+): void {
+  const { segments, length: trackLength } = track;
+  const baseIndex = Math.floor(state.position / SEGMENT_LENGTH) % segments.length;
+  const baseSegment = segments[baseIndex];
+  const basePercent = (state.position % SEGMENT_LENGTH) / SEGMENT_LENGTH;
+
+  const playerY = lerp(baseSegment.p1.world.y, baseSegment.p2.world.y, basePercent);
+  const slope = (baseSegment.p2.world.y - baseSegment.p1.world.y) / SEGMENT_LENGTH;
+  const horizonShift = clamp(slope * 36, -44, 44);
+
+  // 1 & 2. Sky, Sun, and Parallax Background Layers
+  renderBackdrop(ctx, sprites, state, horizonShift);
+
+  // 3. Project & Render Road Using Horizontal Slices of the Road Sprite
+  let curveX = 0;
+  let curveDx = -(baseSegment.curve * basePercent);
+  let maxY = SCREEN_HEIGHT;
+
+  const renderedSegments: RoadSegment[] = [];
+
+  for (let n = 0; n < DRAW_DISTANCE; n++) {
+    const seg = segments[(baseIndex + n) % segments.length];
+    const looped = seg.index < baseIndex;
+    const camZ = state.position - (looped ? trackLength : 0);
+
+    projectPoint(
+      seg.p1,
+      state.playerX * ROAD_HALF_WIDTH - curveX,
+      playerY + CAMERA_HEIGHT,
+      camZ,
+      CAMERA_DEPTH,
+      SCREEN_WIDTH,
+      SCREEN_HEIGHT,
+      ROAD_HALF_WIDTH,
+    );
+    projectPoint(
+      seg.p2,
+      state.playerX * ROAD_HALF_WIDTH - curveX - curveDx,
+      playerY + CAMERA_HEIGHT,
+      camZ,
+      CAMERA_DEPTH,
+      SCREEN_WIDTH,
+      SCREEN_HEIGHT,
+      ROAD_HALF_WIDTH,
+    );
+
+    curveX += curveDx;
+    curveDx += seg.curve;
+
+    seg.clip = maxY;
+    renderedSegments.push(seg);
+
+    if (
+      seg.p1.camera.z <= CAMERA_DEPTH ||
+      seg.p2.screen.y >= seg.p1.screen.y ||
+      seg.p2.screen.y >= maxY
+    ) {
+      continue;
+    }
+
+    renderRoadSegmentFromSprite(ctx, seg, maxY, sprites);
+    maxY = seg.p2.screen.y;
+  }
+
+  // 4. Back-to-Front Roadside Sprites ahead of the player car
+  for (let i = renderedSegments.length - 1; i >= 1; i--) {
+    const seg = renderedSegments[i];
+    if (seg.sprites.length === 0 || seg.p1.camera.z < PLAYER_Z) continue;
+    renderSegmentSprites(ctx, seg, sprites);
+  }
+
+  // 5. Tire Skid Marks, Smoke, High-Detail 3D-Rotated Car Sprite & Drift Sparks
+  renderSkidMarks(ctx, state);
+  renderParticles(ctx, state, 'back');
+  renderPlayerCar(ctx, state, sprites, slope);
+  renderParticles(ctx, state, 'front');
+
+  // Very close roadside sprites passing between the car and camera
+  for (let i = Math.min(renderedSegments.length - 1, 6); i >= 1; i--) {
+    const seg = renderedSegments[i];
+    if (
+      seg.sprites.length === 0 ||
+      seg.p1.camera.z >= PLAYER_Z ||
+      seg.p1.camera.z <= CAMERA_DEPTH * 220
+    ) {
+      continue;
+    }
+    renderSegmentSprites(ctx, seg, sprites);
+  }
+
+  // 6. Retro Arcade HUD
+  renderHud(ctx, state);
+}
+
+function renderSegmentSprites(
+  ctx: CanvasRenderingContext2D,
+  seg: RoadSegment,
+  sprites: SpriteAtlas,
+): void {
+  const scale = seg.p1.screen.scale;
+  if (scale <= 0) return;
+
+  for (const item of seg.sprites) {
+    const spriteCanvas = sprites.props[item.kind];
+    const spriteX = seg.p1.screen.x + scale * item.offset * ROAD_HALF_WIDTH * (SCREEN_WIDTH / 2);
+    const spriteY = seg.p1.screen.y;
+
+    const destW = spriteCanvas.width * scale * SPRITE_WORLD_SCALE * item.scale;
+    const destH = spriteCanvas.height * scale * SPRITE_WORLD_SCALE * item.scale;
+    if (destW < 1 || destH < 1) continue;
+
+    const destX = spriteX - destW / 2;
+    const destY = spriteY - destH;
+
+    if (destX + destW < 0 || destX > SCREEN_WIDTH) continue;
+
+    const clipH = Math.max(0, destY + destH - seg.clip);
+    if (clipH >= destH) continue;
+
+    const visibleDestH = destH - clipH;
+    const visibleSrcH = spriteCanvas.height * (visibleDestH / destH);
+
+    ctx.drawImage(
+      spriteCanvas,
+      0,
+      0,
+      spriteCanvas.width,
+      visibleSrcH,
+      Math.round(destX),
+      Math.round(destY),
+      Math.round(destW),
+      Math.round(visibleDestH),
+    );
+  }
+}
+
+function renderRoadSegmentFromSprite(
+  ctx: CanvasRenderingContext2D,
+  seg: RoadSegment,
+  clipY: number,
+  sprites: SpriteAtlas,
+): void {
+  const yTop = Math.max(0, Math.floor(seg.p2.screen.y));
+  const yBottom = Math.min(SCREEN_HEIGHT, Math.ceil(Math.min(seg.p1.screen.y, clipY)));
+  const spanY = seg.p1.screen.y - seg.p2.screen.y;
+
+  if (yBottom <= yTop || spanY <= 0.0001) return;
+
+  const roadSprite = seg.isLight ? sprites.roadLight : sprites.roadDark;
+  const grassColor = seg.isLight ? '#18545c' : '#13424c';
+
+  ctx.fillStyle = grassColor;
+  ctx.fillRect(0, yTop, SCREEN_WIDTH, yBottom - yTop);
+
+  const spriteW = roadSprite.width;
+  const spriteH = roadSprite.height;
+
+  for (let y = yTop; y < yBottom; y++) {
+    const t = clamp((y - seg.p2.screen.y) / spanY, 0, 1);
+    const centerX = lerp(seg.p2.screen.x, seg.p1.screen.x, t);
+    const halfRoadW = lerp(seg.p2.screen.w, seg.p1.screen.w, t);
+    const destHalfW = halfRoadW * ROAD_SPRITE_WIDTH_RATIO;
+
+    const srcY = Math.min(spriteH - 1, Math.floor(t * spriteH));
+    ctx.drawImage(
+      roadSprite,
+      0,
+      srcY,
+      spriteW,
+      1,
+      centerX - destHalfW,
+      y,
+      destHalfW * 2,
+      1,
+    );
+  }
+}
+
+function renderBackdrop(
+  ctx: CanvasRenderingContext2D,
+  sprites: SpriteAtlas,
+  state: GameState,
+  horizonShift: number,
+): void {
+  const horizonY = Math.round(SCREEN_HEIGHT * 0.5 + horizonShift);
+
+  const sky = ctx.createLinearGradient(0, 0, 0, Math.max(80, horizonY + 48));
+  sky.addColorStop(0, '#0d0424');
+  sky.addColorStop(0.45, '#3b0e57');
+  sky.addColorStop(0.78, '#b8256a');
+  sky.addColorStop(1, '#ff884d');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+
+  ctx.fillStyle = 'rgba(255, 250, 240, 0.7)';
+  for (let i = 0; i < 36; i++) {
+    const sx =
+      ((i * 137 + Math.round(state.skyOffset * 0.15)) % SCREEN_WIDTH + SCREEN_WIDTH) %
+      SCREEN_WIDTH;
+    const sy = 12 + ((i * 53) % 92);
+    const sz = i % 4 === 0 ? 2 : 1;
+    ctx.fillRect(sx, sy, sz, sz);
+  }
+
+  const sunX = Math.round(SCREEN_WIDTH * 0.5 + ((state.skyOffset * 0.25) % 280) * 0.15);
+  const sunY = horizonY - 52;
+  const sunR = 60;
+  const sunGrad = ctx.createLinearGradient(sunX, sunY - sunR, sunX, sunY + sunR);
+  sunGrad.addColorStop(0, '#fff275');
+  sunGrad.addColorStop(0.55, '#ff7b3b');
+  sunGrad.addColorStop(1, '#ff2a85');
+  ctx.fillStyle = sunGrad;
+  ctx.beginPath();
+  ctx.arc(sunX, sunY, sunR, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#8b1f62';
+  for (let band = 0; band < 6; band++) {
+    const by = sunY + 8 + band * 9;
+    const bh = 2 + Math.floor(band * 1.1);
+    ctx.fillRect(sunX - sunR, by, sunR * 2, bh);
+  }
+
+  ctx.fillStyle = '#13424c';
+  ctx.fillRect(0, horizonY, SCREEN_WIDTH, SCREEN_HEIGHT - horizonY);
+
+  drawWrappedLayer(
+    ctx,
+    sprites.mountains,
+    state.mountainOffset,
+    horizonY - sprites.mountains.height + 8,
+  );
+  drawWrappedLayer(ctx, sprites.hills, state.hillOffset, horizonY - sprites.hills.height + 12);
+}
+
+function drawWrappedLayer(
+  ctx: CanvasRenderingContext2D,
+  layer: HTMLCanvasElement,
+  offset: number,
+  y: number,
+): void {
+  const w = layer.width;
+  const scrollX = ((Math.round(offset) % w) + w) % w;
+  ctx.drawImage(layer, -scrollX, y);
+  ctx.drawImage(layer, w - scrollX, y);
+}
+
+function renderSkidMarks(ctx: CanvasRenderingContext2D, state: GameState): void {
+  if (state.skidMarks.length < 2) return;
+
+  ctx.lineWidth = 10;
+  for (let i = 1; i < state.skidMarks.length; i++) {
+    const prev = state.skidMarks[i - 1];
+    const curr = state.skidMarks[i];
+    if (Math.abs(curr.y - prev.y) > 44) continue;
+
+    ctx.strokeStyle = `rgba(18, 12, 26, ${curr.alpha.toFixed(2)})`;
+    ctx.beginPath();
+    ctx.moveTo(prev.x1, prev.y);
+    ctx.lineTo(curr.x1, curr.y);
+    ctx.moveTo(prev.x2, prev.y);
+    ctx.lineTo(curr.x2, curr.y);
+    ctx.stroke();
+  }
+}
+
+function renderParticles(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  layer: 'back' | 'front',
+): void {
+  for (const p of state.particles) {
+    const isFront = p.kind === 'spark';
+    if ((layer === 'front') !== isFront) continue;
+
+    const progress = p.life / p.maxLife;
+    const alpha = clamp(1 - progress, 0, 1);
+    ctx.globalAlpha = p.kind === 'spark' ? alpha : alpha * 0.72;
+    ctx.fillStyle = p.color;
+
+    const s = Math.max(2, Math.round(p.size));
+    ctx.fillRect(Math.round(p.x - s / 2), Math.round(p.y - s / 2), s, s);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function renderPlayerCar(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  sprites: SpriteAtlas,
+  slope: number,
+): void {
+  const frameIdx = yawToFrameIndex(state.visualYaw, sprites.car.count);
+  const wheelFrame: 0 | 1 = Math.floor(state.position / 90) % 2 === 0 ? 0 : 1;
+  const car = sprites.car.frames[frameIdx][wheelFrame];
+  const anchors = sprites.car.anchors[frameIdx];
+
+  const speedRatio = clamp(state.speed / MAX_SPEED, 0, 1.2);
+  const offRoad = Math.abs(state.playerX) > 1.03;
+  const bounceAmp = offRoad ? 5.2 : Math.abs(state.driftAngle) > 0.35 ? 2.6 : 1.4;
+  const bounce = speedRatio > 0.02 ? Math.sin(state.time * 46) * bounceAmp * speedRatio : 0;
+  const slopeOffset = clamp(-slope * 10, -6, 6);
+
+  const driftScreenShift = state.visualYaw * 30;
+  const carX = Math.round(SCREEN_WIDTH / 2 - car.width / 2 + driftScreenShift);
+  const carY = Math.round(SCREEN_HEIGHT - car.height + 8 + bounce + slopeOffset);
+
+  ctx.drawImage(car, carX, carY);
+
+  // Dynamic glowing brake lights locked to rotated 3D taillight clusters
+  if (state.isBraking) {
+    for (const light of [anchors.leftLight, anchors.rightLight]) {
+      const lx = carX + light.x;
+      const ly = carY + light.y;
+      ctx.fillStyle = 'rgba(255, 28, 68, 0.45)';
+      ctx.fillRect(lx - 7, ly - 6, light.w + 14, light.h + 12);
+      ctx.fillStyle = '#ff6982';
+      ctx.fillRect(lx, ly + 1, light.w, Math.max(4, light.h - 2));
+      ctx.fillStyle = '#fff5b0';
+      ctx.fillRect(lx + 4, ly + light.h * 0.3, Math.max(4, light.w - 8), 4);
+    }
+  }
+
+  // Twin neon afterburner exhaust flames locked to rotated 3D quad exhaust tips
+  if (state.boostTimer > 0) {
+    const flicker = 14 + ((Math.floor(state.time * 42) % 3) * 6);
+    for (const ex of anchors.exhausts) {
+      const fx = Math.round(carX + ex.x);
+      const fy = Math.round(carY + ex.y);
+      ctx.fillStyle = '#2cf6ff';
+      ctx.fillRect(fx - 9, fy, 18, flicker);
+      ctx.fillStyle = '#ff2a85';
+      ctx.fillRect(fx - 6, fy + 3, 12, Math.max(6, flicker - 4));
+      ctx.fillStyle = '#fff5a3';
+      ctx.fillRect(fx - 3, fy, 6, Math.max(4, flicker - 8));
+    }
+  }
+}
+
+function renderHud(ctx: CanvasRenderingContext2D, state: GameState): void {
+  const kmh = Math.round((state.speed / MAX_SPEED) * 290);
+  const gear = kmh < 45 ? 1 : kmh < 105 ? 2 : kmh < 170 ? 3 : kmh < 235 ? 4 : 5;
+
+  // Top translucent arcade HUD bar
+  ctx.fillStyle = 'rgba(10, 6, 22, 0.62)';
+  ctx.fillRect(0, 0, SCREEN_WIDTH, 44);
+
+  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace';
+  ctx.textBaseline = 'middle';
+
+  // Speedometer
+  ctx.fillStyle = state.boostTimer > 0 ? '#ffe96b' : '#2cf6ff';
+  ctx.fillText(`SPD ${String(kmh).padStart(3, '0')} KM/H`, 16, 22);
+
+  // Gear
+  ctx.fillStyle = '#ffe96b';
+  ctx.fillText(`G${gear}`, 196, 22);
+
+  // Lap counter
+  ctx.fillStyle = '#ff4fa3';
+  ctx.fillText(`LAP ${state.lap}`, 248, 22);
+
+  // Drift / Boost Gauge Bar
+  const barX = 342;
+  const barY = 12;
+  const barW = 194;
+  const barH = 20;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
+  ctx.fillRect(barX, barY, barW, barH);
+
+  if (state.boostTimer > 0) {
+    const ratio = clamp(state.boostTimer / 1.05, 0, 1);
+    ctx.fillStyle = Math.floor(state.time * 18) % 2 === 0 ? '#ffe96b' : '#ff2a85';
+    ctx.fillRect(barX, barY, Math.round(barW * ratio), barH);
+    ctx.fillStyle = '#0d0424';
+    ctx.fillText('TURBO!', barX + 56, 22);
+  } else {
+    const ratio = state.driftCharge;
+    const ready = ratio >= DRIFT_BOOST_THRESHOLD;
+    ctx.fillStyle = ready ? '#ff2a85' : '#2cf6ff';
+    ctx.fillRect(barX, barY, Math.round(barW * ratio), barH);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(barX + Math.round(barW * DRIFT_BOOST_THRESHOLD), barY, 2, barH);
+    ctx.fillStyle = ready ? '#ffe96b' : 'rgba(243, 234, 255, 0.82)';
+    ctx.fillText(ready ? 'RELEASE!' : 'DRIFT', barX + 8, 22);
+  }
+
+  // Autopilot / Manual status badge
+  ctx.fillStyle = state.autopilot ? '#5cff9d' : 'rgba(243, 234, 255, 0.78)';
+  ctx.fillText(state.autopilot ? 'DEMO [P]' : 'MANUAL [P]', 560, 22);
+
+  // Real-time FPS counter (color-coded)
+  ctx.textAlign = 'right';
+  ctx.fillStyle = state.fps >= 55 ? '#5cff9d' : state.fps >= 35 ? '#ffe96b' : '#ff3355';
+  ctx.fillText(`${String(state.fps).padStart(2, '0')} FPS`, SCREEN_WIDTH - 16, 22);
+  ctx.textAlign = 'left';
+
+  // Prompt when stopped in manual mode
+  if (!state.autopilot && state.speed < 200) {
+    if (Math.floor(state.time * 2.5) % 2 === 0) {
+      ctx.fillStyle = 'rgba(10, 6, 22, 0.74)';
+      ctx.fillRect(SCREEN_WIDTH / 2 - 210, SCREEN_HEIGHT / 2 - 40, 420, 44);
+      ctx.fillStyle = '#ffe96b';
+      ctx.textAlign = 'center';
+      ctx.fillText('HOLD ↑/W GAS  •  SPACE DRIFT', SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 - 18);
+      ctx.textAlign = 'left';
+    }
+  }
+}

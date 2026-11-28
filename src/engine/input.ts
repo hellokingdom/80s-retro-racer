@@ -1,0 +1,80 @@
+import type { InputState } from '../types';
+
+export interface InputCallbacks {
+  onToggleAutopilot?: () => void;
+  onToggleScanlines?: () => void;
+}
+
+export class InputController {
+  readonly state: InputState = {
+    accelerate: false,
+    brake: false,
+    left: false,
+    right: false,
+    drift: false,
+  };
+
+  private readonly pressed = new Set<string>();
+  private readonly callbacks: InputCallbacks;
+
+  constructor(callbacks: InputCallbacks = {}) {
+    this.callbacks = callbacks;
+    window.addEventListener('keydown', this.handleKeyDown);
+    window.addEventListener('keyup', this.handleKeyUp);
+    window.addEventListener('blur', this.handleBlur);
+  }
+
+  private handleKeyDown = (event: KeyboardEvent): void => {
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(event.code)) {
+      event.preventDefault();
+    }
+
+    if (!event.repeat) {
+      if (event.code === 'KeyP') {
+        this.callbacks.onToggleAutopilot?.();
+      } else if (event.code === 'KeyC') {
+        this.callbacks.onToggleScanlines?.();
+      }
+    }
+
+    this.pressed.add(event.code);
+    this.syncState();
+  };
+
+  private handleKeyUp = (event: KeyboardEvent): void => {
+    this.pressed.delete(event.code);
+    this.syncState();
+  };
+
+  private handleBlur = (): void => {
+    this.pressed.clear();
+    this.syncState();
+  };
+
+  private syncState(): void {
+    this.state.accelerate = this.pressed.has('ArrowUp') || this.pressed.has('KeyW');
+    this.state.brake = this.pressed.has('ArrowDown') || this.pressed.has('KeyS');
+    this.state.left = this.pressed.has('ArrowLeft') || this.pressed.has('KeyA');
+    this.state.right = this.pressed.has('ArrowRight') || this.pressed.has('KeyD');
+    this.state.drift =
+      this.pressed.has('Space') ||
+      this.pressed.has('ShiftLeft') ||
+      this.pressed.has('ShiftRight');
+  }
+
+  hasDrivingInput(): boolean {
+    return (
+      this.state.accelerate ||
+      this.state.brake ||
+      this.state.left ||
+      this.state.right ||
+      this.state.drift
+    );
+  }
+
+  destroy(): void {
+    window.removeEventListener('keydown', this.handleKeyDown);
+    window.removeEventListener('keyup', this.handleKeyUp);
+    window.removeEventListener('blur', this.handleBlur);
+  }
+}

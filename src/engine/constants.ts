@@ -1,0 +1,51 @@
+/** Internal retro canvas resolution (crisp 960x540 16:9 arcade Super Scaler) */
+export const SCREEN_WIDTH = 960;
+export const SCREEN_HEIGHT = 540;
+
+/** Fixed simulation step (60 Hz) */
+export const FIXED_DT = 1 / 60;
+
+/** Perspective camera setup */
+export const FOV_DEGREES = 100;
+export const CAMERA_HEIGHT = 1000;
+export const CAMERA_DEPTH = 1 / Math.tan(((FOV_DEGREES / 2) * Math.PI) / 180);
+export const PLAYER_Z = CAMERA_HEIGHT * CAMERA_DEPTH;
+
+/** Road geometry constants */
+export const ROAD_HALF_WIDTH = 2000;
+export const SEGMENT_LENGTH = 200;
+export const RUMBLE_LENGTH = 3; // segments per light/dark stripe band
+export const DRAW_DISTANCE = 180; // visible segments ahead
+
+/**
+ * World-to-screen scale factor for roadside sprites, calibrated against
+ * ROAD_HALF_WIDTH and 960x540 screen resolution.
+ */
+export const SPRITE_WORLD_SCALE = 3500;
+
+/**
+ * Total width multiplier covered by the road sprite relative to ROAD_HALF_WIDTH.
+ * The road asphalt spans [-1, +1]; rumble strips & shoulders extend out to [-1.25, +1.25].
+ */
+export const ROAD_SPRITE_WIDTH_RATIO = 1.25;
+
+/** Driving physics */
+export const MAX_SPEED = SEGMENT_LENGTH * 62; // ~12,400 world units/sec (~290 km/h on HUD)
+export const BOOST_MAX_SPEED = MAX_SPEED * 1.16; // ~336 km/h during drift exit boost
+export const ACCEL = MAX_SPEED / 5.0;
+export const BOOST_ACCEL = MAX_SPEED / 1.8;
+export const BRAKING = -MAX_SPEED * 1.1;
+export const DECEL = -MAX_SPEED / 5.5;
+export const OFF_ROAD_DECEL = -MAX_SPEED / 2.2;
+export const OFF_ROAD_LIMIT = MAX_SPEED / 3.6;
+export const CENTRIFUGAL_FORCE = 0.34;
+export const STEER_SPEED = 2.25;
+
+/** Arcade drifting & mini-turbo tuning */
+export const DRIFT_MIN_SPEED_RATIO = 0.42;
+export const DRIFT_STEER_MULT = 1.38;
+export const DRIFT_CENTRIFUGAL_MULT = 0.62; // Drifting bites into curves better than raw grip
+export const DRIFT_DRAG = -MAX_SPEED / 18; // Slight speed scrub while sliding
+export const DRIFT_CHARGE_RATE = 0.85; // Seconds to full charge ≈ 1.15s
+export const DRIFT_BOOST_THRESHOLD = 0.55; // Minimum charge required for exit mini-turbo
+export const DRIFT_BOOST_DURATION = 1.05; // Seconds of boost burst
