@@ -171,6 +171,7 @@ export class MusicSelect {
           artist: track.artist,
           cover: cover instanceof HTMLCanvasElement ? cover : null,
           bpm: this.bpm.get(track.id) ?? null,
+          durationMs: track.durationMs,
         });
       }
     }

@@ -6,12 +6,36 @@
 
 export interface SongTempo {
   bpm: number;
-  /** 0..1, how intense the song is (used to scale the visuals) */
+  /** 0..1 audio features, used to shape the song's course */
   energy: number;
+  danceability: number;
+  /** Happy (1) vs dark (0) */
+  valence: number;
+}
+
+interface RawFeatures {
+  href?: string;
+  tempo?: number;
+  energy?: number;
+  danceability?: number;
+  valence?: number;
+}
+
+const feature = (v: unknown, fallback: number): number => (typeof v === 'number' ? v : fallback);
+
+function toTempo(item: RawFeatures | undefined): SongTempo | null {
+  const bpm = item?.tempo;
+  if (typeof bpm !== 'number' || bpm < MIN_BPM || bpm > MAX_BPM) return null;
+  return {
+    bpm,
+    energy: feature(item?.energy, 0.6),
+    danceability: feature(item?.danceability, 0.6),
+    valence: feature(item?.valence, 0.5),
+  };
 }
 
 const ENDPOINT = 'https://api.reccobeats.com/v1/audio-features';
-const CACHE_KEY = 'tempo.cache.v1';
+const CACHE_KEY = 'tempo.cache.v2';
 /** Usable tempo range; values outside it are treated as unknown */
 const MIN_BPM = 50;
 const MAX_BPM = 220;
@@ -46,13 +70,8 @@ export async function fetchTempo(spotifyTrackId: string): Promise<SongTempo | nu
     headers: { Accept: 'application/json' },
   });
   if (!response.ok) throw new Error(`ReccoBeats ${response.status}`);
-  const json = (await response.json()) as { content?: Array<{ tempo?: number; energy?: number }> };
-  const first = json.content?.[0];
-  const bpm = first?.tempo;
-  const result: SongTempo | null =
-    typeof bpm === 'number' && bpm >= MIN_BPM && bpm <= MAX_BPM
-      ? { bpm, energy: typeof first?.energy === 'number' ? first.energy : 0.6 }
-      : null;
+  const json = (await response.json()) as { content?: RawFeatures[] };
+  const result = toTempo(json.content?.[0]);
 
   cache[spotifyTrackId] = result;
   writeCache(cache);
@@ -80,22 +99,15 @@ export async function fetchTempos(spotifyTrackIds: string[]): Promise<Record<str
       headers: { Accept: 'application/json' },
     });
     if (!response.ok) throw new Error(`ReccoBeats ${response.status}`);
-    const json = (await response.json()) as {
-      content?: Array<{ href?: string; tempo?: number; energy?: number }>;
-    };
+    const json = (await response.json()) as { content?: RawFeatures[] };
     // Results come back in any order; match them up by the Spotify link
-    const byId = new Map<string, { tempo?: number; energy?: number }>();
+    const byId = new Map<string, RawFeatures>();
     for (const item of json.content ?? []) {
       const id = item.href?.split('/track/')[1]?.split('?')[0];
       if (id) byId.set(id, item);
     }
     for (const id of ids) {
-      const item = byId.get(id);
-      const bpm = item?.tempo;
-      const result: SongTempo | null =
-        typeof bpm === 'number' && bpm >= MIN_BPM && bpm <= MAX_BPM
-          ? { bpm, energy: typeof item?.energy === 'number' ? item.energy : 0.6 }
-          : null;
+      const result = toTempo(byId.get(id));
       out[id] = result;
       cache[id] = result;
     }

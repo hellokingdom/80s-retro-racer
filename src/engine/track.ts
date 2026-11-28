@@ -941,23 +941,70 @@ class TrackBuilder {
   }
 }
 
-/**
- * Builds the fixed course defined in course.ts:
- * start -> trunk -> fork -> (forest | beach) -> finish.
- */
-export function buildDemoTrack(): Track {
-  const trunk = new TrackBuilder('trunk', 0).addSteps(COURSE.trunk);
+/** A course to build: the hand-made one in course.ts, or one generated for a song */
+export interface CourseLayout {
+  trunk: CourseStep[];
+  forest: CourseStep[];
+  beach: CourseStep[];
+  /** Song courses: where each branch's finish starts out, and how far it may move */
+  finish?: { forest: { expected: number; min: number; max: number }; beach: { expected: number; min: number; max: number } };
+}
+
+/** Builds a course: start -> trunk -> fork -> (forest | beach) -> finish. */
+export function buildTrack(course: CourseLayout = COURSE): Track {
+  const trunk = new TrackBuilder('trunk', 0).addSteps(course.trunk);
   trunk.markLine(START_LINE_SEGMENT, 'startBanner');
   const forkY = trunk.currentY();
 
-  const forest = new TrackBuilder('forest', forkY).addSteps(COURSE.forest).peelFrom(-1);
-  const beach = new TrackBuilder('beach', forkY).addSteps(COURSE.beach).peelFrom(1);
+  const forest = new TrackBuilder('forest', forkY).addSteps(course.forest).peelFrom(-1);
+  const beach = new TrackBuilder('beach', forkY).addSteps(course.beach).peelFrom(1);
 
-  return {
+  const track: Track = {
     routes: {
       trunk: trunk.build(),
       forest: forest.build(),
       beach: beach.build(),
     },
   };
+
+  // Song courses: the finish line starts at the expected arrival point and may move
+  if (course.finish) {
+    for (const id of ['forest', 'beach'] as const) {
+      const plan = course.finish[id];
+      const route = track.routes[id];
+      route.finishRange = [plan.min, plan.max];
+      moveFinishLine(route, plan.expected);
+    }
+  }
+  return track;
+}
+
+/** The hand-made course from course.ts */
+export function buildDemoTrack(): Track {
+  return buildTrack(COURSE);
+}
+
+/**
+ * Moves a branch's finish line (chequered line and banner) to another segment, within its
+ * allowed range. Used to keep the finish in step with the song.
+ */
+export function moveFinishLine(route: Route, index: number): void {
+  const [min, max] = route.finishRange ?? [0, route.segments.length - 2];
+  const target = Math.round(Math.min(max, Math.max(min, index)));
+  const old = route.finishIndex;
+  if (old === target) return;
+  if (old !== undefined) {
+    for (const i of [old, old + 1]) {
+      const seg = route.segments[i];
+      if (seg) seg.checker = false;
+    }
+    const seg = route.segments[old];
+    if (seg) seg.sprites = seg.sprites.filter((sp) => sp.kind !== 'finishBanner');
+  }
+  for (const i of [target, target + 1]) {
+    const seg = route.segments[i];
+    if (seg) seg.checker = true;
+  }
+  route.segments[target]?.sprites.push({ kind: 'finishBanner', offset: 0, scale: 1 });
+  route.finishIndex = target;
 }

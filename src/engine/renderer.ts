@@ -20,6 +20,7 @@ import {
   STREAK_VP_ABOVE,
 } from './constants';
 import { COVER_PIXELS } from '../spotify/pixelArt';
+import { courseKm } from './courseGen';
 import { getAtmosphere } from './daynight';
 import { drawCourseMap, getCourseMap } from './minimap';
 import { forkOffset, segmentAt } from './route';
@@ -1272,9 +1273,13 @@ function renderMusicSelect(ctx: CanvasRenderingContext2D, view: SelectView, stat
     ctx.font = mono(13);
     ctx.fillStyle = '#2cf6ff';
     ctx.fillText(fitText(ctx, chosen.artist.toUpperCase(), pw - 80), cx, coverY + 116);
+    // Course preview: this song gets its own course, as long as the song
+    const secs = Math.round(chosen.durationMs / 1000);
+    const length = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+    const bpm = chosen.bpm ? `${Math.round(chosen.bpm)} BPM` : 'BPM ?';
     ctx.font = mono(15);
-    ctx.fillStyle = chosen.bpm ? '#ffe96b' : 'rgba(243, 234, 255, 0.45)';
-    ctx.fillText(chosen.bpm ? `${Math.round(chosen.bpm)} BPM` : 'BPM ?', cx, coverY + 140);
+    ctx.fillStyle = '#ffe96b';
+    ctx.fillText(`${bpm}   ·   ${length}   ·   ${courseKm(chosen.durationMs).toFixed(1)} KM COURSE`, cx, coverY + 140);
   } else {
     ctx.font = mono(16);
     ctx.fillStyle = 'rgba(243, 234, 255, 0.7)';

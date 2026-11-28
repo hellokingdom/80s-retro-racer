@@ -101,6 +101,8 @@ export interface Route {
   length: number;
   /** Segment index of the finish line (branches only) */
   finishIndex?: number;
+  /** Song courses: the finish line may move within these segment indices */
+  finishRange?: [number, number];
 }
 
 export interface Track {
@@ -186,7 +188,14 @@ export interface SelectView {
   position: number;
   total: number;
   /** The selected song (offset 0) and its neighbours (negative = left) */
-  cards: Array<{ offset: number; title: string; artist: string; cover: HTMLCanvasElement | null; bpm: number | null }>;
+  cards: Array<{
+    offset: number;
+    title: string;
+    artist: string;
+    cover: HTMLCanvasElement | null;
+    bpm: number | null;
+    durationMs: number;
+  }>;
   loading: boolean;
   /** Waiting for Spotify to start the song */
   busy: boolean;

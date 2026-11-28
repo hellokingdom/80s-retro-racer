@@ -26,7 +26,8 @@ export interface CourseMap {
   maxY: number;
   labels: Label[];
   start: [number, number];
-  finishes: Array<{ route: RouteId; x: number; y: number }>;
+  /** The course, so finish flags follow the finish line when it moves */
+  track: Track;
 }
 
 const ROUTE_COLOURS: Record<RouteId, string> = {
@@ -87,17 +88,6 @@ export function getCourseMap(track: Track): CourseMap {
   const forest = trace('forest', trunk.x, trunk.y, trunk.h, -1);
   const beach = trace('beach', trunk.x, trunk.y, trunk.h, 1);
 
-  const finishes: CourseMap['finishes'] = [];
-  for (const [id, traced] of [
-    ['forest', forest],
-    ['beach', beach],
-  ] as const) {
-    const fi = track.routes[id].finishIndex;
-    if (fi !== undefined) {
-      finishes.push({ route: id, x: traced.pts[fi * 2], y: traced.pts[fi * 2 + 1] });
-    }
-  }
-
   const map: CourseMap = {
     points: { trunk: trunk.pts, forest: forest.pts, beach: beach.pts },
     minX,
@@ -106,7 +96,7 @@ export function getCourseMap(track: Track): CourseMap {
     maxY,
     labels,
     start: [0, 0],
-    finishes,
+    track,
   };
   cache.set(track, map);
   return map;
@@ -168,13 +158,17 @@ export function drawCourseMap(
   const drawRoute = (id: RouteId): void => {
     const pts = map.points[id];
     const dim = id !== 'trunk' && committed && id !== yourBranch;
-    const step = full ? 2 : 4;
+    // Branches stop at their finish line (the road beyond is just run-off)
+    const fi = id === 'trunk' ? undefined : map.track.routes[id].finishIndex;
+    const end = fi !== undefined ? Math.min(pts.length, (fi + 1) * 2) : pts.length;
+    // Long song courses have tens of thousands of points: draw about 1,500 per route
+    const step = Math.max(full ? 2 : 4, Math.ceil(end / 2 / 1500));
     ctx.beginPath();
     ctx.moveTo(px(pts[0]), py(pts[1]));
-    for (let i = step * 2; i < pts.length; i += step * 2) {
+    for (let i = step * 2; i < end; i += step * 2) {
       ctx.lineTo(px(pts[i]), py(pts[i + 1]));
     }
-    ctx.lineTo(px(pts[pts.length - 2]), py(pts[pts.length - 1]));
+    ctx.lineTo(px(pts[end - 2]), py(pts[end - 1]));
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     ctx.strokeStyle = 'rgba(0, 0, 0, 0.6)';
@@ -203,8 +197,11 @@ export function drawCourseMap(
   };
   const flagSize = full ? 10 : 6;
   flag(px(map.start[0]), py(map.start[1]), '#2cf6ff', flagSize);
-  for (const f of map.finishes) {
-    flag(px(f.x), py(f.y), '#ff2a85', flagSize);
+  for (const id of ['forest', 'beach'] as const) {
+    const fi = map.track.routes[id].finishIndex;
+    const pts = map.points[id];
+    if (fi === undefined || fi * 2 + 1 >= pts.length) continue;
+    flag(px(pts[fi * 2]), py(pts[fi * 2 + 1]), '#ff2a85', flagSize);
   }
 
   ctx.textBaseline = 'middle';

@@ -69,7 +69,7 @@ When Spotify is connected, each race starts with a SELECT MUSIC screen.
 
 - `◀ ▶` browses songs. Each song shows its pixel cover and BPM.
 - `▲ ▼` switches between your top tracks and your playlists. Only playlists you own or collaborate on are listed, because Spotify doesn't return the songs of other playlists.
-- `Enter` plays the song on your Spotify app and starts the countdown. A Spotify app must be open on one of your devices, and playback needs Premium.
+- `Enter` plays the song on your Spotify app, builds a course for it, and starts the countdown. A Spotify app must be open on one of your devices, and playback needs Premium.
 - `Backspace` races without changing the music.
 - After the finish, `Enter` comes back here.
 - Sign-in uses the Authorization Code flow with PKCE, so there's no client secret. Tokens are stored only in this browser's localStorage.
@@ -84,3 +84,18 @@ The visuals pulse on the music's beat. Super points mode turns the effects up, a
 - **Headphones:** Tap `T` on the beat a few times to line it up by hand. `Shift+T` resets the beat clock.
 - **No mic or taps:** The clock lines up with the song's start as reported by Spotify. That's roughly right, within about a tenth of a second, and shows as `SONG`.
 - **No Spotify:** The mic, or 3 or more taps, can also set the tempo.
+
+## Song courses
+
+Picking a song builds a course for it (`src/engine/courseGen.ts`):
+
+- **Length:** It's as long as the song, at the autopilot's average pace of about 108 segments a second. The select screen shows the length, for example `171 BPM · 3:20 · 13.8 KM COURSE`.
+- **Unique per song:** The layout is seeded from the song's Spotify ID, so the same song always gives the same course.
+- **Shaped by the music:**
+  - Every section is a whole number of bars long, and each area lasts an 8-bar phrase.
+  - Energy makes bends turn further and sharper, and hills bigger. Calm songs get gentle sweepers and more straights.
+  - Danceable songs bend every bar or two.
+  - Mood (valence) picks the shared road's areas: sunny seafront for happy songs, neon and city for darker ones.
+  - The road always snakes forward, never pointing more than 60° off straight ahead.
+- **Finish line follows the song:** During the race, the finish line moves to match the time left in the song and your average pace. You cross it as the song ends whether you're up to about 35% slower or 40% faster than the autopilot. It only moves while it's out of sight.
+- **No song:** `Backspace` on the select screen, or racing without Spotify, uses the hand-made course in `course.ts`.

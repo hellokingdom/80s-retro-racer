@@ -17,6 +17,7 @@ import {
   CENTRIFUGAL_FORCE,
   COUNTDOWN_SECONDS,
   DECEL,
+  DRAW_DISTANCE,
   DRIFT_BOOST_DURATION,
   DRIFT_BOOST_THRESHOLD,
   DRIFT_CENTRIFUGAL_MULT,
@@ -49,7 +50,8 @@ import { isOffRoad, nextRouteId } from './engine/route';
 import { InputController } from './engine/input';
 import { clamp } from './engine/projection';
 import { renderFrame } from './engine/renderer';
-import { buildDemoTrack } from './engine/track';
+import { EXPECTED_SEGMENTS_PER_SECOND, generateCourse } from './engine/courseGen';
+import { buildDemoTrack, buildTrack, moveFinishLine } from './engine/track';
 import type { GameState, InputState, SpriteAtlas, Track } from './types';
 
 function bootstrap(): void {
@@ -78,7 +80,11 @@ function bootstrap(): void {
   applyResolution();
 
   const sprites = buildSpriteAtlas();
-  const track = buildDemoTrack();
+  // The hand-made course, used when no song was picked; song courses replace it per race
+  const defaultTrack = buildDemoTrack();
+  let track = defaultTrack;
+  /** The race's song, when the course was built for it: keeps the finish in step with it */
+  let songRace: { id: string; endsAt: number; startedAt: number | null } | null = null;
 
   const state: GameState = {
     routeId: 'trunk',
@@ -160,6 +166,11 @@ function bootstrap(): void {
   void spotify.start();
   const musicSelect = new MusicSelect();
 
+  /** Seconds of expected pace blended into the average early in the race */
+  const PACE_WARMUP = 10;
+  /** Segments: the finish stops moving once it's this close (just beyond the draw distance) */
+  const FINISH_LOCK = DRAW_DISTANCE + 30;
+
   /** Back to the grid: SELECT MUSIC first if Spotify is connected, otherwise the countdown */
   const toGrid = (withMusicSelect: boolean): void => {
     resetToGrid(state);
@@ -170,11 +181,64 @@ function bootstrap(): void {
     }
   };
 
+  /**
+   * Song courses: moves each branch's finish line so you reach it as the song ends, from
+   * the time left in the song and your average pace so far. The line only moves while it's
+   * out of sight; once it's within view it stays put.
+   */
+  const keepFinishWithSong = (nowS: number): void => {
+    if (!songRace) return;
+    if (state.phase !== 'racing') {
+      if (state.phase === 'finished') songRace = null; // done: replays keep this finish
+      return;
+    }
+    songRace.startedAt ??= nowS;
+    const elapsed = nowS - songRace.startedAt;
+    const playerSegs = state.position / SEGMENT_LENGTH;
+    const progress = state.routeId === 'trunk' ? playerSegs : track.routes.trunk.segments.length + playerSegs;
+    // Average pace so far, leaning on the expected pace for the first few seconds
+    const pace = (progress + EXPECTED_SEGMENTS_PER_SECOND * PACE_WARMUP) / (elapsed + PACE_WARMUP);
+
+    const song = spotify.track?.id === songRace.id && spotify.status === 'playing' ? spotify.track : null;
+    const remaining = Math.max(
+      0,
+      song ? (song.durationMs - spotify.positionMs(performance.now())) / 1000 : songRace.endsAt - nowS,
+    );
+
+    for (const id of ['forest', 'beach'] as const) {
+      const route = track.routes[id];
+      if (!route.finishRange || route.finishIndex === undefined) continue;
+      if (state.routeId !== 'trunk' && state.routeId !== id) continue;
+      const here = state.routeId === 'trunk' ? playerSegs - track.routes.trunk.segments.length : playerSegs;
+      const wanted = here + pace * remaining;
+      const ahead = route.finishIndex - here;
+      if (ahead > FINISH_LOCK && wanted - here > FINISH_LOCK && Math.abs(wanted - route.finishIndex) > 3) {
+        moveFinishLine(route, wanted);
+      }
+    }
+  };
+
   /** Plays the selected song on your Spotify app, then starts the countdown */
   const confirmMusic = async (): Promise<void> => {
     const picked = musicSelect.selectedTrack;
     if (!picked || !(await musicSelect.confirm()) || state.phase !== 'select') return;
+    const startedAt = performance.now() / 1000;
     spotify.expect(picked);
+
+    // Build this song's course: as long as the song, shaped by its tempo and mood
+    const features = await fetchTempo(picked.id).catch(() => null);
+    const course = generateCourse({
+      id: picked.id,
+      durationMs: picked.durationMs,
+      bpm: features?.bpm ?? musicSelect.bpmOf(picked.id),
+      energy: features?.energy ?? null,
+      danceability: features?.danceability ?? null,
+      valence: features?.valence ?? null,
+    });
+    track = buildTrack(course);
+    songRace = { id: picked.id, endsAt: startedAt + picked.durationMs / 1000, startedAt: null };
+    resetToGrid(state);
+    state.traffic = spawnTraffic(track);
     // The beat clock can use the song's BPM straight away
     tempoTrackId = picked.id;
     clock.setSong(musicSelect.bpmOf(picked.id));
@@ -255,8 +319,13 @@ function bootstrap(): void {
       else musicSelect.switchSource(direction === 'up' ? -1 : 1);
     },
     onBack: () => {
-      // Race without changing the music
+      // Race the hand-made course without changing the music
       if (state.phase === 'select') {
+        if (track !== defaultTrack) {
+          track = defaultTrack;
+          state.traffic = spawnTraffic(track);
+        }
+        songRace = null;
         state.phase = 'countdown';
         state.phaseTime = 0;
       }
@@ -290,6 +359,7 @@ function bootstrap(): void {
       stepSimulation(state, track, input.state, sprites, FIXED_DT);
       accumulator -= FIXED_DT;
     }
+    if (songRace) keepFinishWithSong(now / 1000);
 
     // --- Music beat sync ---
     // Song tempo: look it up when the Spotify track changes
