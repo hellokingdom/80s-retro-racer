@@ -42,6 +42,12 @@ src/
 3. **Add traffic cars & collisions** — store AI cars on segments (`seg.cars`), render them in the back-to-front sprite pass, and check lateral overlap.
 4. **Add checkpoints, timer & branching stages** — classic OutRun fork-in-the-road palette swaps.
 
-## Route
+## Course
 
-The track forks after Midtown Strip. Steer left for the Deep Forest route or right for the Miami Beach route; both rejoin before the finish. Autopilot takes the forest on odd laps and the beach on even laps.
+The course is fixed and written out by hand in `src/engine/course.ts`. Edit that file to change the layout.
+
+- Each run starts on the grid with a 3-second countdown under the START banner. The full course map is shown during the countdown.
+- The shared road runs to THE FORK. Steer onto the left road for the forest route or the right road for the beach route.
+- Each branch ends at a FINISH banner. Your time is shown, then press `Enter` to race again.
+- A minimap in the top-right corner shows where you are. Press `M` to toggle the full course map.
+- Autopilot takes the forest on one run and the beach on the next.

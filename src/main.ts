@@ -13,6 +13,7 @@ import {
   CAR_HEIGHT_SCALE,
   CAR_WIDTH_SCALE,
   CENTRIFUGAL_FORCE,
+  COUNTDOWN_SECONDS,
   DECEL,
   DRIFT_BOOST_DURATION,
   DRIFT_BOOST_THRESHOLD,
@@ -21,6 +22,7 @@ import {
   DRIFT_DRAG,
   DRIFT_MIN_SPEED_RATIO,
   DRIFT_STEER_MULT,
+  FINISH_HOLD_SECONDS,
   FIXED_DT,
   FORK_SEPARATION,
   MAX_SPEED,
@@ -74,7 +76,7 @@ function bootstrap(): void {
     position: 0,
     playerX: 0,
     lateralVelocity: 0,
-    speed: MAX_SPEED * 0.65,
+    speed: 0,
     steerAmount: 0,
     driftDir: 0,
     driftAngle: 0,
@@ -90,7 +92,11 @@ function bootstrap(): void {
     hillOffset: 0,
     time: 0,
     fps: 60,
-    lap: 1,
+    phase: 'countdown',
+    phaseTime: 0,
+    raceTime: 0,
+    runCount: 0,
+    showMap: false,
     autopilot: true,
   };
 
@@ -104,6 +110,13 @@ function bootstrap(): void {
     onToggleResolution: () => {
       resolution = resolution === 'high' ? 'low' : 'high';
       applyResolution();
+    },
+    onToggleMap: () => {
+      state.showMap = !state.showMap;
+    },
+    onRestart: () => {
+      if (state.phase === 'finished') state.runCount += 1;
+      resetToGrid(state);
     },
   });
 
@@ -141,6 +154,28 @@ function bootstrap(): void {
   requestAnimationFrame(frame);
 }
 
+/** Puts the car back on the starting grid for a new run. */
+function resetToGrid(state: GameState): void {
+  state.routeId = 'trunk';
+  state.forkChoice = 'beach';
+  state.position = 0;
+  state.playerX = 0;
+  state.lateralVelocity = 0;
+  state.speed = 0;
+  state.steerAmount = 0;
+  state.driftDir = 0;
+  state.driftAngle = 0;
+  state.visualYaw = 0;
+  state.visualYawVel = 0;
+  state.driftCharge = 0;
+  state.boostTimer = 0;
+  state.particles.length = 0;
+  state.skidMarks.length = 0;
+  state.phase = 'countdown';
+  state.phaseTime = 0;
+  state.raceTime = 0;
+}
+
 function stepSimulation(
   state: GameState,
   track: Track,
@@ -149,16 +184,28 @@ function stepSimulation(
   dt: number,
 ): void {
   state.time += dt;
+  state.phaseTime += dt;
+
+  // --- 0. Race flow: grid countdown -> racing -> finished -> back to the grid ---
+  if (state.phase === 'countdown' && state.phaseTime >= COUNTDOWN_SECONDS) {
+    state.phase = 'racing';
+    state.phaseTime = 0;
+  } else if (state.phase === 'racing') {
+    state.raceTime += dt;
+  } else if (state.phase === 'finished' && state.autopilot && state.phaseTime >= FINISH_HOLD_SECONDS) {
+    state.runCount += 1;
+    resetToGrid(state);
+  }
 
   const route = track.routes[state.routeId];
   const segIndex = Math.floor(state.position / SEGMENT_LENGTH) % route.segments.length;
   const currentSegment = route.segments[segIndex];
 
   // At the fork the road ahead follows whichever side the player leans to
-  // (autopilot alternates: forest on odd laps, beach on even laps)
+  // (autopilot alternates: forest on even-numbered runs, beach on odd)
   if (state.routeId === 'trunk' && currentSegment.fork > 0.25) {
     if (state.autopilot) {
-      state.forkChoice = state.lap % 2 === 1 ? 'forest' : 'beach';
+      state.forkChoice = state.runCount % 2 === 0 ? 'forest' : 'beach';
     } else if (state.playerX < -0.5) {
       state.forkChoice = 'forest';
     } else if (state.playerX > 0.5) {
@@ -246,7 +293,12 @@ function stepSimulation(
   const boosting = state.boostTimer > 0;
   const topSpeed = boosting ? BOOST_MAX_SPEED : MAX_SPEED;
 
-  if (state.autopilot) {
+  if (state.phase === 'countdown') {
+    state.speed = 0;
+  } else if (state.phase === 'finished') {
+    // Roll to a stop on the run-off
+    state.speed = Math.max(0, state.speed - MAX_SPEED * 0.6 * dt);
+  } else if (state.autopilot) {
     state.speed += (autopilotTargetSpeed - state.speed) * Math.min(1, dt * 2.2);
   } else if (boosting) {
     state.speed += BOOST_ACCEL * dt;
@@ -276,13 +328,28 @@ function stepSimulation(
 
   state.position += state.speed * dt;
   while (state.position >= track.routes[state.routeId].length) {
-    state.position -= track.routes[state.routeId].length;
-    if (state.routeId === 'merge') {
-      state.lap += 1;
+    const next = nextRouteId(state.routeId, state.forkChoice);
+    if (!next) {
+      // End of the run-off: park at the end of the road
+      state.position = track.routes[state.routeId].length - 1;
+      state.speed = 0;
+      break;
     }
-    state.routeId = nextRouteId(state.routeId, state.forkChoice);
+    state.position -= track.routes[state.routeId].length;
+    state.routeId = next;
     // New road's centre line may be shifted sideways; keep the car where it is in the world
     state.playerX -= track.routes[state.routeId].segments[0].lateral;
+  }
+
+  const finishIndex = track.routes[state.routeId].finishIndex;
+  if (
+    state.phase === 'racing' &&
+    finishIndex !== undefined &&
+    state.position >= finishIndex * SEGMENT_LENGTH
+  ) {
+    state.phase = 'finished';
+    state.phaseTime = 0;
+    state.boostTimer = 0;
   }
 
   // --- 4. Lateral Steering, Drift Arc & Centrifugal Momentum ---

@@ -4,6 +4,8 @@ export interface InputCallbacks {
   onToggleAutopilot?: () => void;
   onToggleScanlines?: () => void;
   onToggleResolution?: () => void;
+  onToggleMap?: () => void;
+  onRestart?: () => void;
 }
 
 export class InputController {
@@ -37,6 +39,10 @@ export class InputController {
         this.callbacks.onToggleScanlines?.();
       } else if (event.code === 'KeyR') {
         this.callbacks.onToggleResolution?.();
+      } else if (event.code === 'KeyM') {
+        this.callbacks.onToggleMap?.();
+      } else if (event.code === 'Enter') {
+        this.callbacks.onRestart?.();
       }
     }
 

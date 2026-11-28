@@ -69,3 +69,8 @@ export const FORK_SEPARATION = 1.7;
 
 /** Default distance of the shoreline from the road centre, in road half-widths */
 export const SEA_EDGE = 3.4;
+
+/** Grid countdown before GO, in seconds */
+export const COUNTDOWN_SECONDS = 3;
+/** Results card stays up this long before the demo restarts on its own */
+export const FINISH_HOLD_SECONDS = 6;

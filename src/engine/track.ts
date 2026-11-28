@@ -9,8 +9,10 @@ import type {
 } from '../types';
 import { FORK_SEPARATION, ROAD_HALF_WIDTH, RUMBLE_LENGTH, SEA_EDGE, SEGMENT_LENGTH } from './constants';
 import { easeIn, easeInOut, easeOut } from './projection';
+import { COURSE, START_LINE_SEGMENT } from './course';
+import type { CourseStep } from './course';
 
-type ZoneId =
+export type ZoneId =
   | 'oceanDrive'
   | 'palmCanopy'
   | 'neonCorridor'
@@ -173,6 +175,8 @@ function rand(seed: number): number {
 class TrackBuilder {
   private readonly segments: RoadSegment[] = [];
   private readonly spans: ZoneSpan[] = [];
+  private readonly lineSprites: Array<{ index: number; banner: 'startBanner' | 'finishBanner' }> = [];
+  private finishIndex?: number;
 
   constructor(
     private readonly routeId: RouteId,
@@ -275,6 +279,7 @@ class TrackBuilder {
       waterSide: zone.waterSide ?? 0,
       waterEdge: SEA_EDGE,
       foggy: zone.foggy ?? false,
+      checker: false,
       sprites: [],
     });
   }
@@ -807,14 +812,51 @@ class TrackBuilder {
     }
   }
 
-  build(options: { startFinish?: boolean } = {}): Route {
-    // Start/finish neon archway pillars
-    if (options.startFinish) {
-      for (const idx of [2, 6]) {
-        this.addSprite(idx, { kind: 'column', offset: -1.36, scale: 1.2 });
-        this.addSprite(idx, { kind: 'column', offset: 1.36, scale: 1.2 });
+  /** Chequered line across the road with an overhead banner. */
+  markLine(index: number, banner: 'startBanner' | 'finishBanner'): this {
+    for (const i of [index, index + 1]) {
+      if (this.segments[i]) this.segments[i].checker = true;
+    }
+    this.lineSprites.push({ index, banner });
+    return this;
+  }
+
+  /** Finish straight: run-in, line, then a straight run-off to stop on. */
+  addFinish(zoneId: ZoneId, lead: number, runoff: number): this {
+    this.addSection(zoneId, 0, lead, 0, 0, 0);
+    this.finishIndex = this.segments.length;
+    this.addSection(zoneId, 0, runoff, 0, 0, 0);
+    return this.markLine(this.finishIndex, 'finishBanner');
+  }
+
+  /** Lays out a list of course steps from course.ts. */
+  addSteps(steps: CourseStep[]): this {
+    for (const step of steps) {
+      switch (step.type) {
+        case 'section':
+          this.addSection(step.zone, step.enter, step.hold, step.leave, step.curve, step.hill);
+          break;
+        case 'approach': {
+          const startIdx = this.segments.length;
+          this.addApproach(step.zone, step.shapes, step);
+          if (step.sea) {
+            const { side, from, to, farEdge } = step.sea;
+            this.bringInSea(side, startIdx + from, startIdx + to, farEdge);
+          }
+          break;
+        }
+        case 'fork':
+          this.addForkZone();
+          break;
+        case 'finish':
+          this.addFinish(step.zone, step.lead, step.runoff);
+          break;
       }
     }
+    return this;
+  }
+
+  build(): Route {
 
     // Populate each distinct zone along the highway
     for (const span of this.spans) {
@@ -822,6 +864,14 @@ class TrackBuilder {
     }
 
     this.regularizeRoadsideTrees();
+
+    // Keep the start/finish area clear so the banner and line read cleanly
+    for (const { index, banner } of this.lineSprites) {
+      for (let i = Math.max(0, index - 3); i <= index + 3 && i < this.segments.length; i++) {
+        this.segments[i].sprites = this.segments[i].sprites.filter((sp) => Math.abs(sp.offset) > 2.2);
+      }
+      this.addSprite(index, { kind: banner, offset: 0, scale: 1 });
+    }
 
     // Bake each road's sideways shift into its world-space points
     for (let j = 0; j < this.segments.length; j++) {
@@ -835,6 +885,7 @@ class TrackBuilder {
       id: this.routeId,
       segments: this.segments,
       length: this.segments.length * SEGMENT_LENGTH,
+      finishIndex: this.finishIndex,
     };
   }
 
@@ -891,80 +942,22 @@ class TrackBuilder {
 }
 
 /**
- * Branching Miami highway:
- *   trunk:  Ocean Drive -> Palm Canopy -> Neon Causeway x2 -> Palm Canopy -> Midtown Strip -> THE FORK
- *   left:   Forest Road -> Blossom Hills -> Cypress Ridge x2 -> Deep Forest x4
- *   right:  Coast Road -> Miami Beach x6
- *   merge:  Neon Causeway -> Palm Canopy -> Sunset Promenade -> back to the start
- * Every route's hills are balanced so branches join with matching heights.
+ * Builds the fixed course defined in course.ts:
+ * start -> trunk -> fork -> (forest | beach) -> finish.
  */
 export function buildDemoTrack(): Track {
-  const U = SEGMENT_LENGTH;
-
-  // Merge heights: Neon (+24), Palm (-6), Sunset (-8) must land on y = 0 to loop
-  const mergeStartY = -(24 - 6 - 8) * U;
-
-  const trunk = new TrackBuilder('trunk', 0);
-  trunk.addSection('oceanDrive', 25, 45, 25, 0, 14);
-  trunk.addSection('palmCanopy', 30, 55, 30, 3.2, -26);
-  trunk.addSection('neonCorridor', 20, 26, 20, -2.0, 28);
-  trunk.addSection('neonCorridor', 20, 26, 20, 2.4, -30);
-  trunk.addSection('palmCanopy', 30, 55, 30, -3.0, -8);
-  trunk.addSection('midtownStrip', 22, 42, 22, 2.2, 24);
-  trunk.addForkZone();
+  const trunk = new TrackBuilder('trunk', 0).addSteps(COURSE.trunk);
+  trunk.markLine(START_LINE_SEGMENT, 'startBanner');
   const forkY = trunk.currentY();
 
-  // Left: forest
-  const forest = new TrackBuilder('forest', forkY);
-  // Bends away to the left through open meadow before the forest proper
-  forest.addApproach(
-    'forestApproach',
-    [
-      [60, 90, 60, -1.4, 6],
-      [50, 110, 60, 0.9, -4],
-    ],
-    { midLight: '#4a7a3c', midDark: '#3d6832', toLight: '#1c5e45', toDark: '#154b37' },
-  );
-  forest.addSection('blossomHills', 35, 65, 35, -4.0, 42);
-  forest.addSection('cypressCanyon', 25, 38, 25, 3.6, -24);
-  forest.addSection('cypressCanyon', 25, 38, 25, -3.4, -20);
-  forest.addSection('deepForest', 30, 50, 30, 3.0, 12);
-  forest.addSection('deepForest', 30, 55, 30, -3.4, -10);
-  forest.addSection('deepForest', 30, 55, 30, 2.8, 8);
-  forest.addSectionToY('deepForest', 30, 50, 30, 2.6, mergeStartY);
-  forest.peelFrom(-1);
-
-  // Right: beach
-  const beach = new TrackBuilder('beach', forkY);
-  // Bends away to the right through coastal scrub; the sea rises into view
-  beach.addApproach(
-    'coastApproach',
-    [
-      [60, 90, 60, 1.4, -4],
-      [50, 110, 60, -0.9, 2],
-    ],
-    { midLight: '#8f9a5e', midDark: '#7d8851', toLight: '#ecd092', toDark: '#dfc07f' },
-  );
-  beach.bringInSea(1, 150, 430, 18);
-  beach.addSection('miamiBeach', 30, 55, 30, 2.0, 4);
-  beach.addSection('miamiBeach', 30, 55, 30, -2.4, -6);
-  beach.addSection('miamiBeach', 30, 55, 30, 3.0, 6);
-  beach.addSection('miamiBeach', 30, 55, 30, -2.0, -4);
-  beach.addSection('miamiBeach', 30, 55, 30, 2.8, 4);
-  beach.addSectionToY('miamiBeach', 30, 55, 30, 2.6, mergeStartY);
-  beach.peelFrom(1);
-
-  const merge = new TrackBuilder('merge', mergeStartY);
-  merge.addSection('neonCorridor', 20, 26, 20, 2.0, 24);
-  merge.addSection('palmCanopy', 30, 55, 30, -3.0, -6);
-  merge.addSection('sunsetPromenade', 25, 45, 25, 0, -8);
+  const forest = new TrackBuilder('forest', forkY).addSteps(COURSE.forest).peelFrom(-1);
+  const beach = new TrackBuilder('beach', forkY).addSteps(COURSE.beach).peelFrom(1);
 
   return {
     routes: {
-      trunk: trunk.build({ startFinish: true }),
+      trunk: trunk.build(),
       forest: forest.build(),
       beach: beach.build(),
-      merge: merge.build(),
     },
   };
 }

@@ -5,6 +5,7 @@ import {
   CAMERA_HEIGHT,
   CAR_HEIGHT_SCALE,
   CAR_WIDTH_SCALE,
+  COUNTDOWN_SECONDS,
   DRAW_DISTANCE,
   DRIFT_BOOST_THRESHOLD,
   FORK_SEPARATION,
@@ -18,6 +19,7 @@ import {
   SPRITE_WORLD_SCALE,
 } from './constants';
 import { getAtmosphere } from './daynight';
+import { drawCourseMap, getCourseMap } from './minimap';
 import { segmentAt } from './route';
 import type { Atmosphere } from './daynight';
 import { clamp, lerp, projectPoint } from './projection';
@@ -29,7 +31,7 @@ import { clamp, lerp, projectPoint } from './projection';
  * 3. Undulating road rendered by slicing horizontal strips from the road sprite
  * 4. Perspective-scaled roadside sprites clipped behind hills
  * 5. Tire skid marks, smoke, high-detail 3D-rotated car sprite, brake glow & boost flames
- * 6. Retro arcade HUD with speed, gear, lap, drift/turbo gauge, and FPS counter
+ * 6. Retro arcade HUD with speed, gear, race clock, drift/turbo gauge, FPS, minimap
  */
 export function renderFrame(
   ctx: CanvasRenderingContext2D,
@@ -123,7 +125,9 @@ export function renderFrame(
   };
 
   const startCursor: Cursor = { curveX: 0, curveDx: -(baseSegment.curve * basePercent), maxY: SCREEN_HEIGHT };
-  const chosen = (n: number): RoadSegment => segmentAt(track, state.routeId, baseIndex + n, state.forkChoice);
+  const chosen = (n: number): RoadSegment | undefined =>
+    segmentAt(track, state.routeId, baseIndex + n, state.forkChoice);
+  const chosenSeg = (n: number): RoadSegment => chosen(n) ?? baseSegment;
 
   // Followed road's curve offset at every distance ahead, so the other branch can be placed relative to it
   const chosenX: number[] = [];
@@ -157,7 +161,7 @@ export function renderFrame(
       (n) => alt[n - junctionN],
       fromN,
       sharedCursor,
-      { side: altSide, partner: (n) => chosen(n) },
+      { side: altSide, partner: chosenSeg },
       (n, seg) => {
         // Followed road's centre, plus how far the two branches' curves have pulled apart
         // since the junction, plus the side-by-side separation (which keeps widening)
@@ -165,7 +169,7 @@ export function renderFrame(
         const at = (j: number, nn: number): number =>
           (chosenX[nn] ?? 0) +
           (rel[j] ?? rel[rel.length - 1]) +
-          (chosen(nn).lateral + altSide * separation(j)) * ROAD_HALF_WIDTH;
+          (chosenSeg(nn).lateral + altSide * separation(j)) * ROAD_HALF_WIDTH;
         // projectPoint adds world.x back on, so return only the offset beyond it
         return [at(k, n) - seg.p1.world.x, at(k + 1, n + 1) - seg.p2.world.x];
       },
@@ -218,8 +222,15 @@ export function renderFrame(
   ctx.fillStyle = atmosphere.tint;
   ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
 
-  // 6. Retro Arcade HUD (with current highway zone indicator)
+  // 6. Retro Arcade HUD (with current highway zone indicator), minimap, race overlays
   renderHud(ctx, state, baseSegment.zoneName);
+  const courseMap = getCourseMap(track);
+  if (state.showMap || state.phase === 'countdown') {
+    drawCourseMap(ctx, courseMap, state, 'full');
+  } else {
+    drawCourseMap(ctx, courseMap, state, 'mini');
+  }
+  renderRaceOverlay(ctx, state);
 }
 
 /** Trees are drawn larger than their base sprite: taller than wide so they tower over the road. */
@@ -421,6 +432,18 @@ function renderRoadSegmentFromSprite(
         );
       }
     }
+
+    // Chequered start / finish line: two rows of squares across the asphalt
+    if (seg.checker) {
+      const cols = 14;
+      const left = centerX - halfRoadW * ASPHALT_RATIO;
+      const cw = (halfRoadW * ASPHALT_RATIO * 2) / cols;
+      const row = (t < 0.5 ? 0 : 1) + (seg.index % 2);
+      for (let c = 0; c < cols; c++) {
+        ctx.fillStyle = (c + row) % 2 === 0 ? '#f8f6ff' : '#14101f';
+        ctx.fillRect(left + c * cw, y, cw + 0.5, 1);
+      }
+    }
   }
 }
 
@@ -594,6 +617,64 @@ function renderPlayerCar(
   }
 }
 
+export function formatRaceTime(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const sec = Math.floor(seconds % 60);
+  const cs = Math.floor((seconds * 100) % 100);
+  return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+}
+
+/** Big arcade countdown ("3 2 1 GO!") and the finish results card. */
+function renderRaceOverlay(ctx: CanvasRenderingContext2D, state: GameState): void {
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  if (state.phase === 'countdown') {
+    const left = COUNTDOWN_SECONDS - state.phaseTime;
+    const label = left > 0 ? String(Math.ceil(left)) : '';
+    if (label) {
+      const pulse = 1 + (Math.ceil(left) - left) * 0.35;
+      ctx.font = `bold ${Math.round(96 * pulse)}px ui-monospace, Menlo, Consolas, monospace`;
+      ctx.fillStyle = '#0d0424';
+      ctx.fillText(label, SCREEN_WIDTH / 2 + 5, SCREEN_HEIGHT - 72 + 5);
+      ctx.fillStyle = '#ffe96b';
+      ctx.fillText(label, SCREEN_WIDTH / 2, SCREEN_HEIGHT - 72);
+    }
+  } else if (state.phase === 'racing' && state.raceTime < 1.0) {
+    ctx.font = 'bold 110px ui-monospace, Menlo, Consolas, monospace';
+    ctx.fillStyle = '#0d0424';
+    ctx.fillText('GO!', SCREEN_WIDTH / 2 + 5, SCREEN_HEIGHT / 2 - 40 + 5);
+    ctx.fillStyle = '#5cff9d';
+    ctx.fillText('GO!', SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 - 40);
+  } else if (state.phase === 'finished') {
+    const w = 440;
+    const h = 170;
+    const x = SCREEN_WIDTH / 2 - w / 2;
+    const y = SCREEN_HEIGHT / 2 - h / 2 - 50;
+    ctx.fillStyle = 'rgba(10, 6, 22, 0.82)';
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = '#ff2a85';
+    ctx.fillRect(x, y, w, 4);
+    ctx.fillStyle = '#2cf6ff';
+    ctx.fillRect(x, y + h - 4, w, 4);
+
+    ctx.font = 'bold 54px ui-monospace, Menlo, Consolas, monospace';
+    ctx.fillStyle = '#ffe96b';
+    ctx.fillText('FINISH', SCREEN_WIDTH / 2, y + 44);
+    ctx.font = 'bold 30px ui-monospace, Menlo, Consolas, monospace';
+    ctx.fillStyle = '#f8f3ff';
+    ctx.fillText(formatRaceTime(state.raceTime), SCREEN_WIDTH / 2, y + 92);
+    ctx.font = 'bold 16px ui-monospace, Menlo, Consolas, monospace';
+    ctx.fillStyle = state.routeId === 'forest' ? '#5cff9d' : '#2cf6ff';
+    ctx.fillText(state.routeId === 'forest' ? 'FOREST ROUTE' : 'BEACH ROUTE', SCREEN_WIDTH / 2, y + 124);
+    ctx.fillStyle = 'rgba(243, 234, 255, 0.7)';
+    ctx.fillText('ENTER TO RACE AGAIN', SCREEN_WIDTH / 2, y + 148);
+  }
+
+  ctx.textAlign = 'left';
+  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace';
+}
+
 function renderHud(ctx: CanvasRenderingContext2D, state: GameState, zoneName: string): void {
   const kmh = Math.round((state.speed / MAX_SPEED) * 290);
   const gear = kmh < 45 ? 1 : kmh < 105 ? 2 : kmh < 170 ? 3 : kmh < 235 ? 4 : 5;
@@ -613,9 +694,11 @@ function renderHud(ctx: CanvasRenderingContext2D, state: GameState, zoneName: st
   ctx.fillStyle = '#ffe96b';
   ctx.fillText(`G${gear}`, 196, 22);
 
-  // Lap counter
+  // Race clock
   ctx.fillStyle = '#ff4fa3';
-  ctx.fillText(`LAP ${state.lap}`, 248, 22);
+  ctx.font = 'bold 18px ui-monospace, Menlo, Consolas, monospace';
+  ctx.fillText(formatRaceTime(state.raceTime), 232, 22);
+  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace';
 
   // Drift / Boost Gauge Bar
   const barX = 342;
@@ -669,7 +752,7 @@ function renderHud(ctx: CanvasRenderingContext2D, state: GameState, zoneName: st
   ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace';
 
   // Prompt when stopped in manual mode
-  if (!state.autopilot && state.speed < 200) {
+  if (!state.autopilot && state.phase === 'racing' && state.speed < 200) {
     if (Math.floor(state.time * 2.5) % 2 === 0) {
       ctx.fillStyle = 'rgba(10, 6, 22, 0.74)';
       ctx.fillRect(SCREEN_WIDTH / 2 - 210, SCREEN_HEIGHT / 2 - 40, 420, 44);

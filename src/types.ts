@@ -47,6 +47,8 @@ export type RoadsideSpriteKind =
   | 'chevronRight'
   | 'column'
   | 'forkGantry'
+  | 'startBanner'
+  | 'finishBanner'
   | 'beachUmbrella'
   | 'lifeguardTower';
 
@@ -83,11 +85,13 @@ export interface RoadSegment {
   waterEdge: number;
   /** Misty forest zone (drives fog overlay) */
   foggy: boolean;
+  /** Chequered start/finish line painted across the road */
+  checker: boolean;
   sprites: RoadsideSprite[];
 }
 
-/** Track is a graph of routes: trunk -> (forest | beach) -> merge -> trunk */
-export type RouteId = 'trunk' | 'forest' | 'beach' | 'merge';
+/** Course is a set of routes: trunk -> (forest | beach), each branch ends at a finish line */
+export type RouteId = 'trunk' | 'forest' | 'beach';
 export type ForkChoice = 'forest' | 'beach';
 
 export interface Route {
@@ -95,6 +99,8 @@ export interface Route {
   segments: RoadSegment[];
   /** Length in world Z units */
   length: number;
+  /** Segment index of the finish line (branches only) */
+  finishIndex?: number;
 }
 
 export interface Track {
@@ -172,8 +178,16 @@ export interface GameState {
   time: number;
   /** Smoothed frames per second */
   fps: number;
-  /** Completed laps */
-  lap: number;
+  /** Race flow: grid countdown, racing, then finished (results, then back to the grid) */
+  phase: 'countdown' | 'racing' | 'finished';
+  /** Seconds spent in the current phase */
+  phaseTime: number;
+  /** Race clock (seconds since GO) */
+  raceTime: number;
+  /** Completed runs; autopilot alternates forest / beach on this */
+  runCount: number;
+  /** Full-screen course map toggle */
+  showMap: boolean;
   /** Demo autopilot mode so the undulating road can be previewed hands-free */
   autopilot: boolean;
 }

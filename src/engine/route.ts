@@ -1,31 +1,28 @@
 import { FORK_SEPARATION } from './constants';
 import type { ForkChoice, RoadSegment, RouteId, Track } from '../types';
 
-/** Which route follows `id`. Only the trunk end is a real choice. */
-export function nextRouteId(id: RouteId, choice: ForkChoice): RouteId {
-  switch (id) {
-    case 'trunk':
-      return choice;
-    case 'forest':
-    case 'beach':
-      return 'merge';
-    case 'merge':
-      return 'trunk';
-  }
+/** Which route follows `id`: the trunk leads to the chosen branch, branches end the course. */
+export function nextRouteId(id: RouteId, choice: ForkChoice): RouteId | null {
+  return id === 'trunk' ? choice : null;
 }
 
-/** Segment `index` along `routeId`, continuing through following routes if it overruns. */
+/**
+ * Segment `index` along `routeId`, continuing onto the chosen branch if it runs past
+ * the trunk. Undefined past the end of the course.
+ */
 export function segmentAt(
   track: Track,
   routeId: RouteId,
   index: number,
   choice: ForkChoice,
-): RoadSegment {
+): RoadSegment | undefined {
   let route = track.routes[routeId];
   let i = index;
   while (i >= route.segments.length) {
     i -= route.segments.length;
-    route = track.routes[nextRouteId(route.id, choice)];
+    const next = nextRouteId(route.id, choice);
+    if (!next) return undefined;
+    route = track.routes[next];
   }
   return route.segments[i];
 }

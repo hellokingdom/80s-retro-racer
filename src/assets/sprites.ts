@@ -965,6 +965,64 @@ function createForkGantrySprite(): HTMLCanvasElement {
   return canvas;
 }
 
+/**
+ * Overhead start / finish banner spanning one road (legs sit just outside the kerbs).
+ * Same scale as the fork gantry: ~242 px per road half-width.
+ */
+function createLineBannerSprite(label: string, accent: string): HTMLCanvasElement {
+  const width = 780;
+  const height = 430;
+  const [canvas, ctx] = createCanvas(width, height);
+
+  // Legs with neon bases
+  for (const lx of [10, width - 46]) {
+    ctx.fillStyle = '#1a1230';
+    ctx.fillRect(lx, 30, 36, height - 30);
+    ctx.fillStyle = '#4a3a78';
+    ctx.fillRect(lx + 6, 30, 10, height - 30);
+    ctx.fillStyle = accent;
+    ctx.fillRect(lx - 6, height - 24, 48, 24);
+  }
+
+  // Banner board
+  const bx = 20;
+  const by = 20;
+  const bw = width - 40;
+  const bh = 190;
+  ctx.fillStyle = '#0a0618';
+  ctx.fillRect(bx - 6, by - 6, bw + 12, bh + 12);
+
+  // Chequered top and bottom bands
+  const sq = 22;
+  for (const [y0, rows] of [[by, 2], [by + bh - sq * 2, 2]] as const) {
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c * sq < bw; c++) {
+        ctx.fillStyle = (r + c) % 2 === 0 ? '#f8f6ff' : '#14101f';
+        ctx.fillRect(bx + c * sq, y0 + r * sq, Math.min(sq, bw - c * sq), sq);
+      }
+    }
+  }
+
+  // Centre panel with neon text
+  const py = by + sq * 2;
+  const ph = bh - sq * 4;
+  ctx.fillStyle = '#160b2a';
+  ctx.fillRect(bx, py, bw, ph);
+  ctx.fillStyle = accent;
+  ctx.fillRect(bx, py, bw, 4);
+  ctx.fillRect(bx, py + ph - 4, bw, 4);
+
+  ctx.font = 'bold 84px ui-monospace, Menlo, Consolas, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = accent;
+  ctx.fillText(label, width / 2 + 4, py + ph / 2 + 4);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(label, width / 2, py + ph / 2);
+
+  return canvas;
+}
+
 /** Striped beach umbrella on a towel */
 function createBeachUmbrellaSprite(): HTMLCanvasElement {
   const width = 96;
@@ -1082,6 +1140,8 @@ export function buildSpriteAtlas(): SpriteAtlas {
     chevronRight: createChevronSprite('right'),
     column: createColumnSprite(),
     forkGantry: createForkGantrySprite(),
+    startBanner: createLineBannerSprite('START', '#2cf6ff'),
+    finishBanner: createLineBannerSprite('FINISH', '#ff2a85'),
     beachUmbrella: createBeachUmbrellaSprite(),
     lifeguardTower: createLifeguardTowerSprite(),
   };

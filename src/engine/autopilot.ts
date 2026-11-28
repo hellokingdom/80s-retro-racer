@@ -51,7 +51,7 @@ export function computeAutopilot(state: GameState, track: Track): AutopilotComma
   let peak = 0;
   let peakScore = 0;
   for (let n = 0; n < LOOK_AHEAD_SEGMENTS; n++) {
-    const c = segmentAt(track, state.routeId, baseIndex + n, state.forkChoice).curve;
+    const c = segmentAt(track, state.routeId, baseIndex + n, state.forkChoice)?.curve ?? 0;
     const score = Math.abs(c) * (1 - 0.55 * (n / LOOK_AHEAD_SEGMENTS));
     if (score > peakScore) {
       peakScore = score;
