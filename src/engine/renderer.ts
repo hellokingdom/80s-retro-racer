@@ -604,7 +604,8 @@ function renderBackdrop(
 ): void {
   const horizonY = Math.round(SCREEN_HEIGHT * 0.5 + horizonShift);
   const boost = superBoost(state);
-  const pulse = Math.min(1.5, state.beatPulse * (1 + SUPER_BEAT_BOOST * boost));
+  // Music pulses on the backdrop only run in super points mode (and fade out with it)
+  const pulse = Math.min(1.5, state.beatPulse * (1 + SUPER_BEAT_BOOST) * boost);
 
   const sky = ctx.createLinearGradient(0, 0, 0, Math.max(80, horizonY + 48));
   sky.addColorStop(0, atmosphere.skyTop);
