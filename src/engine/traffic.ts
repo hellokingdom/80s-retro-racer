@@ -48,6 +48,7 @@ function placeAt(track: Track, car: TrafficCar, progress: number, choices: ForkC
   car.speed = MAX_SPEED * (MIN_SPEED + Math.random() * (MAX_SPEED_SHARE - MIN_SPEED));
   car.choices = choices;
   car.ahead = true;
+  car.model = Math.random() < 0.5 ? 'green' : 'white';
   car.route = 'trunk';
   car.z = progress;
   followRoad(track, car);
@@ -57,7 +58,7 @@ function placeAt(track: Track, car: TrafficCar, progress: number, choices: ForkC
 export function spawnTraffic(track: Track): TrafficCar[] {
   const cars: TrafficCar[] = [];
   for (let i = 0; i < TRAFFIC_COUNT; i++) {
-    const car: TrafficCar = { route: 'trunk', z: 0, lane: 0, speed: 0, choices: [], ahead: true };
+    const car: TrafficCar = { route: 'trunk', z: 0, lane: 0, speed: 0, choices: [], model: 'white', ahead: true };
     const ahead = GRID_CLEAR + ((RESPAWN_AHEAD_MAX - GRID_CLEAR) * (i + Math.random())) / TRAFFIC_COUNT;
     placeAt(track, car, ahead * SEGMENT_LENGTH, [randomChoice(), randomChoice(), randomChoice()]);
     cars.push(car);

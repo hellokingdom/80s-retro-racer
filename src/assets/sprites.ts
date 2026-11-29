@@ -1,6 +1,7 @@
 import type { CollectibleKind, RoadsideSpriteKind, SpriteAtlas } from '../types';
 import { AUTUMN_TREE_KINDS, ROAD_SPRITE_WIDTH_RATIO, SCREEN_WIDTH } from '../engine/constants';
 import { buildCarSpriteSet, buildWhiteCarSpriteSet } from './carSprite';
+import { buildGreenPorscheSpriteSet } from './porscheSprite';
 
 function createCanvas(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const canvas = document.createElement('canvas');
@@ -125,20 +126,45 @@ function createMountainsSprite(): HTMLCanvasElement {
   const height = 148;
   const [canvas, ctx] = createCanvas(width, height);
 
-  const ridge = (x: number, phase: number, amp1: number, amp2: number, base: number): number => {
-    const t = (x / width) * Math.PI * 2;
-    const h =
-      Math.abs(Math.sin(t * 2 + phase)) * amp1 +
-      Math.abs(Math.cos(t * 5 - phase)) * amp2 +
-      Math.sin(t * 9 + phase) * 6;
-    return Math.round(base - h);
+  // Jagged ridge lines: midpoint displacement on a wrapping array (so the range tiles),
+  // joined with straight lines so the peaks come out sharp and angular
+  const makeRidge = (seed: number, amp: number, base: number): ((x: number) => number) => {
+    const N = 64;
+    let s = seed;
+    const rnd = (): number => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+    const h = new Array<number>(N).fill(0);
+    for (let i = 0; i < N; i += 16) h[i] = rnd();
+    let disp = 0.5;
+    for (let step = 8; step >= 1; step /= 2) {
+      for (let i = 0; i < N; i += step * 2) {
+        const a = h[i];
+        const b = h[(i + step * 2) % N];
+        h[i + step] = (a + b) / 2 + (rnd() - 0.5) * 2 * disp;
+      }
+      disp *= 0.72;
+    }
+    // Ridged: fold the values so every summit is a sharp point and every valley a sharp notch
+    for (let i = 0; i < N; i++) h[i] = 1 - Math.abs(h[i] * 2 - 1);
+    const lo = Math.min(...h);
+    const hi = Math.max(...h);
+    return (x: number): number => {
+      const f = ((x / width) * N) % N;
+      const i = Math.floor(f);
+      const v = h[i] + (h[(i + 1) % N] - h[i]) * (f - i);
+      return Math.round(base - ((v - lo) / (hi - lo)) * amp);
+    };
   };
+  const backRidge = makeRidge(7, 96, height - 18);
+  const frontRidge = makeRidge(31, 70, height - 6);
 
   ctx.fillStyle = '#3c1659';
   ctx.beginPath();
   ctx.moveTo(0, height);
   for (let x = 0; x <= width; x += 2) {
-    ctx.lineTo(x, ridge(x, 0.4, 68, 28, height - 20));
+    ctx.lineTo(x, backRidge(x));
   }
   ctx.lineTo(width, height);
   ctx.closePath();
@@ -148,7 +174,7 @@ function createMountainsSprite(): HTMLCanvasElement {
   ctx.beginPath();
   ctx.moveTo(0, height);
   for (let x = 0; x <= width; x += 2) {
-    ctx.lineTo(x, ridge(x, 2.1, 48, 24, height - 8));
+    ctx.lineTo(x, frontRidge(x));
   }
   ctx.lineTo(width, height);
   ctx.closePath();
@@ -156,7 +182,7 @@ function createMountainsSprite(): HTMLCanvasElement {
 
   ctx.fillStyle = '#ff4fa3';
   for (let x = 0; x < width; x += 2) {
-    const y = ridge(x, 2.1, 48, 24, height - 8);
+    const y = frontRidge(x);
     ctx.fillRect(x, y, 2, 2);
   }
 
@@ -2472,6 +2498,7 @@ export function buildSpriteAtlas(): SpriteAtlas {
     hills: createHillsSprite(),
     car,
     trafficCar: buildWhiteCarSpriteSet(car),
+    trafficCarGreen: buildGreenPorscheSpriteSet(),
     props,
     propVariants,
     propGlow,

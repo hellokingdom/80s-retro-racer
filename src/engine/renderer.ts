@@ -710,12 +710,12 @@ function renderTraffic(
   sprites: SpriteAtlas,
   state: GameState,
 ): void {
-  const set = sprites.trafficCar
   const wheelFrame: 0 | 1 = Math.floor(state.time * 14) % 2 === 0 ? 0 : 1
   // Nearest last, within this segment
   const ordered = cars.length > 1 ? [...cars].sort((a, b) => a.z - b.z) : cars
 
   for (const car of ordered) {
+    const set = car.model === 'green' ? sprites.trafficCarGreen : sprites.trafficCar
     const t = (car.z % SEGMENT_LENGTH) / SEGMENT_LENGTH
     const scale = lerp(seg.p1.screen.scale, seg.p2.screen.scale, t)
     if (scale <= 0 || seg.p1.camera.z <= CAMERA_DEPTH) continue
@@ -725,10 +725,18 @@ function renderTraffic(
     const side = car.choices[track.depth[car.route]] === 'left' ? -1 : 1
     const x = roadX + (car.lane + side * forkOffset(seg)) * roadW
 
-    // Seen from off to one side, show a little of the near flank
-    const view =
-      clamp(-(x - SCREEN_WIDTH / 2) / (SCREEN_WIDTH / 2), -1, 1) * 0.7
-    const frame = yawToFrameIndex(view, set.count)
+    // Turn the car to match what the camera sees: the road's heading here (so cars lean
+    // into bends with the road) minus the direction we're looking at it from (so a car
+    // off to one side shows its near flank)
+    const laneX = (car.lane + side * forkOffset(seg)) * ROAD_HALF_WIDTH
+    const camX = lerp(seg.p1.camera.x, seg.p2.camera.x, t) + laneX
+    const camZ = lerp(seg.p1.camera.z, seg.p2.camera.z, t)
+    const heading = Math.atan2(
+      seg.p2.camera.x - seg.p1.camera.x,
+      seg.p2.camera.z - seg.p1.camera.z,
+    )
+    const yaw = heading - Math.atan2(camX, camZ)
+    const frame = yawToFrameIndex(clamp(yaw / set.maxYawRad, -1, 1), set.count)
     const img = set.frames[frame][wheelFrame]
 
     const size = scale * CAMERA_HEIGHT

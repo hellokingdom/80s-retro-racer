@@ -244,6 +244,8 @@ export interface TrafficCar {
   speed: number;
   /** Which way it goes at each fork, by fork depth (first fork, second, third) */
   choices: ForkChoice[];
+  /** Which car it is: the white sports car or the green Porsche */
+  model: 'white' | 'green';
   /** Still in front of you (used to count overtakes) */
   ahead: boolean;
 }
@@ -445,6 +447,8 @@ export interface SpriteAtlas {
   car: CarSpriteSet;
   /** White version of the car for traffic */
   trafficCar: CarSpriteSet;
+  /** Green Porsche-style car, the other kind of traffic */
+  trafficCarGreen: CarSpriteSet;
   /** Roadside props */
   props: Record<RoadsideSpriteKind, HTMLCanvasElement>;
   /** Alternate looks for some props (buildings), picked by RoadsideSprite.variant */

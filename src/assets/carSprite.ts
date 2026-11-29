@@ -23,13 +23,13 @@ export const CAR_CANVAS_HEIGHT = 172;
 export const CAR_YAW_STEPS = 17; // -28° to +28° in crisp 3.5° steps
 export const CAR_MAX_YAW_RAD = (28 * Math.PI) / 180;
 
-interface Vec3 {
+export interface Vec3 {
   x: number;
   y: number;
   z: number;
 }
 
-interface Vec2 {
+export interface Vec2 {
   x: number;
   y: number;
   scale: number;
@@ -42,7 +42,7 @@ interface Vec2 {
  *  yawRad > 0 rotates nose RIGHT (+X) and tail LEFT (-X), exposing the RIGHT flank.
  *  yawRad < 0 rotates nose LEFT (-X) and tail RIGHT (+X), exposing the LEFT flank.
  */
-function makeProjector(yawRad: number): (p: Vec3) => Vec2 {
+export function makeProjector(yawRad: number): (p: Vec3) => Vec2 {
   const cosY = Math.cos(yawRad);
   const sinY = Math.sin(yawRad);
 
@@ -81,7 +81,7 @@ function makeProjector(yawRad: number): (p: Vec3) => Vec2 {
   };
 }
 
-function drawQuad(
+export function drawQuad(
   ctx: CanvasRenderingContext2D,
   pts: ReadonlyArray<Vec2>,
   fill: string | CanvasGradient,
@@ -104,7 +104,7 @@ function drawQuad(
   }
 }
 
-function drawWheel3D(
+export function drawWheel3D(
   ctx: CanvasRenderingContext2D,
   proj: (p: Vec3) => Vec2,
   side: -1 | 1,
