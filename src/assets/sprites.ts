@@ -93,6 +93,32 @@ function createRoadSprite(isLight: boolean): HTMLCanvasElement {
   return canvas;
 }
 
+/**
+ * A leafy clump instead of a smooth circle: a ragged outline of pointed leaf tufts, a few
+ * of them hanging lower at the bottom edge, so crowns read as foliage, not clouds.
+ */
+function fillLeafClump(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  color: string,
+): void {
+  const tufts = Math.max(8, Math.round(r * 0.45));
+  const pts: Array<[number, number]> = [];
+  for (let i = 0; i < tufts * 2; i++) {
+    const a = (i / (tufts * 2)) * Math.PI * 2;
+    // Deterministic jitter so every copy of a sprite is the same
+    const n = Math.abs(Math.sin(cx * 12.9898 + cy * 78.233 + i * 37.719) * 43758.5453) % 1;
+    const tip = i % 2 === 0;
+    let rad = r * (tip ? 0.98 + n * 0.1 : 0.86 + n * 0.08);
+    // Tufts droop a little on the underside
+    if (tip && Math.sin(a) > 0.35) rad *= 1.05;
+    pts.push([cx + Math.cos(a) * rad, cy + Math.sin(a) * rad * 0.92]);
+  }
+  fillPoly(ctx, pts, color);
+}
+
 /** Seamless horizontally-wrapping distant synthwave mountain range */
 function createMountainsSprite(): HTMLCanvasElement {
   const width = SCREEN_WIDTH;
@@ -389,9 +415,7 @@ function createJacarandaSprite(): HTMLCanvasElement {
   ];
   ctx.fillStyle = '#5c1452';
   for (const [x, y, r] of shadowBlobs) {
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
+    fillLeafClump(ctx, x, y, r, ctx.fillStyle);
   }
 
   // Lush midtone magenta/violet foliage
@@ -404,9 +428,7 @@ function createJacarandaSprite(): HTMLCanvasElement {
   ];
   ctx.fillStyle = '#b82585';
   for (const [x, y, r] of midBlobs) {
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
+    fillLeafClump(ctx, x, y, r, ctx.fillStyle);
   }
 
   // Sunlit bright pink/lavender blossom clusters
@@ -420,9 +442,7 @@ function createJacarandaSprite(): HTMLCanvasElement {
   ];
   for (const [x, y, r, color] of topBlobs) {
     ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
+    fillLeafClump(ctx, x, y, r, ctx.fillStyle);
   }
 
   return canvas;
@@ -461,9 +481,7 @@ function createBanyanSprite(): HTMLCanvasElement {
   ];
   for (const [x, y, r, color] of layers) {
     ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
+    fillLeafClump(ctx, x, y, r, ctx.fillStyle);
   }
 
   return canvas;
@@ -1977,9 +1995,7 @@ function createBirchSprite(): HTMLCanvasElement {
   ];
   for (const [x, y, r, c] of blobs) {
     ctx.fillStyle = c;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
+    fillLeafClump(ctx, x, y, r, ctx.fillStyle);
   }
   return canvas;
 }
@@ -1999,9 +2015,7 @@ function createAutumnMapleSprite(): HTMLCanvasElement {
   ];
   for (const [x, y, r, c] of blobs) {
     ctx.fillStyle = c;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
+    fillLeafClump(ctx, x, y, r, ctx.fillStyle);
   }
   return canvas;
 }

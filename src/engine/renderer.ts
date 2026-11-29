@@ -1124,7 +1124,7 @@ const SUPER_BAR_FLASH = 0.3
  * and how many steps its fading tail is drawn in
  */
 const ROAD_WAVE_SPAWN_S = 0.04
-const ROAD_WAVE_OVERRUN = 0.05
+const ROAD_WAVE_OVERRUN = 0.01
 const ROAD_WAVE_LENGTH = 0.6
 const ROAD_WAVE_SPLIT = 0.16
 const ROAD_WAVE_WIDTH = 1.15
