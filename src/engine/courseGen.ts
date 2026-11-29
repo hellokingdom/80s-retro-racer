@@ -99,9 +99,9 @@ const TRUNK_ZONES_SUNNY: ZoneId[] = ['oceanDrive', 'sunsetPromenade', 'palmCanop
 const TRUNK_ZONES_NIGHT: ZoneId[] = ['neonCorridor', 'midtownStrip'];
 /** Areas on each route after the shared road */
 const ROUTE_ZONES: Record<Exclude<RouteId, 'trunk'>, ZoneId[]> = {
-  forest: ['blossomHills', 'cypressCanyon'],
+  forest: ['blossomHills', 'autumnRoad', 'cypressCanyon'],
   beach: ['miamiBeach', 'boardwalk', 'miamiBeach'],
-  ruins: ['ancientRuins', 'ancientRuins', 'cypressCanyon'],
+  ruins: ['ancientRuins', 'ancientRuins', 'ancientRuins'],
   woods: ['deepForest'],
   neon: ['neonCity', 'neonCity', 'neonCorridor'],
   coast: ['coastHighway'],

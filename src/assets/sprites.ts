@@ -1,5 +1,5 @@
 import type { CollectibleKind, RoadsideSpriteKind, SpriteAtlas } from '../types';
-import { ROAD_SPRITE_WIDTH_RATIO, SCREEN_WIDTH } from '../engine/constants';
+import { AUTUMN_TREE_KINDS, ROAD_SPRITE_WIDTH_RATIO, SCREEN_WIDTH } from '../engine/constants';
 import { buildCarSpriteSet, buildWhiteCarSpriteSet } from './carSprite';
 
 function createCanvas(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
@@ -469,8 +469,133 @@ function createBanyanSprite(): HTMLCanvasElement {
   return canvas;
 }
 
+/** A recolour: hue turn in degrees, then saturation and lightness multipliers */
+type Tint = [hue: number, sat: number, light: number, greensOnly?: boolean];
+
+/** Copy of a sprite with every pixel's colour shifted (alpha kept). Done once at startup. */
+function tintSprite(src: HTMLCanvasElement, [hue, sat, light, greensOnly]: Tint): HTMLCanvasElement {
+  const [canvas, ctx] = createCanvas(src.width, src.height);
+  ctx.drawImage(src, 0, 0);
+  const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] === 0) continue;
+    const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    let l = (max + min) / 2;
+    const c = max - min;
+    let h = 0, sl = 0;
+    if (c > 0) {
+      sl = c / (1 - Math.abs(2 * l - 1));
+      h = max === r ? ((g - b) / c + 6) % 6 : max === g ? (b - r) / c + 2 : (r - g) / c + 4;
+      h *= 60;
+    }
+    // Leaves only: trunks, flowers and outlines keep their colour
+    if (greensOnly && !(c > 0.05 && h >= 70 && h <= 200)) continue;
+    h = (h + hue + 360) % 360;
+    sl = Math.min(1, sl * sat);
+    l = Math.min(1, l * light);
+    const c2 = (1 - Math.abs(2 * l - 1)) * sl;
+    const x = c2 * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = l - c2 / 2;
+    const [r2, g2, b2] = h < 60 ? [c2, x, 0] : h < 120 ? [x, c2, 0] : h < 180 ? [0, c2, x] : h < 240 ? [0, x, c2] : h < 300 ? [x, 0, c2] : [c2, 0, x];
+    d[i] = Math.round((r2 + m) * 255);
+    d[i + 1] = Math.round((g2 + m) * 255);
+    d[i + 2] = Math.round((b2 + m) * 255);
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}
+
+const NO_TINT: Tint = [0, 1, 1];
+/** Recolours for the other props: how far each kind may drift and still look right */
+/** Trees only change shade: a little lighter, darker or warmer or cooler green (leaves only) */
+const GREEN_SHADES: Tint[] = [NO_TINT, [8, 1.05, 1.08, true], [-8, 1, 0.92, true], [14, 0.9, 1, true], [-14, 1.1, 0.88, true]];
+/** The Autumn Roads set: leaves turn gold, orange and red (leaves only) */
+const AUTUMN_LEAVES: Tint[] = [[-100, 1.05, 1.1, true], [-122, 1.1, 1, true], [-142, 1.1, 0.95, true], [-132, 1, 0.85, true], [-112, 0.95, 1.05, true]];
+const TREE_TINTS = GREEN_SHADES;
+/** Flowering and autumn trees: shades of their own colour */
+const BLOSSOM_TINTS: Tint[] = [NO_TINT, [6, 1, 1.1], [-6, 1.05, 0.92], [10, 0.9, 1.05], [-10, 1, 0.88]];
+const AUTUMN_TINTS: Tint[] = [NO_TINT, [-6, 1, 1.08], [6, 1.05, 0.93], [10, 0.95, 1.05], [-10, 1, 0.9]];
+const SAND_TINTS: Tint[] = [NO_TINT, [-12, 1, 1.05], [10, 0.9, 1.1], [-22, 1.1, 0.95]];
+const STONE_TINTS: Tint[] = [NO_TINT, [10, 0.7, 1.05], [-15, 0.8, 0.92], [25, 0.6, 1]];
+const BRIGHT_TINTS: Tint[] = [NO_TINT, [60, 1, 1], [120, 1, 1], [180, 1, 1], [240, 1, 1], [300, 1, 1]];
+const PROP_TINTS: Partial<Record<RoadsideSpriteKind, Tint[]>> = {
+  palmLeftUpright: TREE_TINTS, palmRightUpright: TREE_TINTS, palmLeftArch: TREE_TINTS,
+  palmRightArch: TREE_TINTS, palmLeftOverhang: TREE_TINTS, palmRightOverhang: TREE_TINTS,
+  royalPalm: TREE_TINTS, fanPalm: TREE_TINTS, pine: TREE_TINTS, cypress: TREE_TINTS,
+  banyan: TREE_TINTS, umbrellaPine: TREE_TINTS, bush: TREE_TINTS, joshuaTree: TREE_TINTS,
+  cactus: TREE_TINTS, dryShrub: SAND_TINTS, birch: TREE_TINTS, jacaranda: BLOSSOM_TINTS,
+  autumnMaple: AUTUMN_TINTS, mesa: SAND_TINTS, seaRock: STONE_TINTS, rubble: STONE_TINTS,
+  ruinColumn: STONE_TINTS, ruinColumnBroken: STONE_TINTS, ruinArch: STONE_TINTS, obelisk: STONE_TINTS,
+  ruinStatue: STONE_TINTS, ruinTemple: STONE_TINTS, ruinPyramid: STONE_TINTS, ruinWall: STONE_TINTS,
+  ruinFallenColumn: STONE_TINTS, ruinMonolith: STONE_TINTS,
+  beachHutPink: BRIGHT_TINTS, beachHutMint: BRIGHT_TINTS, tikiBar: BRIGHT_TINTS,
+  beachUmbrella: BRIGHT_TINTS, surfboards: BRIGHT_TINTS, volleyballNet: BRIGHT_TINTS,
+  lifeguardTower: BRIGHT_TINTS, billboardTurbo: BRIGHT_TINTS, billboardSynth: BRIGHT_TINTS,
+  billboardBeach: BRIGHT_TINTS, neonSignArcade: BRIGHT_TINTS, neonSignDisco: BRIGHT_TINTS,
+};
+
+/** Which windows are lit, by pattern: gives each building its own look (0..WINDOW_PATTERNS-1) */
+const WINDOW_PATTERNS = 7;
+function windowLit(pattern: number, row: number, col: number): boolean {
+  const h = Math.abs(Math.sin((row * 12.9898 + col * 78.233) * 3.1) * 43758.5453) % 1;
+  switch (pattern % WINDOW_PATTERNS) {
+    case 1: return (row + col) % 2 === 0; // checkerboard
+    case 2: return col % 2 === 0; // lit columns
+    case 3: return row % 2 === 0; // lit floors
+    case 4: return h > 0.18; // nearly all lit
+    case 5: return h > 0.62; // sparse, late at night
+    case 6: return (row + col) % 3 !== 0; // diagonal gaps
+    default: return (row * 5 + col) % 3 !== 0;
+  }
+}
+
+interface HotelStyle {
+  body: string; wing: string; crown: string; fin: string; shade: string; lobby: string;
+  neonA: string; neonB: string; lit: string; glint: string; dark: string; darkGlint: string;
+  name: string; pattern: number;
+}
+const HOTEL_STYLES: HotelStyle[] = [
+  { body: '#f2b8c9', wing: '#fff0e8', crown: '#ffd9e4', fin: '#d989a6', shade: '#c9859f', lobby: '#24a8b8', neonA: '#2cf6ff', neonB: '#ff2a85', lit: '#ffcf6b', glint: '#fff5b8', dark: '#266d85', darkGlint: '#6be6ff', name: 'PALM HOTEL', pattern: 0 },
+  { body: '#9cf0e8', wing: '#effff9', crown: '#c8fff2', fin: '#4fb5a8', shade: '#3f9a98', lobby: '#e0657f', neonA: '#ff2a85', neonB: '#ffe96b', lit: '#ffb36b', glint: '#ffe6b8', dark: '#3b4f8c', darkGlint: '#8aa6ff', name: 'AQUA INN', pattern: 1 },
+  { body: '#fff0a8', wing: '#fffbe6', crown: '#fff6c4', fin: '#d9b84a', shade: '#bfa04a', lobby: '#8a5ad6', neonA: '#b86bff', neonB: '#2cf6ff', lit: '#ff8fb8', glint: '#ffd6e6', dark: '#4f3f8c', darkGlint: '#b9a6ff', name: 'SUNRAY', pattern: 2 },
+  { body: '#c9b3ff', wing: '#f0e8ff', crown: '#ddd0ff', fin: '#8a6ad0', shade: '#7a5fb0', lobby: '#ff8f5a', neonA: '#ffe96b', neonB: '#ff2a85', lit: '#6bffd0', glint: '#c8fff0', dark: '#2a4f7a', darkGlint: '#6bb8ff', name: 'LAVENDER', pattern: 3 },
+  { body: '#ffb59a', wing: '#fff0e6', crown: '#ffd0bc', fin: '#d9755a', shade: '#bf6a52', lobby: '#2a9a8a', neonA: '#2cf6ff', neonB: '#ffe96b', lit: '#fff08a', glint: '#ffffd0', dark: '#2a5a7a', darkGlint: '#6bd6ff', name: 'CORAL REEF', pattern: 4 },
+  { body: '#a8d8ff', wing: '#eef8ff', crown: '#cfe9ff', fin: '#5a9ad0', shade: '#4a7fb0', lobby: '#ff6b9d', neonA: '#ff2a85', neonB: '#2cf6ff', lit: '#ffd06b', glint: '#fff0b8', dark: '#3a3f8c', darkGlint: '#8a9bff', name: 'BLUE LAGOON', pattern: 5 },
+  { body: '#b8f0b0', wing: '#f2fff0', crown: '#d4ffcc', fin: '#5ab86a', shade: '#4a9a58', lobby: '#d6457f', neonA: '#ff4fa3', neonB: '#6bffd0', lit: '#ffe06b', glint: '#fff6b8', dark: '#2a6a5a', darkGlint: '#6bf0c8', name: 'MINT BAY', pattern: 6 },
+  { body: '#ffd0e8', wing: '#fff4fa', crown: '#ffe3f2', fin: '#d070a0', shade: '#b8608a', lobby: '#4a5ad6', neonA: '#6bf0ff', neonB: '#b86bff', lit: '#ffb86b', glint: '#ffe3b8', dark: '#2a3f8c', darkGlint: '#6b8aff', name: 'FLAMINGO', pattern: 1 },
+];
+
+interface ClubStyle {
+  body: string; frieze: string; blade: string; bladeGlint: string; stripeA: string; stripeB: string; stripeC: string;
+  glass: string; glassLit: string; sign: string; signText: string; awningA: string; awningB: string;
+  win1: string; door: string; win2: string; name: string;
+}
+const CLUB_STYLES: ClubStyle[] = [
+  { body: '#9cf0e8', frieze: '#fff5ec', blade: '#ff2a85', bladeGlint: '#fff2f7', stripeA: '#ff2a85', stripeB: '#2cf6ff', stripeC: '#ffe96b', glass: '#1c536e', glassLit: '#75f7ff', sign: '#2cf6ff', signText: '#ff4fa3', awningA: '#ff5978', awningB: '#fff7f2', win1: '#ff6b9d', door: '#ffe985', win2: '#2cf6ff', name: 'CLUB 86' },
+  { body: '#ffb59a', frieze: '#fff0e6', blade: '#2cf6ff', bladeGlint: '#e6ffff', stripeA: '#b86bff', stripeB: '#ffe96b', stripeC: '#2cf6ff', glass: '#5a1c4e', glassLit: '#ff8fd0', sign: '#ffe96b', signText: '#ff2a85', awningA: '#2cb8c8', awningB: '#fff7f2', win1: '#b86bff', door: '#fff08a', win2: '#ff6b9d', name: 'TIKI ROOM' },
+  { body: '#c9b3ff', frieze: '#f6f0ff', blade: '#ffe96b', bladeGlint: '#fffbe0', stripeA: '#2cf6ff', stripeB: '#ff2a85', stripeC: '#fff5ec', glass: '#2a2a6e', glassLit: '#9ab0ff', sign: '#ff2a85', signText: '#ffe96b', awningA: '#8a5ad6', awningB: '#fff7f2', win1: '#2cf6ff', door: '#ffcf6b', win2: '#ff6b9d', name: 'DISCO 84' },
+  { body: '#fff0a8', frieze: '#fffbe6', blade: '#b86bff', bladeGlint: '#f4e6ff', stripeA: '#ff8f5a', stripeB: '#2cf6ff', stripeC: '#ff2a85', glass: '#1c5e4e', glassLit: '#8affc8', sign: '#b86bff', signText: '#fff5ec', awningA: '#2a9a8a', awningB: '#fff7f2', win1: '#ff8f5a', door: '#fff6c4', win2: '#6bffd0', name: 'DINER' },
+  { body: '#a8d8ff', frieze: '#eef8ff', blade: '#ff8f5a', bladeGlint: '#fff0e6', stripeA: '#ff2a85', stripeB: '#ffe96b', stripeC: '#6bffd0', glass: '#3a1c6e', glassLit: '#b89aff', sign: '#ff8f5a', signText: '#2a1a4a', awningA: '#d6457f', awningB: '#eef8ff', win1: '#ffe96b', door: '#ff9fc8', win2: '#6bf0ff', name: 'SURF BAR' },
+  { body: '#ffd0e8', frieze: '#fff4fa', blade: '#6bffd0', bladeGlint: '#e6fff6', stripeA: '#2cf6ff', stripeB: '#b86bff', stripeC: '#ffe96b', glass: '#6e1c4e', glassLit: '#ffa6d6', sign: '#6bffd0', signText: '#d6457f', awningA: '#4a5ad6', awningB: '#fff7f2', win1: '#6bffd0', door: '#ffe985', win2: '#b86bff', name: 'LOUNGE' },
+];
+
+interface TowerStyle {
+  facade: string; side: string; slab: string; slabShade: string; crown: string; rim: string; roofStripe: string; spire: string;
+  warm: string; warmGlint: string; cool: string; coolGlint: string; cols: number; pattern: number; floors: number;
+}
+const TOWER_STYLES: TowerStyle[] = [
+  { facade: '#f7c3b2', side: '#c47b8c', slab: '#fff5f0', slabShade: '#d197a6', crown: '#ffd0b8', rim: '#2cf6ff', roofStripe: '#ff2a85', spire: '#2cf6ff', warm: '#ffd973', warmGlint: '#fff8c4', cool: '#2f8fa8', coolGlint: '#82f2ff', cols: 3, pattern: 0, floors: 8 },
+  { facade: '#b8ece0', side: '#5a9ab0', slab: '#f0fffb', slabShade: '#7ab8b8', crown: '#d4fff4', rim: '#ff2a85', roofStripe: '#ffe96b', spire: '#ff2a85', warm: '#ff9ac8', warmGlint: '#ffd6ea', cool: '#3a5a9c', coolGlint: '#8aa6ff', cols: 3, pattern: 1, floors: 9 },
+  { facade: '#ffe9a0', side: '#c9a45a', slab: '#fffbe6', slabShade: '#d9bf7a', crown: '#fff2c0', rim: '#b86bff', roofStripe: '#2cf6ff', spire: '#b86bff', warm: '#ff8f5a', warmGlint: '#ffd0b0', cool: '#4a3f8c', coolGlint: '#a99bff', cols: 2, pattern: 2, floors: 8 },
+  { facade: '#d4c0ff', side: '#8a6ab8', slab: '#f6f0ff', slabShade: '#a58ad0', crown: '#e6dcff', rim: '#ffe96b', roofStripe: '#ff2a85', spire: '#ffe96b', warm: '#6bffd0', warmGlint: '#d0fff0', cool: '#2a4f8c', coolGlint: '#6bb8ff', cols: 3, pattern: 4, floors: 10 },
+  { facade: '#a8c8f0', side: '#4a6a9c', slab: '#eef6ff', slabShade: '#6a8ab8', crown: '#cfe0ff', rim: '#ffe96b', roofStripe: '#6bffd0', spire: '#ff8f5a', warm: '#ffd06b', warmGlint: '#fff0b8', cool: '#2a2f6e', coolGlint: '#7a8aff', cols: 2, pattern: 5, floors: 9 },
+  { facade: '#ffb0a0', side: '#b8607a', slab: '#fff0ea', slabShade: '#d08a96', crown: '#ffcfc0', rim: '#6bffd0', roofStripe: '#b86bff', spire: '#6bffd0', warm: '#fff08a', warmGlint: '#ffffd0', cool: '#2a6a7a', coolGlint: '#6bf0e0', cols: 3, pattern: 6, floors: 7 },
+];
+
 /** South Beach pastel pink & cream Art Deco Hotel facade */
-function createMiamiHotelSprite(): HTMLCanvasElement {
+function createMiamiHotelSprite(st: HotelStyle = HOTEL_STYLES[0]): HTMLCanvasElement {
   const width = 152;
   const height = 216;
   const [canvas, ctx] = createCanvas(width, height);
@@ -482,28 +607,28 @@ function createMiamiHotelSprite(): HTMLCanvasElement {
   ctx.fillRect(54, 4, 44, 16);
 
   // Main pastel blush-pink stucco facade + cream vertical side wings
-  ctx.fillStyle = '#f2b8c9';
+  ctx.fillStyle = st.body;
   ctx.fillRect(9, 39, 134, 177);
-  ctx.fillStyle = '#fff0e8';
+  ctx.fillStyle = st.wing;
   ctx.fillRect(9, 39, 26, 177);
   ctx.fillRect(117, 39, 26, 177);
 
   // Stepped Art Deco crown & central racing fin tower
-  ctx.fillStyle = '#ffd9e4';
+  ctx.fillStyle = st.crown;
   ctx.fillRect(31, 19, 90, 22);
   ctx.fillStyle = '#fff5f0';
   ctx.fillRect(57, 7, 38, 16);
   // Vertical Deco fluted speed fins
-  ctx.fillStyle = '#d989a6';
+  ctx.fillStyle = st.fin;
   ctx.fillRect(68, 7, 4, 34);
   ctx.fillRect(74, 7, 4, 34);
   ctx.fillRect(80, 7, 4, 34);
 
   // Glowing cyan & hot-pink neon roofline accents
-  ctx.fillStyle = '#2cf6ff';
+  ctx.fillStyle = st.neonA;
   ctx.fillRect(9, 39, 134, 3);
   ctx.fillRect(31, 19, 90, 3);
-  ctx.fillStyle = '#ff2a85';
+  ctx.fillStyle = st.neonB;
   ctx.fillRect(9, 44, 134, 2);
   ctx.fillRect(57, 7, 38, 2);
 
@@ -513,18 +638,18 @@ function createMiamiHotelSprite(): HTMLCanvasElement {
     // Horizontal pastel Deco eyebrow ledge
     ctx.fillStyle = '#fff7f2';
     ctx.fillRect(14, wy - 4, 124, 3);
-    ctx.fillStyle = '#c9859f';
+    ctx.fillStyle = st.shade;
     ctx.fillRect(14, wy - 1, 124, 2);
 
     for (let col = 0; col < 5; col++) {
       const wx = 18 + col * 24;
-      const lit = (row * 5 + col) % 3 !== 0;
+      const lit = windowLit(st.pattern, row, col);
       ctx.fillStyle = '#24183d';
       ctx.fillRect(wx, wy, 18, 17);
-      ctx.fillStyle = lit ? '#ffcf6b' : '#266d85';
+      ctx.fillStyle = lit ? st.lit : st.dark;
       ctx.fillRect(wx + 2, wy + 2, 14, 13);
       // Window reflection highlight
-      ctx.fillStyle = lit ? '#fff5b8' : '#6be6ff';
+      ctx.fillStyle = lit ? st.glint : st.darkGlint;
       ctx.fillRect(wx + 3, wy + 3, 5, 4);
     }
   }
@@ -532,7 +657,7 @@ function createMiamiHotelSprite(): HTMLCanvasElement {
   // Ground-floor pastel turquoise lobby & curved Art Deco awning
   ctx.fillStyle = '#1b0d29';
   ctx.fillRect(16, 168, 120, 48);
-  ctx.fillStyle = '#24a8b8';
+  ctx.fillStyle = st.lobby;
   ctx.fillRect(19, 171, 114, 45);
   // Glowing glass entrance doors
   ctx.fillStyle = '#ffe985';
@@ -543,21 +668,21 @@ function createMiamiHotelSprite(): HTMLCanvasElement {
   // Neon HOTEL marquee overhang
   ctx.fillStyle = '#180a2b';
   ctx.fillRect(32, 158, 88, 22);
-  ctx.fillStyle = '#ff2a85';
+  ctx.fillStyle = st.neonB;
   ctx.fillRect(34, 160, 84, 18);
   ctx.fillStyle = '#180a2b';
   ctx.fillRect(36, 162, 80, 14);
   ctx.font = 'bold 12px ui-monospace, Menlo, Consolas, monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#2cf6ff';
-  ctx.fillText('PALM HOTEL', width / 2, 169);
+  ctx.fillStyle = st.neonA;
+  ctx.fillText(st.name, width / 2, 169);
 
   return canvas;
 }
 
 /** Streamline Moderne Miami neon beach club & diner facade */
-function createMiamiClubSprite(): HTMLCanvasElement {
+function createMiamiClubSprite(st: ClubStyle = CLUB_STYLES[0]): HTMLCanvasElement {
   const width = 172;
   const height = 166;
   const [canvas, ctx] = createCanvas(width, height);
@@ -565,34 +690,34 @@ function createMiamiClubSprite(): HTMLCanvasElement {
   // Soaring hot-pink neon vertical blade fin on the left roof
   ctx.fillStyle = '#190b29';
   ctx.fillRect(22, 4, 22, 56);
-  ctx.fillStyle = '#ff2a85';
+  ctx.fillStyle = st.blade;
   ctx.fillRect(25, 7, 16, 50);
-  ctx.fillStyle = '#fff2f7';
+  ctx.fillStyle = st.bladeGlint;
   ctx.fillRect(31, 11, 4, 42);
 
   // Main Streamline Moderne pastel mint/aqua stucco body
   ctx.fillStyle = '#190b29';
   ctx.fillRect(6, 52, 160, 114);
-  ctx.fillStyle = '#9cf0e8';
+  ctx.fillStyle = st.body;
   ctx.fillRect(9, 55, 154, 111);
   // Cream upper frieze band
-  ctx.fillStyle = '#fff5ec';
+  ctx.fillStyle = st.frieze;
   ctx.fillRect(9, 55, 154, 24);
 
   // Triple wraparound neon speed stripes
-  ctx.fillStyle = '#ff2a85';
+  ctx.fillStyle = st.stripeA;
   ctx.fillRect(9, 55, 154, 4);
-  ctx.fillStyle = '#2cf6ff';
+  ctx.fillStyle = st.stripeB;
   ctx.fillRect(9, 61, 154, 3);
-  ctx.fillStyle = '#ffe96b';
+  ctx.fillStyle = st.stripeC;
   ctx.fillRect(9, 77, 154, 3);
 
   // Illuminated glass-block corner columns
   for (const gx of [14, 142]) {
-    ctx.fillStyle = '#1c536e';
+    ctx.fillStyle = st.glass;
     ctx.fillRect(gx, 84, 16, 82);
     for (let by = 86; by < 162; by += 8) {
-      ctx.fillStyle = '#75f7ff';
+      ctx.fillStyle = st.glassLit;
       ctx.fillRect(gx + 2, by, 5, 6);
       ctx.fillRect(gx + 9, by, 5, 6);
     }
@@ -601,20 +726,20 @@ function createMiamiClubSprite(): HTMLCanvasElement {
   // Bold neon CLUB 86 marquee sign
   ctx.fillStyle = '#180a2e';
   ctx.fillRect(46, 26, 108, 30);
-  ctx.fillStyle = '#2cf6ff';
+  ctx.fillStyle = st.sign;
   ctx.fillRect(48, 28, 104, 26);
   ctx.fillStyle = '#180a2e';
   ctx.fillRect(51, 31, 98, 20);
   ctx.font = 'bold 14px ui-monospace, Menlo, Consolas, monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#ff4fa3';
-  ctx.fillText('CLUB 86', 100, 41);
+  ctx.fillStyle = st.signText;
+  ctx.fillText(st.name, 100, 41);
 
   // Striped coral & white beach club awning
   const awningY = 92;
   for (let i = 0; i < 10; i++) {
-    ctx.fillStyle = i % 2 === 0 ? '#ff5978' : '#fff7f2';
+    ctx.fillStyle = i % 2 === 0 ? st.awningA : st.awningB;
     ctx.fillRect(36 + i * 10, awningY, 10, 14);
   }
   ctx.fillStyle = '#190b29';
@@ -623,66 +748,67 @@ function createMiamiClubSprite(): HTMLCanvasElement {
   // Warm neon-lit lounge windows & entrance underneath awning
   ctx.fillStyle = '#1e1036';
   ctx.fillRect(36, 109, 100, 57);
-  ctx.fillStyle = '#ff6b9d';
+  ctx.fillStyle = st.win1;
   ctx.fillRect(40, 114, 28, 32);
-  ctx.fillStyle = '#ffe985';
+  ctx.fillStyle = st.door;
   ctx.fillRect(72, 118, 28, 48);
-  ctx.fillStyle = '#2cf6ff';
+  ctx.fillStyle = st.win2;
   ctx.fillRect(104, 114, 28, 32);
 
   return canvas;
 }
 
 /** Tall sunset pastel coral & glass Miami beachfront condo tower */
-function createMiamiTowerSprite(): HTMLCanvasElement {
+function createMiamiTowerSprite(st: TowerStyle = TOWER_STYLES[0]): HTMLCanvasElement {
   const width = 136;
   const height = 272;
   const [canvas, ctx] = createCanvas(width, height);
 
   // Rooftop antenna spire & penthouse crown
-  ctx.fillStyle = '#2cf6ff';
+  ctx.fillStyle = st.spire;
   ctx.fillRect(66, 2, 4, 22);
   ctx.fillStyle = '#190b29';
   ctx.fillRect(28, 22, 80, 22);
-  ctx.fillStyle = '#ffd0b8';
+  ctx.fillStyle = st.crown;
   ctx.fillRect(31, 25, 74, 19);
-  ctx.fillStyle = '#ff2a85';
+  ctx.fillStyle = st.roofStripe;
   ctx.fillRect(31, 25, 74, 3);
 
   // Main towering coral-cream facade with darker right-side depth bevel
   ctx.fillStyle = '#190b29';
   ctx.fillRect(8, 42, 120, 230);
-  ctx.fillStyle = '#f7c3b2';
+  ctx.fillStyle = st.facade;
   ctx.fillRect(11, 45, 92, 227);
-  ctx.fillStyle = '#c47b8c';
+  ctx.fillStyle = st.side;
   ctx.fillRect(103, 45, 22, 227);
 
   // Neon cyan rooftop rim
-  ctx.fillStyle = '#2cf6ff';
+  ctx.fillStyle = st.rim;
   ctx.fillRect(11, 45, 114, 3);
 
   // 8 stories of wraparound white Deco balconies & tinted sunset glass
-  for (let floor = 0; floor < 8; floor++) {
-    const fy = 56 + floor * 26;
+  for (let floor = 0; floor < st.floors; floor++) {
+    const fy = 56 + floor * Math.floor(208 / st.floors);
     // Tinted glass windows
-    for (let col = 0; col < 3; col++) {
-      const wx = 17 + col * 28;
-      const warm = (floor + col) % 3 === 0;
+    for (let col = 0; col < st.cols; col++) {
+      const cw = st.cols === 2 ? 38 : 22;
+      const wx = 17 + col * (st.cols === 2 ? 46 : 28);
+      const warm = windowLit(st.pattern, floor, col);
       ctx.fillStyle = '#22163b';
-      ctx.fillRect(wx, fy, 22, 14);
-      ctx.fillStyle = warm ? '#ffd973' : '#2f8fa8';
-      ctx.fillRect(wx + 2, fy + 2, 18, 10);
-      ctx.fillStyle = warm ? '#fff8c4' : '#82f2ff';
+      ctx.fillRect(wx, fy, cw, 14);
+      ctx.fillStyle = warm ? st.warm : st.cool;
+      ctx.fillRect(wx + 2, fy + 2, cw - 4, 10);
+      ctx.fillStyle = warm ? st.warmGlint : st.coolGlint;
       ctx.fillRect(wx + 3, fy + 3, 6, 3);
     }
     // Side bevel window slit
-    ctx.fillStyle = floor % 2 === 0 ? '#ffe985' : '#265c78';
+    ctx.fillStyle = floor % 2 === 0 ? st.warm : st.cool;
     ctx.fillRect(108, fy + 2, 12, 10);
 
     // Crisp white concrete balcony slab + shadow underside
-    ctx.fillStyle = '#fff5f0';
+    ctx.fillStyle = st.slab;
     ctx.fillRect(11, fy + 14, 92, 5);
-    ctx.fillStyle = '#d197a6';
+    ctx.fillStyle = st.slabShade;
     ctx.fillRect(11, fy + 19, 92, 2);
   }
 
@@ -1234,7 +1360,7 @@ function createDryShrubSprite(): HTMLCanvasElement {
 // ---------------------------------------------------------------------------
 
 /** Tall dark skyscraper with lit windows, neon outline stripes and a rooftop beacon */
-function createNeonTowerSprite(neon: string, accent: string): HTMLCanvasElement {
+function createNeonTowerSprite(neon: string, accent: string, st: NeonTowerStyle = NEON_TOWER_STYLES[0]): HTMLCanvasElement {
   const width = 150;
   const height = 400;
   const [canvas, ctx] = createCanvas(width, height);
@@ -1246,22 +1372,23 @@ function createNeonTowerSprite(neon: string, accent: string): HTMLCanvasElement 
   ctx.fillRect(70, 0, 10, 6);
 
   // Stepped tower silhouette
-  ctx.fillStyle = '#120c24';
+  ctx.fillStyle = st.body;
   ctx.fillRect(40, 36, 70, 30);
   ctx.fillRect(20, 62, 110, 40);
   ctx.fillRect(8, 98, 134, 302);
 
-  // Windows: rows of lit / dark panes
-  for (let y = 110; y < 392; y += 12) {
-    for (let x = 16; x < 134; x += 12) {
-      const lit = ((x * 7 + y * 3) % 5) !== 0;
-      ctx.fillStyle = lit ? (((x + y) % 3) === 0 ? '#ffd56b' : '#6be6ff') : '#1e1838';
-      ctx.fillRect(x, y, 7, 6);
+  // Windows: rows of lit / dark panes, with the grid size, colours and pattern set by the style
+  const cell = st.cell;
+  for (let y = 110, row = 0; y < 392; y += cell, row++) {
+    for (let x = 16, col = 0; x < 134; x += cell, col++) {
+      const lit = windowLit(st.pattern, row, col);
+      ctx.fillStyle = lit ? st.lit[(row + col * 2) % st.lit.length] : st.unlit;
+      ctx.fillRect(x, y, cell - 5, st.tall ? cell - 4 : 6);
     }
   }
-  for (let y = 70; y < 98; y += 10) {
-    for (let x = 28; x < 124; x += 12) {
-      ctx.fillStyle = (x + y) % 4 === 0 ? '#1e1838' : '#6be6ff';
+  for (let y = 70, row = 0; y < 98; y += 10, row++) {
+    for (let x = 28, col = 0; x < 124; x += 12, col++) {
+      ctx.fillStyle = windowLit(st.pattern + 1, row, col) ? st.lit[0] : st.unlit;
       ctx.fillRect(x, y, 7, 5);
     }
   }
@@ -1278,6 +1405,24 @@ function createNeonTowerSprite(neon: string, accent: string): HTMLCanvasElement 
   ctx.fillRect(8, 300, 134, 2);
   return canvas;
 }
+
+interface NeonTowerStyle {
+  body: string; unlit: string; lit: string[]; cell: number; tall: boolean; pattern: number;
+}
+const NEON_TOWER_STYLES: NeonTowerStyle[] = [
+  { body: '#120c24', unlit: '#1e1838', lit: ['#6be6ff', '#6be6ff', '#ffd56b'], cell: 12, tall: false, pattern: 0 },
+  { body: '#1a0c2a', unlit: '#2a1840', lit: ['#ff6bd0', '#ffd56b'], cell: 14, tall: true, pattern: 2 },
+  { body: '#0c1a28', unlit: '#14283a', lit: ['#6bffd0', '#6be6ff'], cell: 10, tall: false, pattern: 4 },
+  { body: '#221018', unlit: '#34202c', lit: ['#ff9a5a', '#ffd56b'], cell: 12, tall: true, pattern: 1 },
+  { body: '#140c30', unlit: '#221848', lit: ['#b89aff', '#6be6ff', '#ff6bd0'], cell: 14, tall: false, pattern: 3 },
+  { body: '#0c2024', unlit: '#183438', lit: ['#fff08a'], cell: 10, tall: true, pattern: 5 },
+  { body: '#1c1020', unlit: '#2c1c34', lit: ['#6be6ff', '#ff6bd0'], cell: 12, tall: false, pattern: 6 },
+];
+/** Neon outline and stripe colours for the towers, to mix with the styles above */
+const NEON_TOWER_COLOURS: Array<[string, string]> = [
+  ['#ff2a85', '#2cf6ff'], ['#2cf6ff', '#ffe96b'], ['#b86bff', '#6bffd0'], ['#ff8f2a', '#ff2a85'],
+  ['#6bffd0', '#b86bff'], ['#ffe96b', '#ff2a85'],
+];
 
 /** Vertical neon sign on a bracket (big glowing letters, one per row) */
 function createNeonSignSprite(label: string, bg: string, glow: string): HTMLCanvasElement {
@@ -1444,6 +1589,223 @@ function createRubbleSprite(): HTMLCanvasElement {
   ctx.fillStyle = '#4f7a3a';
   ctx.fillRect(34, 10, 10, 3);
   ctx.fillRect(8, 18, 6, 2);
+  return canvas;
+}
+
+/** Colossal robed guardian statue on a plinth, worn and mossy */
+function createRuinStatueSprite(): HTMLCanvasElement {
+  const width = 90;
+  const height = 250;
+  const [canvas, ctx] = createCanvas(width, height);
+  const stone = '#a89c80';
+  const dark = '#7d725d';
+  // Plinth
+  ctx.fillStyle = dark;
+  ctx.fillRect(8, 206, 74, 44);
+  ctx.fillStyle = stone;
+  ctx.fillRect(8, 206, 74, 6);
+  ctx.fillRect(14, 218, 62, 32);
+  // Robed body, shaded on the right
+  fillPoly(ctx, [[24, 206], [30, 86], [60, 86], [66, 206]], stone);
+  fillPoly(ctx, [[46, 86], [60, 86], [66, 206], [46, 206]], dark);
+  ctx.fillStyle = '#968a70';
+  for (let x = 32; x < 62; x += 8) ctx.fillRect(x, 110, 2, 94);
+  // Arms folded over a staff
+  ctx.fillStyle = dark;
+  ctx.fillRect(40, 96, 10, 100);
+  ctx.fillStyle = '#ffd56b';
+  ctx.fillRect(43, 80, 4, 8);
+  // Head with a tall crown, one eye socket chipped away
+  ctx.fillStyle = stone;
+  ctx.fillRect(36, 54, 18, 32);
+  ctx.fillStyle = dark;
+  ctx.fillRect(46, 54, 8, 32);
+  fillPoly(ctx, [[32, 54], [38, 14], [52, 14], [58, 54]], stone);
+  ctx.fillStyle = '#ffd56b';
+  ctx.fillRect(34, 46, 22, 5);
+  ctx.fillStyle = '#4f4637';
+  ctx.fillRect(40, 64, 3, 4);
+  ctx.fillRect(48, 64, 3, 4);
+  // Moss
+  ctx.fillStyle = '#4f7a3a';
+  ctx.fillRect(10, 238, 14, 6);
+  ctx.fillRect(28, 150, 6, 10);
+  return canvas;
+}
+
+/** Temple front: broad steps, four columns and a triangular pediment with a missing corner */
+function createRuinTempleSprite(): HTMLCanvasElement {
+  const width = 240;
+  const height = 190;
+  const [canvas, ctx] = createCanvas(width, height);
+  const stone = '#b0a488';
+  const dark = '#7d725d';
+  // Steps
+  ctx.fillStyle = dark;
+  ctx.fillRect(0, 176, 240, 14);
+  ctx.fillStyle = stone;
+  ctx.fillRect(10, 164, 220, 12);
+  ctx.fillRect(0, 176, 240, 3);
+  // Dark doorway between the middle columns
+  ctx.fillStyle = '#1a1424';
+  ctx.fillRect(100, 70, 40, 94);
+  ctx.fillStyle = '#2cf6ff';
+  ctx.fillRect(116, 118, 8, 8);
+  // Columns
+  for (const x of [22, 70, 150, 198]) {
+    ctx.fillStyle = dark;
+    ctx.fillRect(x, 60, 22, 104);
+    ctx.fillStyle = stone;
+    ctx.fillRect(x + 2, 60, 15, 104);
+    ctx.fillStyle = '#968a70';
+    ctx.fillRect(x + 7, 64, 2, 98);
+    ctx.fillRect(x + 12, 64, 2, 98);
+    ctx.fillStyle = '#d6cbad';
+    ctx.fillRect(x - 3, 54, 28, 8);
+  }
+  // Entablature and pediment (right end broken off)
+  ctx.fillStyle = dark;
+  ctx.fillRect(10, 46, 220, 10);
+  fillPoly(ctx, [[10, 46], [120, 4], [186, 28], [176, 46]], stone);
+  fillPoly(ctx, [[120, 4], [186, 28], [176, 46], [120, 46]], '#968a70');
+  ctx.fillStyle = stone;
+  ctx.fillRect(10, 44, 150, 4);
+  // Carved band
+  ctx.fillStyle = '#5e5546';
+  for (let x = 20; x < 170; x += 14) ctx.fillRect(x, 50, 6, 2);
+  // Fallen block and vines
+  fillPoly(ctx, [[192, 164], [204, 146], [228, 150], [236, 164]], dark);
+  ctx.fillStyle = '#4f7a3a';
+  ctx.fillRect(26, 64, 3, 34);
+  ctx.fillRect(74, 64, 3, 22);
+  return canvas;
+}
+
+/** Stepped ziggurat with a stairway and a glowing beacon on top */
+function createRuinPyramidSprite(): HTMLCanvasElement {
+  const width = 240;
+  const height = 200;
+  const [canvas, ctx] = createCanvas(width, height);
+  const tiers: Array<[number, number, number]> = [[0, 200, 54], [24, 176, 48], [48, 152, 44], [72, 128, 40]];
+  let y = 200;
+  for (const [x0, x1, h] of tiers) {
+    ctx.fillStyle = '#a89c80';
+    ctx.fillRect(x0, y - h, x1 - x0, h);
+    ctx.fillStyle = '#7d725d';
+    ctx.fillRect(x0 + (x1 - x0) * 0.62, y - h, (x1 - x0) * 0.38, h);
+    ctx.fillStyle = '#d6cbad';
+    ctx.fillRect(x0, y - h, x1 - x0, 4);
+    y -= h;
+  }
+  // Stairway up the front
+  ctx.fillStyle = '#c9bd9c';
+  ctx.fillRect(100, 52, 40, 148);
+  ctx.fillStyle = '#7d725d';
+  for (let sy = 56; sy < 200; sy += 8) ctx.fillRect(100, sy, 40, 2);
+  // Shrine and beacon
+  ctx.fillStyle = '#7d725d';
+  ctx.fillRect(100, 34, 40, 20);
+  ctx.fillStyle = '#1a1424';
+  ctx.fillRect(112, 40, 16, 14);
+  ctx.fillStyle = '#ff2a85';
+  ctx.fillRect(116, 14, 8, 20);
+  ctx.fillStyle = '#ffe96b';
+  ctx.fillRect(118, 6, 4, 10);
+  // Moss
+  ctx.fillStyle = '#4f7a3a';
+  ctx.fillRect(8, 188, 22, 6);
+  ctx.fillRect(196, 134, 14, 5);
+  return canvas;
+}
+
+/** Long crumbling stone wall with a doorway and a worn top edge */
+function createRuinWallSprite(): HTMLCanvasElement {
+  const width = 200;
+  const height = 110;
+  const [canvas, ctx] = createCanvas(width, height);
+  const stone = '#a89c80';
+  const dark = '#7d725d';
+  fillPoly(ctx, [[0, 110], [0, 40], [30, 34], [60, 50], [80, 20], [120, 20], [124, 110]], stone);
+  fillPoly(ctx, [[150, 110], [150, 60], [176, 52], [200, 70], [200, 110]], stone);
+  // Brick courses
+  ctx.fillStyle = dark;
+  for (let by = 50; by < 110; by += 14) {
+    ctx.fillRect(0, by, 124, 2);
+    if (by > 66) ctx.fillRect(150, by, 50, 2);
+  }
+  for (let by = 50, r = 0; by < 110; by += 14, r++) {
+    for (let bx = (r % 2) * 10; bx < 124; bx += 20) ctx.fillRect(bx, by, 2, 14);
+  }
+  // Doorway
+  ctx.fillStyle = '#1a1424';
+  ctx.fillRect(86, 54, 28, 56);
+  ctx.fillStyle = dark;
+  ctx.fillRect(82, 50, 36, 6);
+  // Fallen stones and moss
+  fillPoly(ctx, [[124, 110], [130, 96], [146, 98], [150, 110]], dark);
+  ctx.fillStyle = '#4f7a3a';
+  ctx.fillRect(4, 38, 16, 5);
+  ctx.fillRect(160, 54, 12, 4);
+  return canvas;
+}
+
+/** Stone brazier on a pillar with a flickering flame */
+function createRuinBrazierSprite(): HTMLCanvasElement {
+  const width = 50;
+  const height = 120;
+  const [canvas, ctx] = createCanvas(width, height);
+  ctx.fillStyle = '#7d725d';
+  ctx.fillRect(8, 104, 34, 16);
+  ctx.fillStyle = '#a89c80';
+  ctx.fillRect(16, 52, 18, 54);
+  ctx.fillStyle = '#7d725d';
+  ctx.fillRect(26, 52, 8, 54);
+  // Bowl
+  fillPoly(ctx, [[4, 40], [46, 40], [38, 56], [12, 56]], '#a89c80');
+  ctx.fillStyle = '#d6cbad';
+  ctx.fillRect(4, 38, 42, 4);
+  // Flame
+  fillPoly(ctx, [[12, 40], [18, 18], [24, 30], [26, 4], [32, 26], [38, 16], [40, 40]], '#ff8a2a');
+  fillPoly(ctx, [[20, 40], [25, 22], [30, 40]], '#ffe96b');
+  return canvas;
+}
+
+/** A column lying on its side in two pieces */
+function createRuinFallenColumnSprite(): HTMLCanvasElement {
+  const width = 150;
+  const height = 40;
+  const [canvas, ctx] = createCanvas(width, height);
+  ctx.fillStyle = '#a89c80';
+  ctx.fillRect(0, 12, 92, 26);
+  ctx.fillStyle = '#7d725d';
+  ctx.fillRect(0, 30, 92, 8);
+  ctx.fillStyle = '#d6cbad';
+  ctx.fillRect(0, 12, 92, 3);
+  ctx.fillStyle = '#968a70';
+  for (let x = 6; x < 90; x += 12) ctx.fillRect(x, 15, 2, 20);
+  ctx.fillStyle = '#a89c80';
+  ctx.fillRect(100, 18, 46, 20);
+  ctx.fillStyle = '#7d725d';
+  ctx.fillRect(100, 32, 46, 6);
+  ctx.fillStyle = '#4f7a3a';
+  ctx.fillRect(30, 10, 14, 4);
+  return canvas;
+}
+
+/** Tall standing stone with a glowing rune */
+function createRuinMonolithSprite(): HTMLCanvasElement {
+  const width = 56;
+  const height = 170;
+  const [canvas, ctx] = createCanvas(width, height);
+  fillPoly(ctx, [[8, 170], [6, 40], [20, 10], [40, 16], [50, 44], [48, 170]], '#8a7f68');
+  fillPoly(ctx, [[34, 170], [30, 14], [40, 16], [50, 44], [48, 170]], '#6b6150');
+  ctx.fillStyle = '#2cf6ff';
+  ctx.fillRect(22, 56, 4, 30);
+  ctx.fillRect(16, 66, 16, 4);
+  ctx.fillRect(20, 96, 8, 4);
+  ctx.fillRect(22, 104, 4, 14);
+  ctx.fillStyle = '#4f7a3a';
+  ctx.fillRect(8, 150, 12, 8);
   return canvas;
 }
 
@@ -1939,6 +2301,21 @@ export function buildSpriteAtlas(): SpriteAtlas {
     crownTilt: 1.0,
   };
 
+  // Building variants: other colours, window patterns and signs. A sprite picks one by its
+  // `variant` number (see RoadsideSprite), so a street is not made of identical copies.
+  const neonVariants = (first: number): HTMLCanvasElement[] =>
+    NEON_TOWER_STYLES.map((st, i) => {
+      const [neon, accent] = NEON_TOWER_COLOURS[(i + first) % NEON_TOWER_COLOURS.length];
+      return createNeonTowerSprite(neon, accent, st);
+    });
+  const propVariants: Partial<Record<RoadsideSpriteKind, HTMLCanvasElement[]>> = {
+    miamiHotel: HOTEL_STYLES.map((st) => createMiamiHotelSprite(st)),
+    miamiClub: CLUB_STYLES.map((st) => createMiamiClubSprite(st)),
+    miamiTower: TOWER_STYLES.map((st) => createMiamiTowerSprite(st)),
+    neonTowerPink: neonVariants(0),
+    neonTowerCyan: neonVariants(1),
+  };
+
   const props: Record<RoadsideSpriteKind, HTMLCanvasElement> = {
     palmLeftUpright: createPalmSprite(false, uprightPalm),
     palmRightUpright: createPalmSprite(true, uprightPalm),
@@ -1980,6 +2357,13 @@ export function buildSpriteAtlas(): SpriteAtlas {
     ruinColumnBroken: createRuinColumnSprite(true),
     ruinArch: createRuinArchSprite(),
     obelisk: createObeliskSprite(),
+    ruinStatue: createRuinStatueSprite(),
+    ruinTemple: createRuinTempleSprite(),
+    ruinPyramid: createRuinPyramidSprite(),
+    ruinWall: createRuinWallSprite(),
+    ruinBrazier: createRuinBrazierSprite(),
+    ruinFallenColumn: createRuinFallenColumnSprite(),
+    ruinMonolith: createRuinMonolithSprite(),
     rubble: createRubbleSprite(),
     royalPalm: createRoyalPalmSprite(),
     fanPalm: createFanPalmSprite(),
@@ -1997,6 +2381,16 @@ export function buildSpriteAtlas(): SpriteAtlas {
     seaRock: createSeaRockSprite(),
   };
 
+  // Everything else gets recoloured copies (the first is the original)
+  for (const kind of Object.keys(PROP_TINTS) as RoadsideSpriteKind[]) {
+    if (propVariants[kind]) continue;
+    propVariants[kind] = PROP_TINTS[kind]!.map((t) => (t === NO_TINT ? props[kind] : tintSprite(props[kind], t)));
+    // Trees that can appear in Autumn Roads also get the autumn colours, after the green shades
+    if (AUTUMN_TREE_KINDS.has(kind)) {
+      propVariants[kind]!.push(...AUTUMN_LEAVES.map((t) => tintSprite(props[kind], t)));
+    }
+  }
+
   const car = buildCarSpriteSet();
 
   return {
@@ -2008,6 +2402,7 @@ export function buildSpriteAtlas(): SpriteAtlas {
     car,
     trafficCar: buildWhiteCarSpriteSet(car),
     props,
+    propVariants,
     pickups: buildPickupSprites(),
   };
 }

@@ -562,10 +562,11 @@ function renderSegmentSprites(
   const leadSide = state.beatCount % 2 === 0 ? -1 : 1;
 
   for (const item of seg.sprites) {
-    const spriteCanvas = sprites.props[item.kind];
     const spriteX = seg.p1.screen.x + scale * item.offset * ROAD_HALF_WIDTH * (SCREEN_WIDTH / 2);
     const spriteY = seg.p1.screen.y;
 
+    const variants = sprites.propVariants[item.kind];
+    const spriteCanvas = variants ? variants[(item.variant ?? 0) % variants.length] : sprites.props[item.kind];
     const isTree = TREE_KINDS.has(item.kind);
     const beat =
       pulse > 0.01 && !STATIC_PROPS.has(item.kind)

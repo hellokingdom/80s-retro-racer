@@ -69,6 +69,13 @@ export type RoadsideSpriteKind =
   | 'ruinColumnBroken'
   | 'ruinArch'
   | 'obelisk'
+  | 'ruinStatue'
+  | 'ruinTemple'
+  | 'ruinPyramid'
+  | 'ruinWall'
+  | 'ruinBrazier'
+  | 'ruinFallenColumn'
+  | 'ruinMonolith'
   | 'rubble'
   // More tree styles
   | 'royalPalm'
@@ -93,6 +100,8 @@ export interface RoadsideSprite {
   offset: number;
   /** Visual scale multiplier */
   scale: number;
+  /** Which look to use for props that have several (colours, window patterns, signs) */
+  variant?: number;
 }
 
 /** Music-themed pickups on the road: worth 1, 2 and 5 groove */
@@ -418,6 +427,8 @@ export interface SpriteAtlas {
   trafficCar: CarSpriteSet;
   /** Roadside props */
   props: Record<RoadsideSpriteKind, HTMLCanvasElement>;
+  /** Alternate looks for some props (buildings), picked by RoadsideSprite.variant */
+  propVariants: Partial<Record<RoadsideSpriteKind, HTMLCanvasElement[]>>;
   /** Music pickups */
   pickups: Record<CollectibleKind, HTMLCanvasElement>;
 }

@@ -93,3 +93,87 @@ body {
   color: var(--neon-cyan);
   font-size: 0.8rem;
 }
+
+.footer-button {
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.footer-button:hover kbd {
+  background: rgba(44, 246, 255, 0.25);
+}
+
+/* Biome and fork guide, shown over the game screen */
+.guide {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  padding: 1rem 1.5rem;
+  background: rgba(8, 5, 16, 0.92);
+  text-align: center;
+  font-size: clamp(0.6rem, 1.15vw, 0.85rem);
+}
+
+.guide[hidden] {
+  display: none;
+}
+
+.guide-title {
+  color: var(--neon-pink);
+  letter-spacing: 0.2em;
+  margin-bottom: 0.4rem;
+}
+
+.guide-start,
+.guide-finish,
+.guide-hint,
+.guide-fork-name,
+.guide-side {
+  color: var(--neon-cyan);
+  letter-spacing: 0.12em;
+  margin: 0.3rem 0;
+}
+
+.guide-hint {
+  opacity: 0.6;
+}
+
+.guide-road-name {
+  color: var(--road);
+  letter-spacing: 0.1em;
+}
+
+.guide-biomes {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.3rem;
+  margin: 0.3rem 0;
+}
+
+.guide-biome {
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--road);
+  border-left: 0.9em solid var(--ground);
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.guide-branches {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.guide-branch {
+  flex: 1;
+  min-width: 0;
+  padding: 0.3rem 0.4rem;
+  border-top: 1px solid rgba(243, 234, 255, 0.25);
+}

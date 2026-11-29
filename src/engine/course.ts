@@ -148,8 +148,8 @@ export const COURSE: CourseLayoutSteps = {
     s('cypressCanyon', 25, 60, 25, 3.6, -24),
     s('cypressCanyon', 25, 60, 25, -3.4, -20),
     s('cypressCanyon', 25, 50, 25, 3.0, -10),
-    s('blossomHills', 30, 90, 30, -2.4, 10),
-    s('blossomHills', 30, 80, 30, 2.8, -8),
+    s('autumnRoad', 30, 90, 30, -2.4, 10),
+    s('autumnRoad', 30, 80, 30, 2.8, -8),
     s('cypressCanyon', 25, 60, 25, 0, 4), // straight lead-in to the fork
     { type: 'fork', kind: 'forest' }, // ANCIENT RUINS or DEEP FOREST
   ],
@@ -160,7 +160,7 @@ export const COURSE: CourseLayoutSteps = {
     s('ancientRuins', 30, 80, 30, 3.0, -8),
     s('ancientRuins', 30, 70, 30, -3.2, 12),
     s('ancientRuins', 30, 110, 30, 0, 0), // colonnade straight
-    s('cypressCanyon', 25, 60, 25, 3.4, -14),
+    s('ancientRuins', 25, 60, 25, 3.4, -14),
     s('ancientRuins', 30, 80, 30, -2.8, 8),
     s('ancientRuins', 30, 80, 30, 2.6, -10),
     s('ancientRuins', 30, 70, 30, -2.4, 6),

@@ -5,6 +5,7 @@ import {
   yawToFrameIndex,
 } from './assets/carSprite';
 import { buildSpriteAtlas } from './assets/sprites';
+import { createGuide } from './guide';
 import {
   ACCEL,
   BAR_PULSE_DECAY,
@@ -264,7 +265,14 @@ function bootstrap(): void {
     state.music.hintAge = 0;
   };
 
+  const guide = bezel ? createGuide(bezel) : null;
+  document.getElementById('guide-button')?.addEventListener('click', (e) => {
+    guide?.toggle();
+    (e.currentTarget as HTMLElement).blur(); // so Space / Enter keep driving and restarting
+  });
+
   const input = new InputController({
+    onToggleGuide: () => guide?.toggle(),
     onToggleAutopilot: () => {
       state.autopilot = !state.autopilot;
     },
@@ -327,6 +335,7 @@ function bootstrap(): void {
       else musicSelect.switchSource(direction === 'up' ? -1 : 1);
     },
     onBack: () => {
+      guide?.hide();
       // Race the hand-made course without changing the music
       if (state.phase === 'select') {
         if (track !== defaultTrack) {

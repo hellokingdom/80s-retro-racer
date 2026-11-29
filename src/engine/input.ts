@@ -5,6 +5,8 @@ export interface InputCallbacks {
   onToggleScanlines?: () => void;
   onToggleResolution?: () => void;
   onToggleMap?: () => void;
+  /** G: show / hide the biome and fork guide */
+  onToggleGuide?: () => void;
   onRestart?: () => void;
   /** Menu navigation (music select): arrows / WASD, repeats while held */
   onMenu?: (direction: 'left' | 'right' | 'up' | 'down') => void;
@@ -64,6 +66,8 @@ export class InputController {
         this.callbacks.onToggleScanlines?.();
       } else if (event.code === 'KeyR') {
         this.callbacks.onToggleResolution?.();
+      } else if (event.code === 'KeyG') {
+        this.callbacks.onToggleGuide?.();
       } else if (event.code === 'KeyM') {
         this.callbacks.onToggleMap?.();
       } else if (event.code === 'Enter') {

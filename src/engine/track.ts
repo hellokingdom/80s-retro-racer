@@ -8,7 +8,7 @@ import type {
   SegmentPoint,
   Track,
 } from '../types';
-import { FORK_SEPARATION, ROAD_HALF_WIDTH, RUMBLE_LENGTH, SEA_EDGE, SEGMENT_LENGTH } from './constants';
+import { AUTUMN_TREE_KINDS, FORK_SEPARATION, ROAD_HALF_WIDTH, RUMBLE_LENGTH, SEA_EDGE, SEGMENT_LENGTH, TREE_AUTUMN, TREE_SHADES } from './constants';
 import { easeIn, easeInOut, easeOut } from './projection';
 import { ALL_ROUTES, FINISH_ROUTES, ROUTE_TREE } from './route';
 import { COURSE, START_LINE_SEGMENT } from './course';
@@ -20,6 +20,7 @@ export type ZoneId =
   | 'neonCorridor'
   | 'blossomHills'
   | 'cypressCanyon'
+  | 'autumnRoad'
   | 'midtownStrip'
   | 'sunsetPromenade'
   | 'fork'
@@ -50,6 +51,11 @@ interface ZoneStyle {
   foggy?: boolean;
 }
 
+/** Display name and ground colour of a biome, for the biome guide */
+export function zoneInfo(id: ZoneId): { name: string; colour: string } {
+  return { name: ZONES[id].name, colour: ZONES[id].grassLight };
+}
+
 const ZONES: Record<ZoneId, ZoneStyle> = {
   oceanDrive: {
     id: 'oceanDrive',
@@ -74,6 +80,12 @@ const ZONES: Record<ZoneId, ZoneStyle> = {
     name: 'BLOSSOM HILLS',
     grassLight: '#1c5e45',
     grassDark: '#154b37',
+  },
+  autumnRoad: {
+    id: 'autumnRoad',
+    name: 'AUTUMN ROADS',
+    grassLight: '#5a4526',
+    grassDark: '#4a381f',
   },
   cypressCanyon: {
     id: 'cypressCanyon',
@@ -241,6 +253,8 @@ const LOW_PROPS = new Set<RoadsideSpriteKind>([
   'bush',
   'dryShrub',
   'rubble',
+  'ruinFallenColumn',
+  'ruinBrazier',
   'beachUmbrella',
   'surfboards',
   'chevronLeft',
@@ -528,6 +542,16 @@ class TrackBuilder {
   addSprite(segmentIndex: number, sprite: RoadsideSprite): void {
     const seg = this.segments[segmentIndex];
     if (seg) {
+      // Spread the building looks around so neighbours differ (the renderer wraps this to what exists)
+      const pick = Math.floor(rand(segmentIndex * 3.71 + sprite.offset * 11.3) * 64);
+      if (sprite.variant === undefined) {
+        // Trees stay green (in shades) except in Autumn Roads, where they all turn
+        sprite.variant = AUTUMN_TREE_KINDS.has(sprite.kind)
+          ? seg.zoneName === ZONES.autumnRoad.name
+            ? TREE_SHADES + (pick % TREE_AUTUMN)
+            : pick % TREE_SHADES
+          : pick;
+      }
       seg.sprites.push(sprite);
     }
   }
@@ -731,11 +755,12 @@ class TrackBuilder {
       }
 
       case 'blossomHills': {
-        // Lush flowering inland botanical ridge — dominated by magenta jacarandas & shady banyans
+        // Mixed biome: flowering magenta jacarandas growing among green banyans, pines and birches
         for (let i = start; i < end; i++) {
           if ((i - start) % 3 === 0) {
+            // Mixed biome: blossom trees among ordinary green ones
             const blossom = (r: number): RoadsideSpriteKind =>
-              r < 0.4 ? 'jacaranda' : r < 0.6 ? 'banyan' : r < 0.8 ? 'autumnMaple' : 'birch';
+              r < 0.35 ? 'jacaranda' : r < 0.55 ? 'banyan' : r < 0.75 ? 'pine' : r < 0.9 ? 'birch' : 'umbrellaPine';
             const leftKind = blossom(rand(i * 2.9));
             const rightKind = blossom(rand(i * 3.7 + 5));
             this.addSprite(i, {
@@ -753,7 +778,7 @@ class TrackBuilder {
           if ((i - start) % 4 === 2) {
             const side: -1 | 1 = (i - start) % 8 === 2 ? -1 : 1;
             const r = rand(i * 8.3);
-            const kind: RoadsideSpriteKind = r < 0.35 ? 'banyan' : r < 0.65 ? 'jacaranda' : 'autumnMaple';
+            const kind: RoadsideSpriteKind = r < 0.3 ? 'banyan' : r < 0.6 ? 'jacaranda' : r < 0.8 ? 'pine' : 'umbrellaPine';
             this.addSprite(i, {
               kind,
               offset: side * (2.95 + rand(i * 9.1) * 1.6),
@@ -763,6 +788,41 @@ class TrackBuilder {
           if ((i - start) % 4 === 1) {
             this.addSprite(i, { kind: 'bush', offset: -(1.42 + rand(i * 11.7) * 0.35), scale: 1.15 });
             this.addSprite(i, { kind: 'bush', offset: 1.42 + rand(i * 12.9) * 0.35, scale: 1.15 });
+          }
+        }
+        break;
+      }
+
+      case 'autumnRoad': {
+        // Autumn biome: every tree (the sprites switch to their autumn colours here) in rows
+        // by the road, with a deeper wall of maples, pines and birches behind
+        for (let i = start; i < end; i++) {
+          if ((i - start) % 3 === 0) {
+            const tree = (r: number): RoadsideSpriteKind =>
+              r < 0.4 ? 'autumnMaple' : r < 0.6 ? 'birch' : r < 0.8 ? 'pine' : r < 0.92 ? 'umbrellaPine' : 'banyan';
+            this.addSprite(i, {
+              kind: tree(rand(i * 2.3)),
+              offset: -(1.55 + rand(i * 4.7) * 0.7),
+              scale: 1.25 + rand(i * 5.9) * 0.65,
+            });
+            this.addSprite(i, {
+              kind: tree(rand(i * 3.1 + 5)),
+              offset: 1.55 + rand(i * 6.3) * 0.7,
+              scale: 1.25 + rand(i * 7.7) * 0.65,
+            });
+          }
+          if ((i - start) % 4 === 2) {
+            const side: -1 | 1 = (i - start) % 8 === 2 ? -1 : 1;
+            const r = rand(i * 8.9);
+            this.addSprite(i, {
+              kind: r < 0.5 ? 'autumnMaple' : r < 0.75 ? 'pine' : 'birch',
+              offset: side * (2.9 + rand(i * 9.7) * 1.6),
+              scale: 1.55 + rand(i * 10.9) * 0.55,
+            });
+          }
+          if ((i - start) % 4 === 1) {
+            this.addSprite(i, { kind: 'bush', offset: -(1.42 + rand(i * 11.3) * 0.35), scale: 1.1 });
+            this.addSprite(i, { kind: 'bush', offset: 1.42 + rand(i * 12.1) * 0.35, scale: 1.1 });
           }
         }
         break;
@@ -967,36 +1027,46 @@ class TrackBuilder {
       }
 
       case 'ancientRuins': {
-        // Rows of standing and broken columns, crumbling arches, obelisks and rubble
+        // No trees: avenues of columns by the road, with statues, temples, walls, braziers and
+        // monuments set further back on both sides
+        const RUIN_LOW: RoadsideSpriteKind[] = ['rubble', 'ruinFallenColumn', 'ruinBrazier'];
+        const RUIN_MID: RoadsideSpriteKind[] = ['ruinStatue', 'ruinWall', 'ruinMonolith', 'ruinArch'];
+        const RUIN_BIG: RoadsideSpriteKind[] = ['ruinTemple', 'ruinPyramid', 'obelisk', 'ruinStatue'];
+        const pickFrom = (list: RoadsideSpriteKind[], seed: number): RoadsideSpriteKind =>
+          list[Math.floor(rand(seed) * list.length)];
         for (let i = start; i < end; i++) {
           const local = i - start;
-          if (local % 5 === 0) {
-            const broken = rand(i * 2.1) < 0.45;
+          // Avenue of columns along the kerb
+          if (local % 4 === 0) {
+            const broken = rand(i * 2.1) < 0.4;
             this.addSprite(i, { kind: broken ? 'ruinColumnBroken' : 'ruinColumn', offset: -1.6, scale: 1.35 });
           }
-          if (local % 5 === 2) {
-            const broken = rand(i * 3.3) < 0.45;
+          if (local % 4 === 2) {
+            const broken = rand(i * 3.3) < 0.4;
             this.addSprite(i, { kind: broken ? 'ruinColumnBroken' : 'ruinColumn', offset: 1.6, scale: 1.35 });
           }
-          if (local % 28 === 14) {
-            const side: -1 | 1 = local % 56 === 14 ? -1 : 1;
-            this.addSprite(i, { kind: 'ruinArch', offset: side * (2.7 + rand(i * 4.1) * 0.6), scale: 1.8 });
-          }
-          if (local % 17 === 9) {
-            const side: -1 | 1 = rand(i * 5.9) < 0.5 ? -1 : 1;
-            this.addSprite(i, { kind: 'obelisk', offset: side * (3.3 + rand(i * 6.3) * 1.6), scale: 1.7 });
-          }
-          if (local % 4 === 3) {
+          // Braziers, fallen columns and rubble close to the road
+          if (local % 5 === 3) {
             const side: -1 | 1 = rand(i * 7.1) < 0.5 ? -1 : 1;
-            this.addSprite(i, { kind: 'rubble', offset: side * (1.45 + rand(i * 8.7) * 0.9), scale: 1.1 });
+            this.addSprite(i, { kind: pickFrom(RUIN_LOW, i * 8.3), offset: side * (1.45 + rand(i * 8.7) * 0.9), scale: 1.1 });
           }
-          // The forest is creeping back in
-          if (local % 7 === 4) {
-            const side: -1 | 1 = rand(i * 9.7) < 0.5 ? -1 : 1;
+          // Statues, walls, standing stones and arches a little back
+          if (local % 6 === 1) {
+            const side: -1 | 1 = local % 12 === 1 ? -1 : 1;
+            this.addSprite(i, { kind: pickFrom(RUIN_MID, i * 4.9), offset: side * (2.5 + rand(i * 4.1) * 1.2), scale: 1.5 + rand(i * 5.3) * 0.4 });
+          }
+          // Big monuments well back, alternating sides
+          if (local % 14 === 7) {
+            const side: -1 | 1 = local % 28 === 7 ? 1 : -1;
+            this.addSprite(i, { kind: pickFrom(RUIN_BIG, i * 6.7), offset: side * (3.8 + rand(i * 6.3) * 1.8), scale: 1.7 + rand(i * 9.1) * 0.5 });
+          }
+          // A second, deeper row of columns and monuments on the opposite side
+          if (local % 9 === 5) {
+            const side: -1 | 1 = rand(i * 10.1) < 0.5 ? -1 : 1;
             this.addSprite(i, {
-              kind: rand(i * 10.3) < 0.6 ? 'banyan' : 'cypress',
-              offset: side * (2.6 + rand(i * 11.1) * 1.8),
-              scale: 1.4 + rand(i * 12.7) * 0.5,
+              kind: rand(i * 11.3) < 0.5 ? 'ruinColumn' : pickFrom(RUIN_MID, i * 12.7),
+              offset: side * (5 + rand(i * 13.1) * 2),
+              scale: 1.6 + rand(i * 14.9) * 0.4,
             });
           }
         }

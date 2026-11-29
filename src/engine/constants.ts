@@ -89,3 +89,16 @@ export const BAR_PULSE_DECAY = 3;
  * tyres. Lower = flatter, longer streaks; higher = steeper, shorter ones.
  */
 export const STREAK_VP_ABOVE = 70;
+
+/**
+ * Tree sprites have two sets of looks: green shades (variants 0..TREE_SHADES-1) for most
+ * biomes, then autumn colours (the next TREE_AUTUMN variants) for the Autumn Roads biome.
+ */
+export const TREE_SHADES = 5;
+export const TREE_AUTUMN = 5;
+/** Tree kinds that have the autumn set as well as green shades */
+export const AUTUMN_TREE_KINDS: ReadonlySet<string> = new Set([
+  'palmLeftUpright', 'palmRightUpright', 'palmLeftArch', 'palmRightArch', 'palmLeftOverhang',
+  'palmRightOverhang', 'royalPalm', 'fanPalm', 'pine', 'cypress', 'banyan', 'umbrellaPine',
+  'birch', 'bush',
+]);
