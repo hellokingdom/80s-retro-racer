@@ -57,7 +57,12 @@ The course is fixed and written out by hand in `src/engine/course.ts`. Edit that
 - Each of the five routes ends at a FINISH banner. Your time is shown, then press `Enter` to race again.
 - Course maps are hidden for now.
 - Autopilot works through all five finishes in turn.
-- **Build up to HYPER mode:** each car you pass scores points. Pass 5 cars with no more than 6 seconds between them to start SUPER mode (x3 points, 8 seconds). Passes during SUPER mode count towards the next streak, so you can chain them. The third SUPER mode of a run is HYPER mode, and it stays on until the end of the run. The stars next to the pass counter show how close you are.
+- **Music pickups and boost tiers:** now and then a straight row of 8 to 10 notes floats down one lane of the road. A gold note is worth 3 groove, a cyan double note 6, and a vinyl record 15. Some rows end in a vinyl. Each pickup also scores 10 points per groove, times your tier's multiplier.
+  - Rows only appear on straight road at least 25 segments from any corner, away from forks and the start and finish lines, with a long gap between them. The standard course has about 8 rows per run.
+  - Collect 100 groove to reach SUPER x2, 50 more for ULTRA x3, and 50 more for HYPER x5. You start in GROOVE x1.
+  - In SUPER and ULTRA each pickup you miss costs 2 groove. If the meter goes below empty, you drop back a tier with the meter half full. Missed pickups stay on the road.
+  - HYPER mode stays on until the end of the run.
+  - Traffic no longer scores points.
 
 ## Spotify now playing
 

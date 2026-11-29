@@ -10,6 +10,7 @@ import {
 } from './constants';
 import { clamp, lerp } from './projection';
 import { forkOffset, segmentAt } from './route';
+import { nextPickup } from './pickups';
 
 export interface AutopilotCommand {
   /** Steering input in [-1, 1] */
@@ -28,6 +29,9 @@ const OUTSIDE_LANE = 0.62;
 const APEX_LANE = 0.68;
 const DRIFT_ENTER_CURVE = 1.9;
 const DRIFT_EXIT_CURVE = 1.4;
+/** Segments ahead to look for pickups, and how strongly they pull the line */
+const PICKUP_LOOK_AHEAD = 60;
+const PICKUP_PULL = 1;
 
 /**
  * Racing-line autopilot.
@@ -69,6 +73,11 @@ export function computeAutopilot(state: GameState, track: Track): AutopilotComma
     const inside = side * APEX_LANE * strength;
     targetX = outside + (inside - outside) * apexWeight * apexWeight;
   }
+
+  // Go for the music pickups: steer onto the next row ahead (rows sit on the racing line
+  // through bends, so this mostly matters on straights)
+  const pickup = nextPickup(state, track, 2, PICKUP_LOOK_AHEAD);
+  if (pickup) targetX = lerp(targetX, pickup.x, PICKUP_PULL);
 
   // At the fork, drive down the centre of the chosen road
   const forkWeight = clamp(current.fork * 6, 0, 1);

@@ -1,4 +1,5 @@
 import type {
+  CollectibleKind,
   Route,
   RouteId,
   RoadSegment,
@@ -247,6 +248,26 @@ const LOW_PROPS = new Set<RoadsideSpriteKind>([
   'seaRock',
 ]);
 
+/** Music pickups: segments between notes in a row, notes per row, and gaps between rows */
+const PICKUP_SPACING = 5;
+const PICKUP_ROW_MIN = 8;
+const PICKUP_ROW_MAX = 10;
+const PICKUP_GAP_MIN = 250;
+const PICKUP_GAP_MAX = 400;
+/** Rows only go where the road is this straight (per-segment curve)... */
+const PICKUP_MAX_CURVE = 0.3;
+/** ...for this many segments either side of the row too, so rows stay clear of corners */
+const PICKUP_STRAIGHT_PAD = 25;
+/** Where a row doesn't fit, look again this many segments on */
+const PICKUP_RETRY_STEP = 10;
+/** Lane positions for rows (road half-widths from the centre) */
+const PICKUP_LANE_X = 0.6;
+/** Kept clear around the start and finish lines, and at the start of a branch */
+const PICKUP_LINE_CLEAR = 12;
+const PICKUP_BRANCH_CLEAR = 40;
+const PICKUP_DOUBLE_CHANCE = 0.25;
+const PICKUP_VINYL_CHANCE = 0.4;
+
 /** Fork geometry (segments) */
 const FORK_LENGTH = 450;
 /** The single road stays whole for this long, then splits smoothly over FORK_SPLIT_LENGTH */
@@ -460,6 +481,7 @@ class TrackBuilder {
       foggy: zone.foggy ?? false,
       checker: false,
       sprites: [],
+      pickups: [],
     });
   }
 
@@ -1190,6 +1212,8 @@ class TrackBuilder {
       this.addSprite(index, { kind: banner, offset: 0, scale: 1 });
     }
 
+    this.placePickups();
+
     // Bake each road's sideways shift into its world-space points
     for (let j = 0; j < this.segments.length; j++) {
       const seg = this.segments[j];
@@ -1231,6 +1255,53 @@ class TrackBuilder {
         if (LOW_PROPS.has(sp.kind)) return true;
         return rand(j * 7.7 + k * 3.1) < tallChance;
       });
+    }
+  }
+
+  /**
+   * Music pickups: occasional straight rows of notes in one lane, evenly spaced, only on
+   * straight road away from corners. Each row is all one kind (notes, or double notes), and some end in a
+   * vinyl record. Rows are only placed where they fit whole: clear of the forks' split
+   * roads and of the start and finish lines.
+   */
+  private placePickups(): void {
+    const routeNo = ALL_ROUTES.indexOf(this.routeId);
+    const n = this.segments.length;
+    const lines = this.lineSprites.map((l) => l.index);
+    const fits = (i: number, len: number): boolean => {
+      if (i + len > n) return false;
+      const padFrom = Math.max(0, i - PICKUP_STRAIGHT_PAD);
+      const padTo = Math.min(n, i + len + PICKUP_STRAIGHT_PAD);
+      for (let j = padFrom; j < padTo; j++) {
+        if (Math.abs(this.segments[j].curve) > PICKUP_MAX_CURVE) return false;
+      }
+      for (let j = i; j < i + len; j++) {
+        const seg = this.segments[j];
+        if (seg.fork > 0) return false;
+        if (this.finishIndex !== undefined && j > this.finishIndex) return false;
+        if (lines.some((l) => Math.abs(j - l) < PICKUP_LINE_CLEAR)) return false;
+      }
+      return true;
+    };
+    const lanes = [-PICKUP_LANE_X, 0, PICKUP_LANE_X];
+    let i = this.routeId === 'trunk' ? START_LINE_SEGMENT + PICKUP_LINE_CLEAR : PICKUP_BRANCH_CLEAR;
+    while (i < n) {
+      const r = (k: number): number => rand(routeNo * 977 + i * 1.37 + k * 7.1);
+      const count = PICKUP_ROW_MIN + Math.floor(r(1) * (PICKUP_ROW_MAX - PICKUP_ROW_MIN + 1));
+      const len = (count - 1) * PICKUP_SPACING + 1;
+      if (!fits(i, len)) {
+        i += PICKUP_RETRY_STEP;
+        continue;
+      }
+      const x = lanes[Math.floor(r(3) * 3)];
+      const rowKind: CollectibleKind = r(2) < PICKUP_DOUBLE_CHANCE ? 'doubleNote' : 'note';
+      const endsInVinyl = r(6) < PICKUP_VINYL_CHANCE;
+      for (let k = 0; k < count; k++) {
+        const idx = i + k * PICKUP_SPACING;
+        const kind = endsInVinyl && k === count - 1 ? 'vinyl' : rowKind;
+        this.segments[idx].pickups.push({ id: routeNo * 1_000_000 + idx, kind, x });
+      }
+      i += len + PICKUP_GAP_MIN + Math.floor(r(7) * (PICKUP_GAP_MAX - PICKUP_GAP_MIN));
     }
   }
 

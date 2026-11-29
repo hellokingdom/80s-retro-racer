@@ -24,7 +24,7 @@ import { courseKm } from './courseGen';
 import { getRaceAtmosphere } from './daynight';
 import { drawCourseMap, getCourseMap } from './minimap';
 import { ROUTE_COLOURS, ROUTE_NAMES, forkOffset, segmentAt, siblingOf, sideOf } from './route';
-import { HYPER_AFTER, STREAK_WINDOW, SUPER_DURATION, SUPER_MULTIPLIER, SUPER_PASSES, isHyper } from './score';
+import { HYPER_TIER, TIERS, grooveNeeded, isDraining, isHyper, tierMultiplier } from './score';
 import type { Atmosphere } from './daynight';
 import { clamp, lerp, projectPoint } from './projection';
 
@@ -202,6 +202,7 @@ export function renderFrame(
   for (const { seg, n } of entries) {
     if (n < 1 || seg.p1.camera.z < PLAYER_Z) continue;
     if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state);
+    if (seg.pickups.length > 0) renderSegmentPickups(ctx, seg, sprites, state);
     const cars = carsBySeg.get(seg);
     if (cars && projected.has(seg)) renderTraffic(ctx, track, seg, cars, sprites, state);
   }
@@ -210,6 +211,7 @@ export function renderFrame(
   renderSkidMarks(ctx, state);
   renderParticles(ctx, state, 'back');
   renderPlayerCar(ctx, state, sprites, slope);
+  renderPickupFlash(ctx, state);
   renderParticles(ctx, state, 'front');
   renderLightStreaks(ctx, state);
 
@@ -224,6 +226,7 @@ export function renderFrame(
       continue;
     }
     if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state);
+    if (seg.pickups.length > 0) renderSegmentPickups(ctx, seg, sprites, state);
     const cars = carsBySeg.get(seg);
     if (cars) renderTraffic(ctx, track, seg, cars, sprites, state);
   }
@@ -523,13 +526,26 @@ function renderTraffic(
 }
 
 /**
- * Beat bounce for roadside scenery, in super points mode only: sprites stretch up from the
- * ground on each beat, and settle as super mode runs out. Sides take turns leading (left on
+ * Beat bounce for roadside scenery: sprites stretch up from the ground on each beat. It is
+ * subtle at the start of a race and grows with the boost tier and race progress, peaking in
+ * HYPER mode near the finish. Sides take turns leading (left on
  * even beats, right on odd) for a bit of rhythm.
  * Just a size change on the existing draw, so it costs nothing extra.
  */
-const BEAT_PROP_STRETCH = 0.14;
-const BEAT_PROP_WIDEN = 0.05;
+const BEAT_PROP_STRETCH = 0.3;
+const BEAT_PROP_WIDEN = 0.1;
+/** Scenery bounce strength by boost tier (GROOVE, SUPER, ULTRA, HYPER) at the end of the race */
+const BEAT_PROP_TIER_ENERGY = [0.3, 0.5, 0.75, 1] as const;
+/** Share of the strength present at the start of the race: the rest ramps in with progress */
+const BEAT_PROP_START_ENERGY = 0.15;
+/** How strongly the bounce is held back early on (higher = more of it saved for the end) */
+const BEAT_PROP_PROGRESS_CURVE = 2.5;
+/** 0..1: how hard the roadside scenery bounces. Subtle early on, energetic with tier and towards the finish */
+const sceneryBounceEnergy = (state: GameState): number => {
+  const tier = BEAT_PROP_TIER_ENERGY[Math.min(state.boostTier, BEAT_PROP_TIER_ENERGY.length - 1)];
+  const late = Math.pow(clamp(state.skyProgress, 0, 1), BEAT_PROP_PROGRESS_CURVE);
+  return tier * (BEAT_PROP_START_ENERGY + (1 - BEAT_PROP_START_ENERGY) * late);
+};
 const BEAT_PROP_OFFBEAT_SIDE = 0.45;
 /** Overhead signs and banners stay still so they remain readable */
 const STATIC_PROPS: ReadonlySet<string> = new Set(['forkGantry', 'startBanner', 'finishBanner']);
@@ -542,7 +558,7 @@ function renderSegmentSprites(
 ): void {
   const scale = seg.p1.screen.scale;
   if (scale <= 0) return;
-  const pulse = state.beatPulse * (1 + SUPER_BEAT_BOOST) * superBoost(state);
+  const pulse = state.beatPulse * sceneryBounceEnergy(state);
   const leadSide = state.beatCount % 2 === 0 ? -1 : 1;
 
   for (const item of seg.sprites) {
@@ -586,6 +602,53 @@ function renderSegmentSprites(
       Math.round(visibleDestH),
     );
   }
+}
+
+/** Music pickups: size, how high they float over the road, and how much they pulse on the beat */
+const PICKUP_SCALE = 0.6;
+const PICKUP_HOVER = 0.45;
+const PICKUP_BEAT_GROW = 0.3;
+
+/** Music pickups still to collect on a segment, floating over the road and pulsing on the beat */
+function renderSegmentPickups(
+  ctx: CanvasRenderingContext2D,
+  seg: RoadSegment,
+  sprites: SpriteAtlas,
+  state: GameState,
+): void {
+  const scale = seg.p1.screen.scale;
+  if (scale <= 0) return;
+  for (const p of seg.pickups) {
+    if (state.collected.has(p.id)) continue;
+    const img = sprites.pickups[p.kind];
+    const grow = 1 + PICKUP_BEAT_GROW * state.beatPulse;
+    const destH = img.height * scale * SPRITE_WORLD_SCALE * PICKUP_SCALE * grow;
+    // Records spin like coins; notes sway
+    const spin = p.kind === 'vinyl' ? Math.max(0.2, Math.abs(Math.cos(state.time * 4 + p.id))) : 1;
+    const destW = img.width * scale * SPRITE_WORLD_SCALE * PICKUP_SCALE * grow * spin;
+    if (destH < 2) continue;
+    const bob = Math.sin(state.time * 5 + p.id * 0.7) * 0.12;
+    const x = seg.p1.screen.x + scale * p.x * ROAD_HALF_WIDTH * (SCREEN_WIDTH / 2) - destW / 2;
+    const y = seg.p1.screen.y - destH * (1 + PICKUP_HOVER + bob);
+    if (x + destW < 0 || x > SCREEN_WIDTH) continue;
+    // Hidden behind a hill crest
+    const visibleH = Math.min(destH, seg.clip - y);
+    if (visibleH <= 0) continue;
+    ctx.drawImage(img, 0, 0, img.width, img.height * (visibleH / destH), Math.round(x), Math.round(y), Math.round(destW), Math.round(visibleH));
+  }
+}
+
+/** A quick ring of light over the car when it grabs a pickup */
+function renderPickupFlash(ctx: CanvasRenderingContext2D, state: GameState): void {
+  const age = state.lastPickupAge;
+  if (age > 0.3) return;
+  const t = age / 0.3;
+  const colour = state.lastPickupKind === 'vinyl' ? '255, 42, 133' : state.lastPickupKind === 'doubleNote' ? '44, 246, 255' : '255, 233, 107';
+  ctx.strokeStyle = `rgba(${colour}, ${(1 - t).toFixed(3)})`;
+  ctx.lineWidth = 4 * (1 - t) + 1;
+  ctx.beginPath();
+  ctx.ellipse(SCREEN_WIDTH / 2, SCREEN_HEIGHT - 120, 40 + 90 * t, 16 + 34 * t, 0, 0, Math.PI * 2);
+  ctx.stroke();
 }
 
 /** Asphalt strip inside the edge lines, as a fraction of the road half-width */
@@ -797,11 +860,13 @@ function renderBackdrop(
 
   // Beat: mountains and hills jump up, split into red/green/blue (chromatic aberration),
   // glitch into sliding bands, and flash brighter. Hills react a little less (nearer = steadier).
+  // Strength follows the same boost tier and race progress ramp as the roadside scenery.
+  const layerPulse = Math.min(1.5, state.beatPulse * sceneryBounceEnergy(state) * (1 + SUPER_BEAT_BOOST));
   const fx = (stretch: number, strength: number): LayerFx => ({
-    stretch: 1 + stretch * pulse,
-    split: BEAT_RGB_SPLIT * pulse * strength,
-    glitch: BEAT_GLITCH_SHIFT * pulse * pulse * strength,
-    glow: BEAT_LAYER_GLOW * pulse,
+    stretch: 1 + stretch * layerPulse,
+    split: BEAT_RGB_SPLIT * layerPulse * strength,
+    glitch: BEAT_GLITCH_SHIFT * layerPulse * layerPulse * strength,
+    glow: BEAT_LAYER_GLOW * layerPulse,
     seed: state.beatCount,
   });
   drawWrappedLayer(ctx, sprites.mountains, state.mountainOffset, horizonY + 8, fx(BEAT_MOUNTAIN_STRETCH, 1));
@@ -1250,11 +1315,15 @@ function renderLightStreaks(ctx: CanvasRenderingContext2D, state: GameState): vo
   ctx.globalCompositeOperation = 'source-over';
 }
 
-/** Score, pass streak / super mode, +points popup and the SUPER banner. */
+/** Colour of each boost tier on the HUD */
+const TIER_COLOURS = ['#2cf6ff', '#ffe96b', '#ff2a85', '#b46bff'];
+
+/** Score, groove meter and boost tier, +points popup and the tier-up banner. */
 function renderScore(ctx: CanvasRenderingContext2D, state: GameState): void {
   const x = 16;
   const y = 52;
-  const superOn = state.superTimer > 0;
+  const tier = Math.min(state.boostTier, HYPER_TIER);
+  const flash = Math.floor(state.time * 10) % 2 === 0;
 
   ctx.fillStyle = 'rgba(10, 6, 22, 0.62)';
   ctx.fillRect(x - 6, y, 196, 50);
@@ -1264,68 +1333,57 @@ function renderScore(ctx: CanvasRenderingContext2D, state: GameState): void {
   ctx.fillStyle = '#f8f3ff';
   ctx.fillText(`SCORE ${String(state.score).padStart(6, '0')}`, x, y + 13);
 
-  // "+300" pop-up after a pass
-  if (state.lastPassAge < 0.8) {
+  // "+20" pop-up after a pickup
+  if (state.lastPickupAge < 0.8) {
     ctx.font = 'bold 16px ui-monospace, Menlo, Consolas, monospace';
-    ctx.fillStyle = superOn ? '#ffe96b' : '#5cff9d';
-    ctx.globalAlpha = 1 - state.lastPassAge / 0.8;
-    ctx.fillText(`+${state.lastPassPoints}`, x + 196, y + 13 - state.lastPassAge * 20);
+    ctx.fillStyle = TIER_COLOURS[tier];
+    ctx.globalAlpha = 1 - state.lastPickupAge / 0.8;
+    ctx.fillText(`+${state.lastPickupPoints}`, x + 196, y + 13 - state.lastPickupAge * 20);
     ctx.globalAlpha = 1;
   }
 
   ctx.font = 'bold 12px ui-monospace, Menlo, Consolas, monospace';
-  const drawStars = (): void => {
-    // Supers earned this run, building towards HYPER mode
-    for (let i = 0; i < HYPER_AFTER; i++) {
-      ctx.fillStyle = i < state.superCount ? '#ffe96b' : 'rgba(255, 255, 255, 0.2)';
-      ctx.fillText('★', x + 146 + i * 14, y + 34);
-    }
-  };
+  const name = `${TIERS[tier].name} x${tierMultiplier(state)}`;
   if (isHyper(state)) {
-    // HYPER mode is on for the rest of the run
-    const flash = Math.floor(state.time * 10) % 2 === 0;
     ctx.fillStyle = flash ? '#ff2a85' : '#ffe96b';
-    ctx.fillText(`HYPER x${SUPER_MULTIPLIER}`, x, y + 34);
+    ctx.fillText(name, x, y + 34);
     ctx.fillStyle = flash ? '#2cf6ff' : '#ff2a85';
     ctx.fillText('ON TO THE END', x + 82, y + 34);
-  } else if (superOn) {
-    const flash = Math.floor(state.time * 10) % 2 === 0;
-    ctx.fillStyle = flash ? '#ff2a85' : '#ffe96b';
-    ctx.fillText(`SUPER x${SUPER_MULTIPLIER}`, x, y + 34);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
-    ctx.fillRect(x + 82, y + 30, 56, 8);
-    ctx.fillStyle = flash ? '#ffe96b' : '#ff2a85';
-    ctx.fillRect(x + 82, y + 30, Math.round(56 * Math.min(1, state.superTimer / SUPER_DURATION)), 8);
-    drawStars();
   } else {
-    ctx.fillStyle = 'rgba(243, 234, 255, 0.75)';
-    ctx.fillText('PASS', x, y + 34);
-    for (let i = 0; i < SUPER_PASSES; i++) {
-      ctx.fillStyle = i < state.passStreak ? '#2cf6ff' : 'rgba(255, 255, 255, 0.15)';
-      ctx.fillRect(x + 42 + i * 20, y + 28, 14, 12);
-    }
-    drawStars();
-    // Streak window draining away
-    if (state.passStreak > 0) {
-      ctx.fillStyle = '#2cf6ff';
-      ctx.fillRect(x + 42, y + 42, Math.round(94 * Math.max(0, state.streakTimer / STREAK_WINDOW)), 2);
+    ctx.fillStyle = tier > 0 && flash ? '#f8f3ff' : TIER_COLOURS[tier];
+    ctx.fillText(name, x, y + 34);
+    // Groove meter towards the next tier (flashes when a missed pickup costs groove)
+    const barX = x + 72;
+    const barW = 76;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
+    ctx.fillRect(barX, y + 29, barW, 10);
+    const draining = isDraining(state);
+    ctx.fillStyle = draining ? (flash ? '#ff3b3b' : '#f8f3ff') : TIER_COLOURS[tier + 1];
+    ctx.fillRect(barX, y + 29, Math.round(barW * Math.min(1, state.groove / Math.max(1, grooveNeeded(state)))), 10);
+    ctx.fillStyle = '#0d0424';
+    ctx.font = 'bold 10px ui-monospace, Menlo, Consolas, monospace';
+    ctx.fillText(String(Math.floor(state.groove)).padStart(2, '0'), barX + 3, y + 35);
+    // Tiers reached, building to HYPER
+    for (let i = 1; i <= HYPER_TIER; i++) {
+      ctx.fillStyle = i <= tier ? TIER_COLOURS[i] : 'rgba(255, 255, 255, 0.2)';
+      ctx.fillRect(x + 152 + (i - 1) * 12, y + 29, 9, 10);
     }
   }
 
-  // Big banner when super mode starts
-  if (superOn && state.superAge < 1.8) {
+  // Big banner when you go up a tier
+  if (tier > 0 && state.superAge < 1.8) {
     const t = state.superAge / 1.8;
-    const size = Math.round(64 * (1 + 0.25 * Math.max(0, 1 - state.superAge * 4)));
+    const size = Math.round(60 * (1 + 0.25 * Math.max(0, 1 - state.superAge * 4)));
     ctx.font = `bold ${size}px ui-monospace, Menlo, Consolas, monospace`;
     ctx.textAlign = 'center';
     ctx.globalAlpha = t < 0.75 ? 1 : 1 - (t - 0.75) / 0.25;
     const cy = SCREEN_HEIGHT / 2 - 90;
-    const label = isHyper(state) ? 'HYPER MODE!' : 'SUPER POINTS!';
+    const label = isHyper(state) ? 'HYPER MODE!' : `${TIERS[tier].name} x${TIERS[tier].multiplier}!`;
     ctx.fillStyle = '#0d0424';
     ctx.fillText(label, SCREEN_WIDTH / 2 + 5, cy + 5);
     ctx.fillStyle = Math.floor(state.time * 12) % 2 === 0 ? '#ff2a85' : '#2cf6ff';
     ctx.fillText(label, SCREEN_WIDTH / 2 + 2, cy + 2);
-    ctx.fillStyle = '#ffe96b';
+    ctx.fillStyle = TIER_COLOURS[tier] === '#b46bff' ? '#ffe96b' : TIER_COLOURS[tier];
     ctx.fillText(label, SCREEN_WIDTH / 2, cy);
     ctx.globalAlpha = 1;
     ctx.textAlign = 'left';
@@ -1646,9 +1704,13 @@ function renderRaceOverlay(ctx: CanvasRenderingContext2D, state: GameState): voi
     ctx.font = 'bold 30px ui-monospace, Menlo, Consolas, monospace';
     ctx.fillStyle = '#f8f3ff';
     ctx.fillText(formatRaceTime(state.raceTime), SCREEN_WIDTH / 2, y + 92);
-    ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace';
+    ctx.font = 'bold 17px ui-monospace, Menlo, Consolas, monospace';
     ctx.fillStyle = '#ffe96b';
-    ctx.fillText(`SCORE ${String(state.score).padStart(6, '0')}`, SCREEN_WIDTH / 2, y + 124);
+    ctx.fillText(
+      `SCORE ${String(state.score).padStart(6, '0')}  ·  ${state.pickupCount} NOTES  ·  ${TIERS[Math.min(state.boostTier, HYPER_TIER)].name}`,
+      SCREEN_WIDTH / 2,
+      y + 124,
+    );
     ctx.font = 'bold 16px ui-monospace, Menlo, Consolas, monospace';
     ctx.fillStyle = ROUTE_COLOURS[state.routeId];
     ctx.fillText(`${ROUTE_NAMES[state.routeId]} ROUTE`, SCREEN_WIDTH / 2, y + 150);

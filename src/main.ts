@@ -38,7 +38,8 @@ import {
   STREAK_VP_ABOVE,
 } from './engine/constants';
 import { computeAutopilot } from './engine/autopilot';
-import { registerPasses, resetScore, updateScore } from './engine/score';
+import { resetScore, updateScore } from './engine/score';
+import { collectPickups } from './engine/pickups';
 import { spawnTraffic, updateTraffic } from './engine/traffic';
 import { MicBeat } from './engine/beat';
 import { BeatClock } from './engine/beatClock';
@@ -105,13 +106,17 @@ function bootstrap(): void {
     isBraking: false,
     traffic: [],
     score: 0,
-    passStreak: 0,
-    streakTimer: 0,
+    boostTier: 0,
+    groove: 0,
+    grooveIdle: 0,
+    collected: new Set<number>(),
+    pickupCount: 0,
+    pickupCheckedTo: 0,
     superTimer: 0,
-    superCount: 0,
     superAge: 99,
-    lastPassAge: 99,
-    lastPassPoints: 0,
+    lastPickupAge: 99,
+    lastPickupPoints: 0,
+    lastPickupKind: 'note',
     lightStreaks: [],
     particles: [],
     skidMarks: [],
@@ -667,6 +672,7 @@ function stepSimulation(
       break;
     }
     state.position -= track.routes[state.routeId].length;
+    state.pickupCheckedTo -= track.routes[state.routeId].segments.length;
     state.routeId = next;
     // New road's centre line may be shifted sideways; keep the car where it is in the world
     state.playerX -= track.routes[state.routeId].segments[0].lateral;
@@ -734,11 +740,10 @@ function stepSimulation(
   state.hillOffset += curveScroll * 2.2;
 
   // --- 7. Traffic (pass-through for now: no collisions) ---
-  if (state.phase === 'racing' || state.phase === 'finished') {
-    const passes = updateTraffic(state, track, dt);
-    // Passes only score while racing (not after the finish line)
-    if (state.phase === 'racing') registerPasses(state, passes);
-  }
+  if (state.phase === 'racing' || state.phase === 'finished') updateTraffic(state, track, dt);
+
+  // --- 7b. Music pickups: fill the groove meter, which drives the boost tiers ---
+  collectPickups(state, track);
   updateScore(state, dt);
 
   // --- 8. Update Drift Smoke, Sparks, Off-Road Dust & Skid Marks ---

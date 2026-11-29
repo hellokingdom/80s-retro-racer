@@ -1,4 +1,4 @@
-import type { RoadsideSpriteKind, SpriteAtlas } from '../types';
+import type { CollectibleKind, RoadsideSpriteKind, SpriteAtlas } from '../types';
 import { ROAD_SPRITE_WIDTH_RATIO, SCREEN_WIDTH } from '../engine/constants';
 import { buildCarSpriteSet, buildWhiteCarSpriteSet } from './carSprite';
 
@@ -1799,6 +1799,119 @@ function createSeaRockSprite(): HTMLCanvasElement {
   return canvas;
 }
 
+// Music pickups
+
+/**
+ * Chunky pixel sprite from a per-pixel colour function (null = empty), with a dark outline
+ * added around the shape, scaled up `px` times, over a soft neon glow.
+ */
+function createPixelPickup(
+  w: number,
+  h: number,
+  px: number,
+  glow: string,
+  colourAt: (x: number, y: number) => string | null,
+): HTMLCanvasElement {
+  const pad = 3;
+  const gw = w + pad * 2;
+  const gh = h + pad * 2;
+  const grid: Array<string | null> = [];
+  for (let y = 0; y < gh; y++) {
+    for (let x = 0; x < gw; x++) grid.push(colourAt(x - pad, y - pad));
+  }
+  const filled = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < gw && y < gh && grid[y * gw + x] !== null;
+  const [canvas, ctx] = createCanvas(gw * px, gh * px);
+  // Soft glow behind
+  const cx = (gw * px) / 2;
+  const cy = (gh * px) / 2;
+  const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, (Math.max(gw, gh) * px) / 2);
+  g.addColorStop(0, glow);
+  g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, gw * px, gh * px);
+  for (let y = 0; y < gh; y++) {
+    for (let x = 0; x < gw; x++) {
+      let c = grid[y * gw + x];
+      if (!c && (filled(x - 1, y) || filled(x + 1, y) || filled(x, y - 1) || filled(x, y + 1))) c = '#1a0630';
+      if (!c) continue;
+      ctx.fillStyle = c;
+      ctx.fillRect(x * px, y * px, px, px);
+    }
+  }
+  return canvas;
+}
+
+/** Inside an ellipse tilted like a written note head */
+const inNoteHead = (x: number, y: number, cx: number, cy: number): boolean => {
+  const dx = x + 0.5 - cx;
+  const dy = y + 0.5 - cy;
+  const a = -0.45;
+  const u = dx * Math.cos(a) - dy * Math.sin(a);
+  const v = dx * Math.sin(a) + dy * Math.cos(a);
+  return (u * u) / 16 + (v * v) / 7 <= 1;
+};
+
+/** Gold eighth note */
+function createNoteSprite(): HTMLCanvasElement {
+  const gold = '#ffe96b';
+  const shade = '#ffb03a';
+  const shine = '#fffbe0';
+  return createPixelPickup(14, 20, 3, 'rgba(255, 220, 90, 0.55)', (x, y) => {
+    if (inNoteHead(x, y, 5, 16)) return x < 4 && y < 16 ? shine : y > 16 ? shade : gold;
+    if (x >= 8 && x <= 9 && y >= 1 && y <= 15) return x === 8 ? gold : shade;
+    // Flag curling down from the top of the stem
+    const fy = y - 1;
+    if (fy >= 0 && fy <= 9 && x >= 10 && x <= 13) {
+      const reach = fy < 3 ? 1 + fy : fy < 6 ? 4 : 4 - (fy - 5);
+      if (x - 10 < reach && x - 10 >= Math.max(0, reach - 2)) return '#ff6fb0';
+    }
+    return null;
+  });
+}
+
+/** Cyan double note (two beamed eighths), worth 2 */
+function createDoubleNoteSprite(): HTMLCanvasElement {
+  const cyan = '#2cf6ff';
+  const shade = '#18a8d8';
+  const shine = '#e6feff';
+  return createPixelPickup(20, 20, 3, 'rgba(60, 230, 255, 0.55)', (x, y) => {
+    for (const [hx, hy] of [
+      [4, 16],
+      [15, 14],
+    ]) {
+      if (inNoteHead(x, y, hx, hy)) return x < hx - 1 && y < hy ? shine : y > hy ? shade : cyan;
+    }
+    if (x >= 7 && x <= 8 && y >= 3 && y <= 15) return x === 7 ? cyan : shade;
+    if (x >= 18 && x <= 19 && y >= 1 && y <= 13) return x === 18 ? cyan : shade;
+    // Slanted beam joining the stems
+    const beamTop = 3 - ((x - 7) * 2) / 12;
+    if (x >= 7 && x <= 19 && y >= Math.round(beamTop) && y <= Math.round(beamTop) + 2) return '#ff6fb0';
+    return null;
+  });
+}
+
+/** Vinyl record with a pink label, worth 5 */
+function createVinylSprite(): HTMLCanvasElement {
+  const r = 10;
+  return createPixelPickup(21, 21, 3, 'rgba(255, 60, 160, 0.6)', (x, y) => {
+    const dx = x + 0.5 - 10.5;
+    const dy = y + 0.5 - 10.5;
+    const d = Math.hypot(dx, dy);
+    if (d > r) return null;
+    if (d < 1.2) return null; // spindle hole
+    if (d < 3.6) return d < 2.2 ? '#ffe96b' : '#ff2a85';
+    // Shine across the grooves
+    const ang = Math.atan2(dy, dx);
+    if (Math.abs(ang + 2.2) < 0.25 && d > 4.5 && d < 9) return '#9b8cc8';
+    if (Math.abs(ang - 0.95) < 0.18 && d > 5 && d < 8.5) return '#6a5c98';
+    return Math.round(d) % 2 === 0 ? '#2e2448' : '#15101f';
+  });
+}
+
+function buildPickupSprites(): Record<CollectibleKind, HTMLCanvasElement> {
+  return { note: createNoteSprite(), doubleNote: createDoubleNoteSprite(), vinyl: createVinylSprite() };
+}
+
 /** Build all procedural retro sprites synchronously on offscreen canvases */
 export function buildSpriteAtlas(): SpriteAtlas {
   const uprightPalm: PalmVariantConfig = {
@@ -1895,5 +2008,6 @@ export function buildSpriteAtlas(): SpriteAtlas {
     car,
     trafficCar: buildWhiteCarSpriteSet(car),
     props,
+    pickups: buildPickupSprites(),
   };
 }

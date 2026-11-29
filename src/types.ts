@@ -95,6 +95,17 @@ export interface RoadsideSprite {
   scale: number;
 }
 
+/** Music-themed pickups on the road: worth 1, 2 and 5 groove */
+export type CollectibleKind = 'note' | 'doubleNote' | 'vinyl';
+
+export interface Collectible {
+  /** Unique across the whole track (marks it as collected for the run) */
+  id: number;
+  kind: CollectibleKind;
+  /** Across the road in road-half-width units, from the road centre */
+  x: number;
+}
+
 export interface RoadSegment {
   index: number;
   p1: SegmentPoint;
@@ -123,6 +134,8 @@ export interface RoadSegment {
   /** Chequered start/finish line painted across the road */
   checker: boolean;
   sprites: RoadsideSprite[];
+  /** Music pickups floating over the road on this segment */
+  pickups: Collectible[];
 }
 
 /**
@@ -308,20 +321,28 @@ export interface GameState {
   traffic: TrafficCar[];
   /** Points this run */
   score: number;
-  /** Cars passed in the current streak (resets if you go too long without passing) */
-  passStreak: number;
-  /** Seconds left to make the next pass before the streak resets */
-  streakTimer: number;
-  /** Seconds of super points mode left (0 = off) */
+  /** Boost tier: 0 none, 1 SUPER, 2 ULTRA, 3 HYPER (HYPER stays on for the rest of the run) */
+  boostTier: number;
+  /** Groove meter towards the next tier (0..what the tier needs, see TIERS) */
+  groove: number;
+  /** Seconds since a missed pickup last cost groove (the meter flashes) */
+  grooveIdle: number;
+  /** Pickups collected this run, by id */
+  collected: Set<number>;
+  /** Pickups collected this run (count) */
+  pickupCount: number;
+  /** Car's segment index on the current route up to which pickups have been checked */
+  pickupCheckedTo: number;
+  /** Strength of the boost-mode visuals (0..1): 1 while in a boost tier, fades out after */
   superTimer: number;
-  /** Super modes earned this run (from the 3rd, super mode is HYPER mode) */
-  superCount: number;
-  /** Seconds since super mode last started, for the banner */
+  /** Seconds since the boost tier last went up, for the banner */
   superAge: number;
-  /** Seconds since the last pass, for the +points popup */
-  lastPassAge: number;
-  /** Points from the last pass, for the popup */
-  lastPassPoints: number;
+  /** Seconds since the last pickup, for the +points popup and the pickup flash */
+  lastPickupAge: number;
+  /** Points from the last pickup, for the popup */
+  lastPickupPoints: number;
+  /** Kind of the last pickup, for the flash colour */
+  lastPickupKind: CollectibleKind;
   /** Tyre light streaks shown in super mode */
   lightStreaks: LightStreak[];
   /** Tire smoke, drift sparks, and off-road dust particles */
@@ -397,4 +418,6 @@ export interface SpriteAtlas {
   trafficCar: CarSpriteSet;
   /** Roadside props */
   props: Record<RoadsideSpriteKind, HTMLCanvasElement>;
+  /** Music pickups */
+  pickups: Record<CollectibleKind, HTMLCanvasElement>;
 }

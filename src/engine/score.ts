@@ -1,68 +1,103 @@
-import type { GameState } from '../types';
+import type { CollectibleKind, GameState } from '../types';
 
-/** Points for each car you pass */
-export const PASS_POINTS = 100;
-/** Pass this many cars in a row to enter super points mode */
-export const SUPER_PASSES = 5;
-/** ...with no more than this many seconds between passes */
-export const STREAK_WINDOW = 6;
-/** Super mode multiplies pass points by this */
-export const SUPER_MULTIPLIER = 3;
-/** Super mode lasts this long; then you need a fresh streak to get it back */
-export const SUPER_DURATION = 8;
 /**
- * Each run builds up to HYPER mode: the HYPER_AFTER-th super mode of a run is HYPER mode
- * (more visuals), and HYPER mode stays on for the rest of the run.
+ * Scoring: collect music pickups on the road to fill the groove meter. A full meter takes
+ * you up a boost tier, and each tier multiplies your points:
+ *
+ *   tier 0  GROOVE  x1   100 groove to SUPER (missed pickups don't cost anything)
+ *   tier 1  SUPER   x2   50 more to ULTRA (each missed pickup costs groove; empty = back a tier)
+ *   tier 2  ULTRA   x3   50 more to HYPER (same)
+ *   tier 3  HYPER   x5   stays on for the rest of the run
  */
-export const HYPER_AFTER = 3;
+export const TIERS = [
+  { name: 'GROOVE', multiplier: 1, needs: 100 },
+  { name: 'SUPER', multiplier: 2, needs: 50 },
+  { name: 'ULTRA', multiplier: 3, needs: 50 },
+  { name: 'HYPER', multiplier: 5, needs: 0 },
+] as const;
+export const HYPER_TIER = TIERS.length - 1;
+
+/** Groove each pickup is worth */
+export const PICKUP_GROOVE: Record<CollectibleKind, number> = { note: 3, doubleNote: 6, vinyl: 15 };
+/** Points per groove, before the tier multiplier */
+export const POINTS_PER_GROOVE = 10;
+/** In SUPER and ULTRA: groove lost for each pickup you drive past without collecting */
+export const GROOVE_MISS_COST = 2;
+/** After dropping back a tier, the meter sits at this share of that tier's bar */
+export const GROOVE_AFTER_DROP = 0.5;
+/** The meter flashes for this long after a missed pickup costs groove */
+const MISS_FLASH = 0.6;
 
 /** True once this run has reached HYPER mode (it stays on until the next run) */
 export function isHyper(state: GameState): boolean {
-  return state.superTimer > 0 && state.superCount >= HYPER_AFTER;
+  return state.boostTier >= HYPER_TIER;
 }
 
-/** Scores overtakes and starts super mode after a streak. */
-export function registerPasses(state: GameState, passes: number): void {
-  for (let i = 0; i < passes; i++) {
-    const superOn = state.superTimer > 0;
-    const points = PASS_POINTS * (superOn ? SUPER_MULTIPLIER : 1);
-    state.score += points;
-    state.lastPassPoints = points;
-    state.lastPassAge = 0;
+export function tierMultiplier(state: GameState): number {
+  return TIERS[Math.min(state.boostTier, HYPER_TIER)].multiplier;
+}
 
-    // Every pass builds towards HYPER mode, including passes during super mode
-    if (isHyper(state)) continue;
-    state.passStreak += 1;
-    state.streakTimer = STREAK_WINDOW;
-    if (state.passStreak >= SUPER_PASSES) {
-      state.superCount += 1;
-      state.superTimer = SUPER_DURATION;
-      state.superAge = 0;
-      state.passStreak = 0;
-    }
+/** Groove needed to fill the current tier's meter */
+export function grooveNeeded(state: GameState): number {
+  return TIERS[Math.min(state.boostTier, HYPER_TIER)].needs;
+}
+
+/** True just after a missed pickup cost groove (the meter flashes) */
+export function isDraining(state: GameState): boolean {
+  return state.boostTier > 0 && !isHyper(state) && state.grooveIdle < MISS_FLASH;
+}
+
+/** Scores one pickup and fills the groove meter, moving up a tier when it's full. */
+export function collectPickup(state: GameState, kind: CollectibleKind): void {
+  const groove = PICKUP_GROOVE[kind];
+  const points = groove * POINTS_PER_GROOVE * tierMultiplier(state);
+  state.score += points;
+  state.lastPickupPoints = points;
+  state.lastPickupAge = 0;
+  state.lastPickupKind = kind;
+  state.pickupCount += 1;
+  if (isHyper(state)) return;
+  state.groove += groove;
+  if (state.groove >= grooveNeeded(state)) {
+    state.groove -= grooveNeeded(state);
+    state.boostTier += 1;
+    state.superAge = 0;
+    if (isHyper(state)) state.groove = 0;
   }
 }
 
-/** Counts down the streak window and super mode (HYPER mode doesn't run out). */
+/** A pickup driven past without collecting it: in SUPER and ULTRA it costs groove. */
+export function missPickup(state: GameState): void {
+  if (state.boostTier === 0 || isHyper(state)) return;
+  state.groove -= GROOVE_MISS_COST;
+  state.grooveIdle = 0;
+  if (state.groove < 0) {
+    state.boostTier -= 1;
+    state.groove = Math.round(grooveNeeded(state) * GROOVE_AFTER_DROP);
+  }
+}
+
+/** Fades the boost visuals in and out with the tier. */
 export function updateScore(state: GameState, dt: number): void {
   state.superAge += dt;
-  state.lastPassAge += dt;
-  if (isHyper(state)) return;
-  if (state.superTimer > 0) state.superTimer = Math.max(0, state.superTimer - dt);
-  if (state.passStreak > 0) {
-    state.streakTimer -= dt;
-    if (state.streakTimer <= 0) state.passStreak = 0;
-  }
+  state.lastPickupAge += dt;
+  state.grooveIdle += dt;
+  // Boost visuals: on while in a tier, fading out over a second after dropping out
+  state.superTimer =
+    state.boostTier > 0 ? Math.min(1, state.superTimer + dt * 3) : Math.max(0, state.superTimer - dt);
 }
 
 export function resetScore(state: GameState): void {
   state.score = 0;
-  state.passStreak = 0;
-  state.streakTimer = 0;
+  state.boostTier = 0;
+  state.groove = 0;
+  state.grooveIdle = 99;
+  state.collected.clear();
+  state.pickupCount = 0;
+  state.pickupCheckedTo = 0;
   state.superTimer = 0;
-  state.superCount = 0;
   state.superAge = 99;
-  state.lastPassAge = 99;
-  state.lastPassPoints = 0;
+  state.lastPickupAge = 99;
+  state.lastPickupPoints = 0;
   state.lightStreaks.length = 0;
 }
