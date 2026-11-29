@@ -536,6 +536,41 @@ const PROP_TINTS: Partial<Record<RoadsideSpriteKind, Tint[]>> = {
   billboardBeach: BRIGHT_TINTS, neonSignArcade: BRIGHT_TINTS, neonSignDisco: BRIGHT_TINTS,
 };
 
+/**
+ * Night glow for buildings: while a building sprite is drawn, its lit windows are noted here
+ * (see glowRect), then baked into a second sprite of soft halos. At night the renderer draws
+ * that one over the building additively, so the glow costs one extra drawImage per building.
+ */
+interface GlowRect { x: number; y: number; w: number; h: number; colour: string }
+let glowSink: GlowRect[] | null = null;
+function glowRect(x: number, y: number, w: number, h: number, colour: string): void {
+  glowSink?.push({ x, y, w, h, colour });
+}
+
+/** Soft halos and bright cores for the noted lit windows, on a transparent sprite the size of the building */
+function bakeGlow(width: number, height: number, rects: GlowRect[]): HTMLCanvasElement {
+  const [canvas, ctx] = createCanvas(width, height);
+  for (const r of rects) {
+    const cx = r.x + r.w / 2;
+    const cy = r.y + r.h / 2;
+    const reach = Math.max(r.w, r.h) * 1.1 + 4;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(Math.max(r.w / reach, 0.6) * 1.1, Math.max(r.h / reach, 0.6) * 1.1);
+    const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, reach);
+    halo.addColorStop(0, r.colour);
+    halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.globalAlpha = 0.75;
+    ctx.fillStyle = halo;
+    ctx.fillRect(-reach, -reach, reach * 2, reach * 2);
+    ctx.restore();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = r.colour;
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+  }
+  return canvas;
+}
+
 /** Which windows are lit, by pattern: gives each building its own look (0..WINDOW_PATTERNS-1) */
 const WINDOW_PATTERNS = 7;
 function windowLit(pattern: number, row: number, col: number): boolean {
@@ -648,6 +683,7 @@ function createMiamiHotelSprite(st: HotelStyle = HOTEL_STYLES[0]): HTMLCanvasEle
       ctx.fillRect(wx, wy, 18, 17);
       ctx.fillStyle = lit ? st.lit : st.dark;
       ctx.fillRect(wx + 2, wy + 2, 14, 13);
+      if (lit) glowRect(wx + 2, wy + 2, 14, 13, st.lit);
       // Window reflection highlight
       ctx.fillStyle = lit ? st.glint : st.darkGlint;
       ctx.fillRect(wx + 3, wy + 3, 5, 4);
@@ -662,6 +698,7 @@ function createMiamiHotelSprite(st: HotelStyle = HOTEL_STYLES[0]): HTMLCanvasEle
   // Glowing glass entrance doors
   ctx.fillStyle = '#ffe985';
   ctx.fillRect(54, 184, 44, 32);
+  glowRect(54, 184, 44, 32, '#ffe985');
   ctx.fillStyle = '#201433';
   ctx.fillRect(75, 184, 2, 32);
 
@@ -730,6 +767,7 @@ function createMiamiClubSprite(st: ClubStyle = CLUB_STYLES[0]): HTMLCanvasElemen
   ctx.fillRect(48, 28, 104, 26);
   ctx.fillStyle = '#180a2e';
   ctx.fillRect(51, 31, 98, 20);
+  glowRect(51, 31, 98, 20, st.sign);
   ctx.font = 'bold 14px ui-monospace, Menlo, Consolas, monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -750,10 +788,13 @@ function createMiamiClubSprite(st: ClubStyle = CLUB_STYLES[0]): HTMLCanvasElemen
   ctx.fillRect(36, 109, 100, 57);
   ctx.fillStyle = st.win1;
   ctx.fillRect(40, 114, 28, 32);
+  glowRect(40, 114, 28, 32, st.win1);
   ctx.fillStyle = st.door;
   ctx.fillRect(72, 118, 28, 48);
+  glowRect(72, 118, 28, 48, st.door);
   ctx.fillStyle = st.win2;
   ctx.fillRect(104, 114, 28, 32);
+  glowRect(104, 114, 28, 32, st.win2);
 
   return canvas;
 }
@@ -798,6 +839,7 @@ function createMiamiTowerSprite(st: TowerStyle = TOWER_STYLES[0]): HTMLCanvasEle
       ctx.fillRect(wx, fy, cw, 14);
       ctx.fillStyle = warm ? st.warm : st.cool;
       ctx.fillRect(wx + 2, fy + 2, cw - 4, 10);
+      if (warm) glowRect(wx + 2, fy + 2, cw - 4, 10, st.warm);
       ctx.fillStyle = warm ? st.warmGlint : st.coolGlint;
       ctx.fillRect(wx + 3, fy + 3, 6, 3);
     }
@@ -1384,6 +1426,7 @@ function createNeonTowerSprite(neon: string, accent: string, st: NeonTowerStyle 
       const lit = windowLit(st.pattern, row, col);
       ctx.fillStyle = lit ? st.lit[(row + col * 2) % st.lit.length] : st.unlit;
       ctx.fillRect(x, y, cell - 5, st.tall ? cell - 4 : 6);
+      if (lit) glowRect(x, y, cell - 5, st.tall ? cell - 4 : 6, st.lit[(row + col * 2) % st.lit.length]);
     }
   }
   for (let y = 70, row = 0; y < 98; y += 10, row++) {
@@ -2303,18 +2346,29 @@ export function buildSpriteAtlas(): SpriteAtlas {
 
   // Building variants: other colours, window patterns and signs. A sprite picks one by its
   // `variant` number (see RoadsideSprite), so a street is not made of identical copies.
-  const neonVariants = (first: number): HTMLCanvasElement[] =>
-    NEON_TOWER_STYLES.map((st, i) => {
+  const propVariants: Partial<Record<RoadsideSpriteKind, HTMLCanvasElement[]>> = {};
+  const propGlow: Partial<Record<RoadsideSpriteKind, HTMLCanvasElement[]>> = {};
+  const addBuildings = (kind: RoadsideSpriteKind, makers: Array<() => HTMLCanvasElement>): void => {
+    propVariants[kind] = [];
+    propGlow[kind] = [];
+    for (const make of makers) {
+      glowSink = [];
+      const canvas = make();
+      propGlow[kind]!.push(bakeGlow(canvas.width, canvas.height, glowSink));
+      glowSink = null;
+      propVariants[kind]!.push(canvas);
+    }
+  };
+  addBuildings('miamiHotel', HOTEL_STYLES.map((st) => () => createMiamiHotelSprite(st)));
+  addBuildings('miamiClub', CLUB_STYLES.map((st) => () => createMiamiClubSprite(st)));
+  addBuildings('miamiTower', TOWER_STYLES.map((st) => () => createMiamiTowerSprite(st)));
+  const neonMakers = (first: number): Array<() => HTMLCanvasElement> =>
+    NEON_TOWER_STYLES.map((st, i) => () => {
       const [neon, accent] = NEON_TOWER_COLOURS[(i + first) % NEON_TOWER_COLOURS.length];
       return createNeonTowerSprite(neon, accent, st);
     });
-  const propVariants: Partial<Record<RoadsideSpriteKind, HTMLCanvasElement[]>> = {
-    miamiHotel: HOTEL_STYLES.map((st) => createMiamiHotelSprite(st)),
-    miamiClub: CLUB_STYLES.map((st) => createMiamiClubSprite(st)),
-    miamiTower: TOWER_STYLES.map((st) => createMiamiTowerSprite(st)),
-    neonTowerPink: neonVariants(0),
-    neonTowerCyan: neonVariants(1),
-  };
+  addBuildings('neonTowerPink', neonMakers(0));
+  addBuildings('neonTowerCyan', neonMakers(1));
 
   const props: Record<RoadsideSpriteKind, HTMLCanvasElement> = {
     palmLeftUpright: createPalmSprite(false, uprightPalm),
@@ -2403,6 +2457,7 @@ export function buildSpriteAtlas(): SpriteAtlas {
     trafficCar: buildWhiteCarSpriteSet(car),
     props,
     propVariants,
+    propGlow,
     pickups: buildPickupSprites(),
   };
 }

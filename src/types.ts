@@ -429,6 +429,8 @@ export interface SpriteAtlas {
   props: Record<RoadsideSpriteKind, HTMLCanvasElement>;
   /** Alternate looks for some props (buildings), picked by RoadsideSprite.variant */
   propVariants: Partial<Record<RoadsideSpriteKind, HTMLCanvasElement[]>>;
+  /** Lit-window glow for buildings, same indices as propVariants: drawn over them additively at night */
+  propGlow: Partial<Record<RoadsideSpriteKind, HTMLCanvasElement[]>>;
   /** Music pickups */
   pickups: Record<CollectibleKind, HTMLCanvasElement>;
 }

@@ -61,6 +61,7 @@ export function renderFrame(
 
   // 1 & 2. Sky, Sun, and Parallax Background Layers
   const atmosphere = getRaceAtmosphere(state.skyProgress);
+  nightLevel = nightFromStars(atmosphere.starAlpha);
   renderBackdrop(ctx, sprites, state, horizonShift, atmosphere);
 
   // 3. Project & Render Road Using Horizontal Slices of the Road Sprite
@@ -272,6 +273,20 @@ export function renderFrame(
 
 /** Course map (countdown / M key) and the corner minimap. Hidden for now. */
 const SHOW_COURSE_MAPS = false;
+
+/**
+ * How dark it is, 0 (day) to 1 (night), for the current frame. Set once at the start of
+ * renderFrame: lit building windows and the car's tail lights glow with it.
+ */
+let nightLevel = 0;
+const nightFromStars = (starAlpha: number): number => clamp((starAlpha - 0.1) / 0.7, 0, 1);
+/** Buildings smaller than this on screen (pixels wide) skip their glow layer */
+const WINDOW_GLOW_MIN_WIDTH = 14;
+/**
+ * Glow strength, where 1 is one full-brightness additive pass. Above 1 the glow is drawn again
+ * (up to 2 passes) so it still shows through the night colour grade laid over the scene.
+ */
+const WINDOW_GLOW_STRENGTH = 1.8;
 
 /** Trees are drawn larger than their base sprite: taller than wide so they tower over the road. */
 const TREE_WIDTH_SCALE = 1.3;
@@ -566,7 +581,8 @@ function renderSegmentSprites(
     const spriteY = seg.p1.screen.y;
 
     const variants = sprites.propVariants[item.kind];
-    const spriteCanvas = variants ? variants[(item.variant ?? 0) % variants.length] : sprites.props[item.kind];
+    const variantIdx = variants ? (item.variant ?? 0) % variants.length : 0;
+    const spriteCanvas = variants ? variants[variantIdx] : sprites.props[item.kind];
     const isTree = TREE_KINDS.has(item.kind);
     const beat =
       pulse > 0.01 && !STATIC_PROPS.has(item.kind)
@@ -602,6 +618,28 @@ function renderSegmentSprites(
       Math.round(destW),
       Math.round(visibleDestH),
     );
+
+    // Night: lit windows glow (their baked halo sprite, drawn additively)
+    const glow = nightLevel > 0.02 && destW >= WINDOW_GLOW_MIN_WIDTH ? sprites.propGlow[item.kind]?.[variantIdx] : undefined;
+    if (glow) {
+      ctx.globalCompositeOperation = 'lighter';
+      for (let left = nightLevel * WINDOW_GLOW_STRENGTH; left > 0.01; left -= 1) {
+        ctx.globalAlpha = Math.min(1, left);
+        ctx.drawImage(
+          glow,
+          0,
+          0,
+          glow.width,
+          visibleSrcH,
+          Math.round(destX),
+          Math.round(destY),
+          Math.round(destW),
+          Math.round(visibleDestH),
+        );
+      }
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+    }
   }
 }
 
@@ -1230,6 +1268,28 @@ function renderPlayerCar(
     ctx.globalCompositeOperation = 'source-over';
   }
 
+  // Night: tail lights glow red (brighter when braking), with a faint red wash on the road behind
+  if (nightLevel > 0.02) {
+    const halo = getTailGlow();
+    const strength = nightLevel * (state.isBraking ? 1 : 0.75);
+    ctx.globalCompositeOperation = 'lighter';
+    for (const baseLight of [anchors.leftLight, anchors.rightLight]) {
+      const lw = baseLight.w * CAR_WIDTH_SCALE;
+      const lh = baseLight.h * CAR_HEIGHT_SCALE;
+      const cx = carX + baseLight.x * CAR_WIDTH_SCALE + lw / 2;
+      const cy = carY + baseLight.y * CAR_HEIGHT_SCALE + lh / 2;
+      ctx.globalAlpha = strength * 0.9;
+      ctx.drawImage(halo, cx - lw * 1.6, cy - lh * 2.4, lw * 3.2, lh * 4.8);
+      ctx.globalAlpha = strength;
+      ctx.fillStyle = '#ff3a5c';
+      ctx.fillRect(Math.round(cx - lw / 2 + 2), Math.round(cy - lh / 2 + 1), Math.max(2, Math.round(lw - 4)), Math.max(2, Math.round(lh - 3)));
+    }
+    ctx.globalAlpha = strength * 0.4;
+    ctx.drawImage(halo, carX - carDrawW * 0.1, carY + carDrawH - 26, carDrawW * 1.2, 44);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
   // Dynamic glowing brake lights locked to rotated 3D taillight clusters
   if (state.isBraking) {
     for (const baseLight of [anchors.leftLight, anchors.rightLight]) {
@@ -1263,6 +1323,24 @@ function renderPlayerCar(
       ctx.fillRect(fx - 3, fy, 6, Math.max(4, flicker - 8));
     }
   }
+}
+
+/** Soft red glow sprite for the tail lights, made once */
+let tailGlow: HTMLCanvasElement | null = null;
+function getTailGlow(): HTMLCanvasElement {
+  if (tailGlow) return tailGlow;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255, 60, 90, 0.85)');
+  grad.addColorStop(0.4, 'rgba(255, 28, 68, 0.35)');
+  grad.addColorStop(1, 'rgba(255, 28, 68, 0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  tailGlow = c;
+  return c;
 }
 
 const STREAK_COLOURS = ['255, 42, 133', '44, 246, 255'];
