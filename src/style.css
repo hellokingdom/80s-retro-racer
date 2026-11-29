@@ -177,3 +177,11 @@ body {
   padding: 0.3rem 0.4rem;
   border-top: 1px solid rgba(243, 234, 255, 0.25);
 }
+
+/* Switches in the footer: the key box fills while the option is on */
+.controls-bar .on kbd {
+  background: var(--neon-cyan);
+  border-color: var(--neon-cyan);
+  color: var(--bg);
+  box-shadow: 0 0 8px rgba(44, 246, 255, 0.6);
+}

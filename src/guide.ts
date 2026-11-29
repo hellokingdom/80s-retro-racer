@@ -57,7 +57,7 @@ function roadNode(route: RouteId, level = 1): HTMLElement {
 }
 
 /** Overlay on the game screen listing every biome and fork. Built once, shown with G or the footer button. */
-export function createGuide(parent: Element): { toggle: () => void; hide: () => void } {
+export function createGuide(parent: Element): { toggle: () => void; hide: () => void; isOpen: () => boolean } {
   const panel = el('div', 'guide');
   panel.hidden = true;
   panel.setAttribute('role', 'dialog');
@@ -74,5 +74,6 @@ export function createGuide(parent: Element): { toggle: () => void; hide: () => 
     hide: () => {
       panel.hidden = true;
     },
+    isOpen: () => !panel.hidden,
   };
 }

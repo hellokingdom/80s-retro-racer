@@ -272,6 +272,24 @@ function bootstrap(): void {
     (e.currentTarget as HTMLElement).blur(); // so Space / Enter keep driving and restarting
   });
 
+  // Footer keys that are switches show filled while their option is on
+  const footerKeys = new Map<string, { el: Element; on: boolean }>();
+  document.querySelectorAll('[data-key]').forEach((el) => footerKeys.set(el.getAttribute('data-key')!, { el, on: false }));
+  const syncFooterKeys = (): void => {
+    const now: Record<string, boolean> = {
+      autopilot: state.autopilot,
+      scanlines: !bezel?.classList.contains('no-scanlines'),
+      bounce: state.sceneryBounce,
+      guide: guide?.isOpen() ?? false,
+    };
+    for (const [key, entry] of footerKeys) {
+      if (key in now && entry.on !== now[key]) {
+        entry.on = now[key];
+        entry.el.classList.toggle('on', entry.on);
+      }
+    }
+  };
+
   const input = new InputController({
     onToggleGuide: () => guide?.toggle(),
     onToggleAutopilot: () => {
@@ -464,6 +482,7 @@ function bootstrap(): void {
     state.select = state.phase === 'select' ? musicSelect.view() : null;
 
     renderFrame(ctx, track, state, sprites);
+    syncFooterKeys();
     requestAnimationFrame(frame);
   };
 
