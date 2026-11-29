@@ -1199,6 +1199,7 @@ class TrackBuilder {
       this.populateZone(span);
     }
 
+    this.addDeepScenery();
     this.regularizeRoadsideTrees();
     this.thinEntry();
     this.blendZoneBoundaries();
@@ -1302,6 +1303,68 @@ class TrackBuilder {
         this.segments[idx].pickups.push({ id: routeNo * 1_000_000 + idx, kind, x });
       }
       i += len + PICKUP_GAP_MIN + Math.floor(r(7) * (PICKUP_GAP_MAX - PICKUP_GAP_MIN));
+    }
+  }
+
+  /**
+   * Adds a second layer of scenery set well back from the road. Each zone reuses the props it
+   * already has (so the theme holds together) and the kerbside rows stay as they were.
+   * Forks are skipped: the other branch of the road runs through that space.
+   */
+  private addDeepScenery(): void {
+    const NOT_DEEP = new Set<RoadsideSpriteKind>([
+      'forkGantry', 'forkGantryForest', 'forkGantryBeach', 'forkGantryShore', 'startBanner', 'finishBanner',
+      'chevronLeft', 'chevronRight', 'billboardTurbo', 'billboardSynth', 'billboardBeach', 'column',
+      'neonSignArcade', 'neonSignDisco', 'streetLight', 'lighthouse', 'sailboat', 'lifeguardTower',
+    ]);
+    const FORK_ZONES = new Set(['THE FORK', 'FOREST FORK', 'COAST FORK', 'SHORE FORK']);
+    const DEEP_EVERY = 2; // one back-layer prop per this many segments, alternating sides
+    const NEAREST = 3.2;
+    const SPREAD = 3.6; // deep props sit from NEAREST to NEAREST + SPREAD road half-widths out
+    // Mid-depth low foliage between the kerb and the deep layer
+    const MID_EVERY = 4;
+
+    for (const span of this.spans) {
+      if (FORK_ZONES.has(span.zone.name)) continue;
+      const pool: RoadsideSpriteKind[] = [];
+      const low: RoadsideSpriteKind[] = [];
+      for (let i = span.start; i < span.end; i++) {
+        for (const sp of this.segments[i].sprites) {
+          if (NOT_DEEP.has(sp.kind) || Math.abs(sp.offset) < 1.3) continue;
+          pool.push(sp.kind);
+          if (sp.kind === 'bush' || sp.kind === 'dryShrub') low.push(sp.kind);
+        }
+      }
+      if (pool.length === 0) continue;
+
+      for (let i = span.start; i < span.end; i++) {
+        const seg = this.segments[i];
+        if (seg.fork > 0) continue;
+        if ((i - span.start) % DEEP_EVERY === 0) {
+          const side: -1 | 1 = rand(i * 1.37) < 0.5 ? -1 : 1;
+          let kind = pool[Math.floor(rand(i * 5.31) * pool.length)];
+          // Leaning palms come in left and right versions: use the one for this side
+          if (kind.startsWith('palmLeft') || kind.startsWith('palmRight')) {
+            kind = kind.replace(/^palm(Left|Right)/, side < 0 ? 'palmLeft' : 'palmRight') as RoadsideSpriteKind;
+          }
+          this.addSprite(i, {
+            kind,
+            offset: side * (NEAREST + rand(i * 7.13) * SPREAD),
+            scale: 1.25 + rand(i * 3.77) * 0.7,
+          });
+        }
+        if (low.length > 0 && (i - span.start) % MID_EVERY === 1) {
+          for (const side of [-1, 1] as const) {
+            if (rand(i * 2.9 + side) < 0.6) {
+              this.addSprite(i, {
+                kind: low[Math.floor(rand(i * 4.1 + side) * low.length)],
+                offset: side * (2.1 + rand(i * 6.2 + side) * 1.6),
+                scale: 1 + rand(i * 8.4 + side) * 0.4,
+              });
+            }
+          }
+        }
+      }
     }
   }
 
