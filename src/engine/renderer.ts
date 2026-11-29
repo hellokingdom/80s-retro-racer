@@ -63,6 +63,9 @@ export function renderFrame(
   const atmosphere = getRaceAtmosphere(state.skyProgress);
   nightLevel = nightFromStars(atmosphere.starAlpha);
   renderBackdrop(ctx, sprites, state, horizonShift, atmosphere);
+  // Hyper mode glitch (colour split and tape tear): background only, the road and scenery stay sharp
+  renderVhsColourSplit(ctx, state);
+  renderVhsGlitch(ctx, state, SCREEN_HEIGHT * 0.5 + horizonShift);
 
   // 3. Project & Render Road Using Horizontal Slices of the Road Sprite
   const camX = (state.playerX + cameraLateral) * ROAD_HALF_WIDTH;
@@ -249,8 +252,6 @@ export function renderFrame(
   ctx.fillStyle = atmosphere.tint;
   ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
 
-  // Hyper mode: VHS colour split and tape tear on each beat (whole scene, not the HUD)
-  renderVhsGlitch(ctx, state);
 
   // 6. Retro Arcade HUD (with current highway zone indicator), minimap, race overlays
   renderHud(ctx, state, baseSegment.zoneName);
@@ -407,51 +408,54 @@ function renderLaserFan(
 let vhsLayers: [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement] | null = null;
 
 /**
- * Hyper mode: VHS glitch on each beat. The picture splits into red / green / blue copies
- * pushed apart sideways (they add back up to the normal picture when aligned), and a few
- * horizontal bands tear sideways like a worn tape. Only runs on the strong part of a beat.
+ * Hyper mode: colour split on each beat. The picture splits into red / green / blue copies
+ * pushed apart sideways (they add back up to the normal picture when aligned). Run on the
+ * backdrop only (sky, sun, mountains, hills), before the road and scenery are drawn over it.
  */
-function renderVhsGlitch(ctx: CanvasRenderingContext2D, state: GameState): void {
-  const hyper = hyperBoost(state);
-  const hit = state.beatPulse * hyper;
+function renderVhsColourSplit(ctx: CanvasRenderingContext2D, state: GameState): void {
+  const hit = state.beatPulse * hyperBoost(state);
+  const split = HYPER_VHS_SPLIT * hit;
+  if (hit < 0.08 || split < 0.5) return;
+  const canvas = ctx.canvas;
+  if (!vhsLayers || vhsLayers[0].width !== canvas.width || vhsLayers[0].height !== canvas.height) {
+    vhsLayers = [0, 1, 2].map(() => {
+      const c = document.createElement('canvas');
+      c.width = canvas.width;
+      c.height = canvas.height;
+      return c;
+    }) as [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement];
+  }
+  const colours = ['#ff0000', '#00ff00', '#0000ff'];
+  vhsLayers.forEach((layer, i) => {
+    const g = layer.getContext('2d');
+    if (!g) return;
+    g.globalCompositeOperation = 'source-over';
+    g.drawImage(canvas, 0, 0);
+    g.globalCompositeOperation = 'multiply';
+    g.fillStyle = colours[i];
+    g.fillRect(0, 0, layer.width, layer.height);
+  });
+  const [r, gLayer, b] = vhsLayers;
+  ctx.drawImage(r, -split, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.drawImage(gLayer, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+  ctx.drawImage(b, split, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+/**
+ * Hyper mode: VHS tape tear on each beat. A few horizontal bands of the backdrop (above the
+ * horizon) slide sideways like a worn tape. Only runs on the strong part of a beat.
+ */
+function renderVhsGlitch(ctx: CanvasRenderingContext2D, state: GameState, horizonY: number): void {
+  const hit = state.beatPulse * hyperBoost(state);
   if (hit < 0.08) return;
   const canvas = ctx.canvas;
   const scale = canvas.width / SCREEN_WIDTH; // backing pixels per screen unit
-
-  // Colour split
-  const split = HYPER_VHS_SPLIT * hit;
-  if (split >= 0.5) {
-    if (!vhsLayers || vhsLayers[0].width !== canvas.width || vhsLayers[0].height !== canvas.height) {
-      vhsLayers = [0, 1, 2].map(() => {
-        const c = document.createElement('canvas');
-        c.width = canvas.width;
-        c.height = canvas.height;
-        return c;
-      }) as [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement];
-    }
-    const colours = ['#ff0000', '#00ff00', '#0000ff'];
-    vhsLayers.forEach((layer, i) => {
-      const g = layer.getContext('2d');
-      if (!g) return;
-      g.globalCompositeOperation = 'source-over';
-      g.drawImage(canvas, 0, 0);
-      g.globalCompositeOperation = 'multiply';
-      g.fillStyle = colours[i];
-      g.fillRect(0, 0, layer.width, layer.height);
-    });
-    const [r, gLayer, b] = vhsLayers;
-    ctx.drawImage(r, -split, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.drawImage(gLayer, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
-    ctx.drawImage(b, split, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
-    ctx.globalCompositeOperation = 'source-over';
-  }
-
-  // Tape tear: a few bands slide sideways (pattern changes every beat)
   const tear = HYPER_VHS_TEAR * hit * hit;
   if (tear >= 1) {
     for (let i = 0; i < HYPER_VHS_TEAR_BANDS; i++) {
-      const y = Math.floor(hash01(state.beatCount * 7 + i) * (SCREEN_HEIGHT - 30)) + 10;
+      const y = Math.floor(hash01(state.beatCount * 7 + i) * Math.max(1, horizonY - 30)) + 10;
       const h = 4 + Math.floor(hash01(state.beatCount * 11 + i * 3) * 16);
       const dx = (hash01(state.beatCount * 5 + i * 9) * 2 - 1) * tear;
       ctx.drawImage(canvas, 0, y * scale, canvas.width, h * scale, dx, y, SCREEN_WIDTH, h);
