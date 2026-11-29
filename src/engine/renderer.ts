@@ -1,5 +1,13 @@
-import { yawToFrameIndex } from '../assets/carSprite';
-import type { GameState, RoadSegment, RouteId, SelectView, SpriteAtlas, Track, TrafficCar } from '../types';
+import { yawToFrameIndex } from '../assets/carSprite'
+import type {
+  GameState,
+  RoadSegment,
+  RouteId,
+  SelectView,
+  SpriteAtlas,
+  Track,
+  TrafficCar,
+} from '../types'
 import {
   CAMERA_DEPTH,
   CAMERA_HEIGHT,
@@ -18,15 +26,29 @@ import {
   SEGMENT_LENGTH,
   SPRITE_WORLD_SCALE,
   STREAK_VP_ABOVE,
-} from './constants';
-import { COVER_PIXELS } from '../spotify/pixelArt';
-import { courseKm } from './courseGen';
-import { getRaceAtmosphere } from './daynight';
-import { drawCourseMap, getCourseMap } from './minimap';
-import { ROUTE_COLOURS, ROUTE_NAMES, forkOffset, segmentAt, siblingOf, sideOf } from './route';
-import { HYPER_TIER, TIERS, grooveNeeded, isDraining, isHyper, tierMultiplier } from './score';
-import type { Atmosphere } from './daynight';
-import { clamp, lerp, projectPoint } from './projection';
+} from './constants'
+import { COVER_PIXELS } from '../spotify/pixelArt'
+import { courseKm } from './courseGen'
+import { getRaceAtmosphere } from './daynight'
+import { drawCourseMap, getCourseMap } from './minimap'
+import {
+  ROUTE_COLOURS,
+  ROUTE_NAMES,
+  forkOffset,
+  segmentAt,
+  siblingOf,
+  sideOf,
+} from './route'
+import {
+  HYPER_TIER,
+  TIERS,
+  grooveNeeded,
+  isDraining,
+  isHyper,
+  tierMultiplier,
+} from './score'
+import type { Atmosphere } from './daynight'
+import { clamp, lerp, projectPoint } from './projection'
 
 /**
  * Renders the 80s pseudo-3D scene at crisp 960x540 resolution:
@@ -43,39 +65,45 @@ export function renderFrame(
   state: GameState,
   sprites: SpriteAtlas,
 ): void {
-  const route = track.routes[state.routeId];
-  const segments = route.segments;
-  const baseIndex = Math.floor(state.position / SEGMENT_LENGTH) % segments.length;
-  const baseSegment = segments[baseIndex];
+  const route = track.routes[state.routeId]
+  const segments = route.segments
+  const baseIndex =
+    Math.floor(state.position / SEGMENT_LENGTH) % segments.length
+  const baseSegment = segments[baseIndex]
   // Camera follows the road centre where a branch peels sideways
-  const nextOnRoute = segments[baseIndex + 1];
+  const nextOnRoute = segments[baseIndex + 1]
 
-  const basePercent = (state.position % SEGMENT_LENGTH) / SEGMENT_LENGTH;
+  const basePercent = (state.position % SEGMENT_LENGTH) / SEGMENT_LENGTH
 
-  const playerY = lerp(baseSegment.p1.world.y, baseSegment.p2.world.y, basePercent);
+  const playerY = lerp(
+    baseSegment.p1.world.y,
+    baseSegment.p2.world.y,
+    basePercent,
+  )
   const cameraLateral = nextOnRoute
     ? lerp(baseSegment.lateral, nextOnRoute.lateral, basePercent)
-    : baseSegment.lateral;
-  const slope = (baseSegment.p2.world.y - baseSegment.p1.world.y) / SEGMENT_LENGTH;
-  const horizonShift = clamp(slope * 36, -44, 44);
+    : baseSegment.lateral
+  const slope =
+    (baseSegment.p2.world.y - baseSegment.p1.world.y) / SEGMENT_LENGTH
+  const horizonShift = clamp(slope * 36, -44, 44)
 
   // 1 & 2. Sky, Sun, and Parallax Background Layers
-  const atmosphere = getRaceAtmosphere(state.skyProgress);
-  nightLevel = nightFromStars(atmosphere.starAlpha);
-  renderBackdrop(ctx, sprites, state, horizonShift, atmosphere);
+  const atmosphere = getRaceAtmosphere(state.skyProgress)
+  nightLevel = nightFromStars(atmosphere.starAlpha)
+  renderBackdrop(ctx, sprites, state, horizonShift, atmosphere)
   // Hyper mode glitch (colour split and tape tear): background only, the road and scenery stay sharp
-  renderVhsColourSplit(ctx, state);
-  renderVhsGlitch(ctx, state, SCREEN_HEIGHT * 0.5 + horizonShift);
+  renderVhsColourSplit(ctx, state)
+  renderVhsGlitch(ctx, state, SCREEN_HEIGHT * 0.5 + horizonShift)
 
   // 3. Project & Render Road Using Horizontal Slices of the Road Sprite
-  const camX = (state.playerX + cameraLateral) * ROAD_HALF_WIDTH;
-  const camY = playerY + CAMERA_HEIGHT;
-  const entries: StrandEntry[] = [];
+  const camX = (state.playerX + cameraLateral) * ROAD_HALF_WIDTH
+  const camY = playerY + CAMERA_HEIGHT
+  const entries: StrandEntry[] = []
 
   interface Cursor {
-    curveX: number;
-    curveDx: number;
-    maxY: number;
+    curveX: number
+    curveDx: number
+    maxY: number
   }
 
   /**
@@ -91,34 +119,52 @@ export function renderFrame(
     centreOf?: (n: number, seg: RoadSegment) => [number, number],
     onStep?: (n: number, cursor: Cursor) => void,
   ): void => {
-    const cursor = { ...start };
+    const cursor = { ...start }
     for (let n = fromN; n < DRAW_DISTANCE; n++) {
-      const seg = getSeg(n);
-      if (!seg) break;
-      onStep?.(n, cursor);
+      const seg = getSeg(n)
+      if (!seg) break
+      onStep?.(n, cursor)
 
       // Distance ahead is n segments minus how far we are into the current one,
       // regardless of which route the segment belongs to
-      const camZ = seg.p1.world.z - (n - basePercent) * SEGMENT_LENGTH;
+      const camZ = seg.p1.world.z - (n - basePercent) * SEGMENT_LENGTH
       const [x1, x2] = centreOf
         ? centreOf(n, seg)
-        : [cursor.curveX, cursor.curveX + cursor.curveDx];
+        : [cursor.curveX, cursor.curveX + cursor.curveDx]
 
-      projectPoint(seg.p1, camX - x1, camY, camZ, CAMERA_DEPTH, SCREEN_WIDTH, SCREEN_HEIGHT, ROAD_HALF_WIDTH);
-      projectPoint(seg.p2, camX - x2, camY, camZ, CAMERA_DEPTH, SCREEN_WIDTH, SCREEN_HEIGHT, ROAD_HALF_WIDTH);
+      projectPoint(
+        seg.p1,
+        camX - x1,
+        camY,
+        camZ,
+        CAMERA_DEPTH,
+        SCREEN_WIDTH,
+        SCREEN_HEIGHT,
+        ROAD_HALF_WIDTH,
+      )
+      projectPoint(
+        seg.p2,
+        camX - x2,
+        camY,
+        camZ,
+        CAMERA_DEPTH,
+        SCREEN_WIDTH,
+        SCREEN_HEIGHT,
+        ROAD_HALF_WIDTH,
+      )
 
-      cursor.curveX += cursor.curveDx;
-      cursor.curveDx += seg.curve;
+      cursor.curveX += cursor.curveDx
+      cursor.curveDx += seg.curve
 
-      seg.clip = cursor.maxY;
-      entries.push({ seg, n });
+      seg.clip = cursor.maxY
+      entries.push({ seg, n })
 
       if (
         seg.p1.camera.z <= CAMERA_DEPTH ||
         seg.p2.screen.y >= seg.p1.screen.y ||
         seg.p2.screen.y >= cursor.maxY
       ) {
-        continue;
+        continue
       }
 
       renderRoadSegmentFromSprite(
@@ -126,45 +172,51 @@ export function renderFrame(
         seg,
         cursor.maxY,
         sprites,
-        ground === 'full' ? 'full' : { side: ground.side, partner: ground.partner(n) },
-      );
-      cursor.maxY = seg.p2.screen.y;
+        ground === 'full'
+          ? 'full'
+          : { side: ground.side, partner: ground.partner(n) },
+      )
+      cursor.maxY = seg.p2.screen.y
     }
-  };
+  }
 
-  const startCursor: Cursor = { curveX: 0, curveDx: -(baseSegment.curve * basePercent), maxY: SCREEN_HEIGHT };
+  const startCursor: Cursor = {
+    curveX: 0,
+    curveDx: -(baseSegment.curve * basePercent),
+    maxY: SCREEN_HEIGHT,
+  }
   const chosen = (n: number): RoadSegment | undefined =>
-    segmentAt(track, state.routeId, baseIndex + n, state.forkChoice);
-  const chosenSeg = (n: number): RoadSegment => chosen(n) ?? baseSegment;
+    segmentAt(track, state.routeId, baseIndex + n, state.forkChoice)
+  const chosenSeg = (n: number): RoadSegment => chosen(n) ?? baseSegment
 
   // Followed road's curve offset at every distance ahead, so the other branch can be placed relative to it
-  const chosenX: number[] = [];
+  const chosenX: number[] = []
   walkStrand(chosen, 0, startCursor, 'full', undefined, (n, cursor) => {
-    chosenX[n] = cursor.curveX;
-    chosenX[n + 1] = cursor.curveX + cursor.curveDx;
-  });
+    chosenX[n] = cursor.curveX
+    chosenX[n + 1] = cursor.curveX + cursor.curveDx
+  })
 
   // The road not being followed stays visible: ahead of the junction while approaching a
   // fork, and trailing off to the side for a while after you've committed
-  const kids = track.children[state.routeId];
-  let junctionN = Infinity;
-  let altId: RouteId | null = null;
+  const kids = track.children[state.routeId]
+  let junctionN = Infinity
+  let altId: RouteId | null = null
   if (kids && segments.length - baseIndex < DRAW_DISTANCE) {
-    junctionN = segments.length - baseIndex;
-    altId = state.forkChoice === 'left' ? kids.right : kids.left;
+    junctionN = segments.length - baseIndex
+    altId = state.forkChoice === 'left' ? kids.right : kids.left
   } else if (track.parent[state.routeId] && baseIndex < ALT_TRAIL_LENGTH) {
-    junctionN = -baseIndex;
-    altId = siblingOf(track, state.routeId);
+    junctionN = -baseIndex
+    altId = siblingOf(track, state.routeId)
   }
 
   if (altId && junctionN < DRAW_DISTANCE) {
-    const alt = track.routes[altId].segments;
-    const rel = relativeOffsets(track, altId);
-    const altSide = sideOf(track, altId) < 0 ? -1 : 1;
+    const alt = track.routes[altId].segments
+    const rel = relativeOffsets(track, altId)
+    const altSide = sideOf(track, altId) < 0 ? -1 : 1
     const separation = (k: number): number =>
-      2 * FORK_SEPARATION + ALT_DIVERGE * smoothstep(k / ALT_DIVERGE_LENGTH);
-    const fromN = Math.max(0, junctionN);
-    const sharedCursor: Cursor = { curveX: 0, curveDx: 0, maxY: SCREEN_HEIGHT };
+      2 * FORK_SEPARATION + ALT_DIVERGE * smoothstep(k / ALT_DIVERGE_LENGTH)
+    const fromN = Math.max(0, junctionN)
+    const sharedCursor: Cursor = { curveX: 0, curveDx: 0, maxY: SCREEN_HEIGHT }
 
     walkStrand(
       (n) => alt[n - junctionN],
@@ -174,50 +226,52 @@ export function renderFrame(
       (n, seg) => {
         // Followed road's centre, plus how far the two branches' curves have pulled apart
         // since the junction, plus the side-by-side separation (which keeps widening)
-        const k = n - junctionN;
+        const k = n - junctionN
         const at = (j: number, nn: number): number =>
           (chosenX[nn] ?? 0) +
           (rel[j] ?? rel[rel.length - 1]) +
-          (chosenSeg(nn).lateral + altSide * separation(j)) * ROAD_HALF_WIDTH;
+          (chosenSeg(nn).lateral + altSide * separation(j)) * ROAD_HALF_WIDTH
         // projectPoint adds world.x back on, so return only the offset beyond it
-        return [at(k, n) - seg.p1.world.x, at(k + 1, n + 1) - seg.p2.world.x];
+        return [at(k, n) - seg.p1.world.x, at(k + 1, n + 1) - seg.p2.world.x]
       },
-    );
+    )
   }
 
   // Farthest first so nearer scenery covers distant scenery, across both strands
-  entries.sort((a, b) => b.n - a.n);
+  entries.sort((a, b) => b.n - a.n)
 
   // Super mode: a neon wave rolls down the road towards you and lands on the beat
-  renderRoadWave(ctx, state, chosen);
+  renderRoadWave(ctx, state, chosen)
 
   // Traffic cars grouped by the segment they're on, so they sort in with the scenery
-  const carsBySeg = new Map<RoadSegment, TrafficCar[]>();
+  const carsBySeg = new Map<RoadSegment, TrafficCar[]>()
   for (const car of state.traffic) {
-    const seg = track.routes[car.route].segments[Math.floor(car.z / SEGMENT_LENGTH)];
-    if (!seg) continue;
-    const list = carsBySeg.get(seg);
-    if (list) list.push(car);
-    else carsBySeg.set(seg, [car]);
+    const seg =
+      track.routes[car.route].segments[Math.floor(car.z / SEGMENT_LENGTH)]
+    if (!seg) continue
+    const list = carsBySeg.get(seg)
+    if (list) list.push(car)
+    else carsBySeg.set(seg, [car])
   }
-  const projected = new Set(entries.map((e) => e.seg));
+  const projected = new Set(entries.map((e) => e.seg))
 
   // 4. Back-to-Front Roadside Sprites and traffic ahead of the player car
   for (const { seg, n } of entries) {
-    if (n < 1 || seg.p1.camera.z < PLAYER_Z) continue;
-    if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state);
-    if (seg.pickups.length > 0) renderSegmentPickups(ctx, seg, sprites, state);
-    const cars = carsBySeg.get(seg);
-    if (cars && projected.has(seg)) renderTraffic(ctx, track, seg, cars, sprites, state);
+    if (n < 1 || seg.p1.camera.z < PLAYER_Z) continue
+    if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state)
+    if (seg.pickups.length > 0) renderSegmentPickups(ctx, seg, sprites, state)
+    const cars = carsBySeg.get(seg)
+    if (cars && projected.has(seg))
+      renderTraffic(ctx, track, seg, cars, sprites, state)
   }
 
   // 5. Tire Skid Marks, Smoke, High-Detail 3D-Rotated Car Sprite & Drift Sparks
-  renderSkidMarks(ctx, state);
-  renderParticles(ctx, state, 'back');
-  renderPlayerCar(ctx, state, sprites, slope);
-  renderPickupFlash(ctx, state);
-  renderParticles(ctx, state, 'front');
-  renderLightStreaks(ctx, state);
+  renderSkidMarks(ctx, state)
+  renderParticles(ctx, state, 'back')
+  renderPlayerCar(ctx, state, sprites, slope)
+  renderPickupFlash(ctx, state)
+  renderParticles(ctx, state, 'front')
+  renderLightStreaks(ctx, state)
 
   // Very close roadside sprites passing between the car and camera
   for (const { seg, n } of entries) {
@@ -227,71 +281,74 @@ export function renderFrame(
       seg.p1.camera.z >= PLAYER_Z ||
       seg.p1.camera.z <= CAMERA_DEPTH * 220
     ) {
-      continue;
+      continue
     }
-    if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state);
-    if (seg.pickups.length > 0) renderSegmentPickups(ctx, seg, sprites, state);
-    const cars = carsBySeg.get(seg);
-    if (cars) renderTraffic(ctx, track, seg, cars, sprites, state);
+    if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state)
+    if (seg.pickups.length > 0) renderSegmentPickups(ctx, seg, sprites, state)
+    const cars = carsBySeg.get(seg)
+    if (cars) renderTraffic(ctx, track, seg, cars, sprites, state)
   }
 
   // Forest mist
   if (state.fogMix > 0.01) {
-    const horizonY = Math.round(SCREEN_HEIGHT * 0.5 + horizonShift);
-    const mist = ctx.createLinearGradient(0, horizonY - 90, 0, horizonY + 150);
-    mist.addColorStop(0, 'rgba(150, 210, 190, 0)');
-    mist.addColorStop(0.45, `rgba(150, 210, 190, ${(0.34 * state.fogMix).toFixed(3)})`);
-    mist.addColorStop(1, 'rgba(150, 210, 190, 0)');
-    ctx.fillStyle = mist;
-    ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
-    ctx.fillStyle = `rgba(4, 28, 22, ${(0.3 * state.fogMix).toFixed(3)})`;
-    ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+    const horizonY = Math.round(SCREEN_HEIGHT * 0.5 + horizonShift)
+    const mist = ctx.createLinearGradient(0, horizonY - 90, 0, horizonY + 150)
+    mist.addColorStop(0, 'rgba(150, 210, 190, 0)')
+    mist.addColorStop(
+      0.45,
+      `rgba(150, 210, 190, ${(0.34 * state.fogMix).toFixed(3)})`,
+    )
+    mist.addColorStop(1, 'rgba(150, 210, 190, 0)')
+    ctx.fillStyle = mist
+    ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+    ctx.fillStyle = `rgba(4, 28, 22, ${(0.3 * state.fogMix).toFixed(3)})`
+    ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
   }
 
   // Day/night colour grade over the whole scene (HUD stays unaffected)
-  ctx.fillStyle = atmosphere.tint;
-  ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
-
+  ctx.fillStyle = atmosphere.tint
+  ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
 
   // 6. Retro Arcade HUD (with current highway zone indicator), minimap, race overlays
-  renderHud(ctx, state, baseSegment.zoneName);
+  renderHud(ctx, state, baseSegment.zoneName)
   if (state.phase === 'select' && state.select) {
-    renderMusicSelect(ctx, state.select, state);
-    return;
+    renderMusicSelect(ctx, state.select, state)
+    return
   }
-  renderMusicCard(ctx, state);
+  renderMusicCard(ctx, state)
   // Course map and minimap are hidden for now (to be improved); flip SHOW_COURSE_MAPS to bring them back
   if (SHOW_COURSE_MAPS) {
-    const courseMap = getCourseMap(track);
+    const courseMap = getCourseMap(track)
     if (state.showMap || state.phase === 'countdown') {
-      drawCourseMap(ctx, courseMap, state, 'full');
+      drawCourseMap(ctx, courseMap, state, 'full')
     } else {
-      drawCourseMap(ctx, courseMap, state, 'mini');
+      drawCourseMap(ctx, courseMap, state, 'mini')
     }
   }
-  renderRaceOverlay(ctx, state);
+  renderRaceOverlay(ctx, state)
 }
 
 /** Course map (countdown / M key) and the corner minimap. Hidden for now. */
-const SHOW_COURSE_MAPS = false;
+const SHOW_COURSE_MAPS = false
 
 /**
  * How dark it is, 0 (day) to 1 (night), for the current frame. Set once at the start of
  * renderFrame: lit building windows and the car's tail lights glow with it.
  */
-let nightLevel = 0;
-const nightFromStars = (starAlpha: number): number => clamp((starAlpha - 0.1) / 0.7, 0, 1);
+let nightLevel = 0
+const nightFromStars = (starAlpha: number): number =>
+  clamp((starAlpha - 0.1) / 0.7, 0, 1)
 /** Buildings smaller than this on screen (pixels wide) skip their glow layer */
-const WINDOW_GLOW_MIN_WIDTH = 14;
+const WINDOW_GLOW_MIN_WIDTH = 14
 /**
  * Glow strength, where 1 is one full-brightness additive pass. Above 1 the glow is drawn again
  * (up to 2 passes) so it still shows through the night colour grade laid over the scene.
  */
-const WINDOW_GLOW_STRENGTH = 1.8;
+const WINDOW_GLOW_STRENGTH = 1.8
 
 /** Trees are drawn larger than their base sprite: taller than wide so they tower over the road. */
-const TREE_WIDTH_SCALE = 1.3;
-const TREE_HEIGHT_SCALE = 1.7;
+const TREE_WIDTH_SCALE = 1.3
+const TREE_HEIGHT_SCALE = 1.7
 const TREE_KINDS: ReadonlySet<string> = new Set([
   'palmLeftUpright',
   'palmRightUpright',
@@ -309,18 +366,18 @@ const TREE_KINDS: ReadonlySet<string> = new Set([
   'birch',
   'autumnMaple',
   'umbrellaPine',
-]);
+])
 
 interface StrandEntry {
-  seg: RoadSegment;
-  n: number;
+  seg: RoadSegment
+  n: number
 }
 
 /** How the ground behind a road is filled: whole width, or only on one side of a partner road */
-type GroundFill = 'full' | { side: -1 | 1; partner: (n: number) => RoadSegment };
+type GroundFill = 'full' | { side: -1 | 1; partner: (n: number) => RoadSegment }
 
 /** Keep drawing the other branch for this many segments after the junction */
-const ALT_TRAIL_LENGTH = 380;
+const ALT_TRAIL_LENGTH = 380
 
 /**
  * For the road `altId`, how far its curves have carried it sideways (relative to the
@@ -330,48 +387,48 @@ const ALT_TRAIL_LENGTH = 380;
  * other and even cross. The drawn offset only ever moves away from the road you're on:
  * wherever the curves would bring the roads closer, the other road just runs alongside.
  */
-const relCache = new WeakMap<Track, Partial<Record<RouteId, number[]>>>();
+const relCache = new WeakMap<Track, Partial<Record<RouteId, number[]>>>()
 function relativeOffsets(track: Track, altId: RouteId): number[] {
-  const cached = relCache.get(track)?.[altId];
-  if (cached) return cached;
-  const alt = track.routes[altId].segments;
-  const other = track.routes[siblingOf(track, altId) ?? altId].segments;
-  const out: number[] = [0];
-  let dxAlt = 0;
-  let dxOther = 0;
-  let xAlt = 0;
-  let xOther = 0;
-  const away = sideOf(track, altId) < 0 ? -1 : 1;
-  const count = Math.min(alt.length, other.length);
-  let prevRaw = 0;
-  let drawn = 0;
+  const cached = relCache.get(track)?.[altId]
+  if (cached) return cached
+  const alt = track.routes[altId].segments
+  const other = track.routes[siblingOf(track, altId) ?? altId].segments
+  const out: number[] = [0]
+  let dxAlt = 0
+  let dxOther = 0
+  let xAlt = 0
+  let xOther = 0
+  const away = sideOf(track, altId) < 0 ? -1 : 1
+  const count = Math.min(alt.length, other.length)
+  let prevRaw = 0
+  let drawn = 0
   const step = (raw: number): number => {
     // Keep only the part of each step that carries the roads further apart
-    drawn += away * Math.max(0, away * (raw - prevRaw));
-    prevRaw = raw;
-    return drawn;
-  };
-  for (let k = 0; k < count; k++) {
-    xAlt += dxAlt;
-    xOther += dxOther;
-    out[k] = step(xAlt - xOther);
-    dxAlt += alt[k].curve;
-    dxOther += other[k].curve;
+    drawn += away * Math.max(0, away * (raw - prevRaw))
+    prevRaw = raw
+    return drawn
   }
-  out[count] = step(xAlt + dxAlt - (xOther + dxOther));
-  const entry = relCache.get(track) ?? {};
-  entry[altId] = out;
-  relCache.set(track, entry);
-  return out;
+  for (let k = 0; k < count; k++) {
+    xAlt += dxAlt
+    xOther += dxOther
+    out[k] = step(xAlt - xOther)
+    dxAlt += alt[k].curve
+    dxOther += other[k].curve
+  }
+  out[count] = step(xAlt + dxAlt - (xOther + dxOther))
+  const entry = relCache.get(track) ?? {}
+  entry[altId] = out
+  relCache.set(track, entry)
+  return out
 }
 
 /** The branch you're not following swings this much further away from the one you are */
-const ALT_DIVERGE = 3.0;
-const ALT_DIVERGE_LENGTH = 320;
+const ALT_DIVERGE = 3.0
+const ALT_DIVERGE_LENGTH = 320
 const smoothstep = (t: number): number => {
-  const c = Math.min(1, Math.max(0, t));
-  return c * c * (3 - 2 * c);
-};
+  const c = Math.min(1, Math.max(0, t))
+  return c * c * (3 - 2 * c)
+}
 
 /**
  * Hyper mode: laser beams fanning up from behind the sun. The fan sweeps slowly, jumps on
@@ -384,81 +441,109 @@ function renderLaserFan(
   horizonY: number,
   hyper: number,
 ): void {
-  const sweep = Math.sin(state.time * 0.7) * 0.25 + (state.beatIndex % 2 === 0 ? 0.06 : -0.06);
-  const length = 700;
-  ctx.globalCompositeOperation = 'lighter';
+  const sweep =
+    Math.sin(state.time * 0.7) * 0.25 +
+    (state.beatIndex % 2 === 0 ? 0.06 : -0.06)
+  const length = 700
+  ctx.globalCompositeOperation = 'lighter'
   for (let i = 0; i < HYPER_BEAMS; i++) {
-    const spread = (i / (HYPER_BEAMS - 1) - 0.5) * 2.6; // about -75° to +75° from straight up
-    const angle = -Math.PI / 2 + spread + sweep;
-    const ex = originX + Math.cos(angle) * length;
-    const ey = horizonY + Math.sin(angle) * length;
-    const colour = i % 2 === 0 ? '255, 42, 133' : '44, 246, 255';
-    const a = hyper * (0.12 + 0.3 * state.beatPulse + 0.25 * state.barPulse);
-    const beam = ctx.createLinearGradient(originX, horizonY, ex, ey);
-    beam.addColorStop(0, `rgba(255, 255, 255, ${a.toFixed(3)})`);
-    beam.addColorStop(0.2, `rgba(${colour}, ${(a * 0.9).toFixed(3)})`);
-    beam.addColorStop(1, `rgba(${colour}, 0)`);
-    ctx.fillStyle = beam;
-    taper(ctx, originX, horizonY, 2, ex, ey, 46);
+    const spread = (i / (HYPER_BEAMS - 1) - 0.5) * 2.6 // about -75° to +75° from straight up
+    const angle = -Math.PI / 2 + spread + sweep
+    const ex = originX + Math.cos(angle) * length
+    const ey = horizonY + Math.sin(angle) * length
+    const colour = i % 2 === 0 ? '255, 42, 133' : '44, 246, 255'
+    const a = hyper * (0.12 + 0.3 * state.beatPulse + 0.25 * state.barPulse)
+    const beam = ctx.createLinearGradient(originX, horizonY, ex, ey)
+    beam.addColorStop(0, `rgba(255, 255, 255, ${a.toFixed(3)})`)
+    beam.addColorStop(0.2, `rgba(${colour}, ${(a * 0.9).toFixed(3)})`)
+    beam.addColorStop(1, `rgba(${colour}, 0)`)
+    ctx.fillStyle = beam
+    taper(ctx, originX, horizonY, 2, ex, ey, 46)
   }
-  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalCompositeOperation = 'source-over'
 }
 
 /** Offscreen copies used by the VHS colour split */
-let vhsLayers: [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement] | null = null;
+let vhsLayers:
+  | [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement]
+  | null = null
 
 /**
  * Hyper mode: colour split on each beat. The picture splits into red / green / blue copies
  * pushed apart sideways (they add back up to the normal picture when aligned). Run on the
  * backdrop only (sky, sun, mountains, hills), before the road and scenery are drawn over it.
  */
-function renderVhsColourSplit(ctx: CanvasRenderingContext2D, state: GameState): void {
-  const hit = state.beatPulse * hyperBoost(state);
-  const split = HYPER_VHS_SPLIT * hit;
-  if (hit < 0.08 || split < 0.5) return;
-  const canvas = ctx.canvas;
-  if (!vhsLayers || vhsLayers[0].width !== canvas.width || vhsLayers[0].height !== canvas.height) {
+function renderVhsColourSplit(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+): void {
+  const hit = state.beatPulse * hyperBoost(state)
+  const split = HYPER_VHS_SPLIT * hit
+  if (hit < 0.08 || split < 0.5) return
+  const canvas = ctx.canvas
+  if (
+    !vhsLayers ||
+    vhsLayers[0].width !== canvas.width ||
+    vhsLayers[0].height !== canvas.height
+  ) {
     vhsLayers = [0, 1, 2].map(() => {
-      const c = document.createElement('canvas');
-      c.width = canvas.width;
-      c.height = canvas.height;
-      return c;
-    }) as [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement];
+      const c = document.createElement('canvas')
+      c.width = canvas.width
+      c.height = canvas.height
+      return c
+    }) as [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement]
   }
-  const colours = ['#ff0000', '#00ff00', '#0000ff'];
+  const colours = ['#ff0000', '#00ff00', '#0000ff']
   vhsLayers.forEach((layer, i) => {
-    const g = layer.getContext('2d');
-    if (!g) return;
-    g.globalCompositeOperation = 'source-over';
-    g.drawImage(canvas, 0, 0);
-    g.globalCompositeOperation = 'multiply';
-    g.fillStyle = colours[i];
-    g.fillRect(0, 0, layer.width, layer.height);
-  });
-  const [r, gLayer, b] = vhsLayers;
-  ctx.drawImage(r, -split, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
-  ctx.globalCompositeOperation = 'lighter';
-  ctx.drawImage(gLayer, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
-  ctx.drawImage(b, split, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
-  ctx.globalCompositeOperation = 'source-over';
+    const g = layer.getContext('2d')
+    if (!g) return
+    g.globalCompositeOperation = 'source-over'
+    g.drawImage(canvas, 0, 0)
+    g.globalCompositeOperation = 'multiply'
+    g.fillStyle = colours[i]
+    g.fillRect(0, 0, layer.width, layer.height)
+  })
+  const [r, gLayer, b] = vhsLayers
+  ctx.drawImage(r, -split, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+  ctx.globalCompositeOperation = 'lighter'
+  ctx.drawImage(gLayer, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+  ctx.drawImage(b, split, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+  ctx.globalCompositeOperation = 'source-over'
 }
 
 /**
  * Hyper mode: VHS tape tear on each beat. A few horizontal bands of the backdrop (above the
  * horizon) slide sideways like a worn tape. Only runs on the strong part of a beat.
  */
-function renderVhsGlitch(ctx: CanvasRenderingContext2D, state: GameState, horizonY: number): void {
-  const hit = state.beatPulse * hyperBoost(state);
-  if (hit < 0.08) return;
-  const canvas = ctx.canvas;
-  const scale = canvas.width / SCREEN_WIDTH; // backing pixels per screen unit
-  const tear = HYPER_VHS_TEAR * hit * hit;
+function renderVhsGlitch(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  horizonY: number,
+): void {
+  const hit = state.beatPulse * hyperBoost(state)
+  if (hit < 0.08) return
+  const canvas = ctx.canvas
+  const scale = canvas.width / SCREEN_WIDTH // backing pixels per screen unit
+  const tear = HYPER_VHS_TEAR * hit * hit
   if (tear >= 1) {
     for (let i = 0; i < HYPER_VHS_TEAR_BANDS; i++) {
-      const y = Math.floor(hash01(state.beatCount * 7 + i) * Math.max(1, horizonY - 30)) + 10;
-      const h = 4 + Math.floor(hash01(state.beatCount * 11 + i * 3) * 16);
-      const dx = (hash01(state.beatCount * 5 + i * 9) * 2 - 1) * tear;
-      ctx.drawImage(canvas, 0, y * scale, canvas.width, h * scale, dx, y, SCREEN_WIDTH, h);
+      const y =
+        Math.floor(
+          hash01(state.beatCount * 7 + i) * Math.max(1, horizonY - 30),
+        ) + 10
+      const h = 4 + Math.floor(hash01(state.beatCount * 11 + i * 3) * 16)
+      const dx = (hash01(state.beatCount * 5 + i * 9) * 2 - 1) * tear
+      ctx.drawImage(
+        canvas,
+        0,
+        y * scale,
+        canvas.width,
+        h * scale,
+        dx,
+        y,
+        SCREEN_WIDTH,
+        h,
+      )
     }
   }
 }
@@ -481,23 +566,24 @@ function renderRoadWave(
   state: GameState,
   roadAt: (n: number) => RoadSegment | undefined,
 ): void {
-  const boost = superBoost(state);
-  if (boost <= 0) return;
-  if (!state.beatSynced && state.beatPulse < 0.02) return;
-  const progress = state.beatSynced ? state.beatPhase : 1 - state.beatPulse;
+  const boost = superBoost(state)
+  if (boost <= 0) return
+  if (!state.beatSynced && state.beatPulse < 0.02) return
+  const progress = state.beatSynced ? state.beatPhase : 1 - state.beatPulse
 
-  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalCompositeOperation = 'lighter'
   // The wave heading for the next beat, and (beat clock only) the last one finishing its slide
   // past the car. The new one stays invisible until the last one has gone, so only one shows.
-  drawRoadWave(ctx, roadAt, progress, state.beatIndex + 1, boost);
-  if (state.beatSynced) drawRoadWave(ctx, roadAt, 1 + progress, state.beatIndex, boost);
+  drawRoadWave(ctx, roadAt, progress, state.beatIndex + 1, boost)
+  if (state.beatSynced)
+    drawRoadWave(ctx, roadAt, 1 + progress, state.beatIndex, boost)
 
-  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalCompositeOperation = 'source-over'
 }
 
 /** Beat colour: pink and cyan in turn */
 const roadWaveColour = (beat: number): [number, number, number] =>
-  beat % 2 === 0 ? [255, 42, 133] : [44, 246, 255];
+  beat % 2 === 0 ? [255, 42, 133] : [44, 246, 255]
 
 /** One wave at `p`: 0 spawned at the horizon, 1 at the car (on its beat), up to 1.3 past it */
 function drawRoadWave(
@@ -507,51 +593,54 @@ function drawRoadWave(
   beat: number,
   boost: number,
 ): void {
-  if (p <= 0 || p >= 1 + ROAD_WAVE_OVERRUN) return;
-  const downbeat = ((beat % 4) + 4) % 4 === 0;
-  const accent = downbeat ? 1.5 : 1;
+  if (p <= 0 || p >= 1 + ROAD_WAVE_OVERRUN) return
+  const downbeat = ((beat % 4) + 4) % 4 === 0
+  const accent = downbeat ? 1.5 : 1
   // Invisible while the previous wave is still sliding past the car, then fades in and
   // peaks at the car, then fades out quickly past it
-  const fadeIn = Math.pow(clamp((p - ROAD_WAVE_OVERRUN) / (1 - ROAD_WAVE_OVERRUN), 0, 1), 1.3);
-  const fadeOut = p > 1 ? 1 - (p - 1) / ROAD_WAVE_OVERRUN : 1;
-  const strength = ROAD_WAVE_BRIGHTNESS * boost * accent * fadeIn * fadeOut;
-  if (strength < 0.01) return;
+  const fadeIn = Math.pow(
+    clamp((p - ROAD_WAVE_OVERRUN) / (1 - ROAD_WAVE_OVERRUN), 0, 1),
+    1.3,
+  )
+  const fadeOut = p > 1 ? 1 - (p - 1) / ROAD_WAVE_OVERRUN : 1
+  const strength = ROAD_WAVE_BRIGHTNESS * boost * accent * fadeIn * fadeOut
+  if (strength < 0.01) return
 
   // Screen share s: eased in, then carried on at the same speed past the car
-  const ease = 1.6;
+  const ease = 1.6
   const s =
     p <= 1
       ? lerp(ROAD_WAVE_SPAWN_S, 1, Math.pow(p, ease))
-      : 1 + (1 - ROAD_WAVE_SPAWN_S) * ease * (p - 1);
-  const lead = PLAYER_Z / s;
+      : 1 + (1 - ROAD_WAVE_SPAWN_S) * ease * (p - 1)
+  const lead = PLAYER_Z / s
   // Length along the road grows with distance so the band keeps a steady look on screen
-  const length = lead * ROAD_WAVE_LENGTH;
-  const split = length * ROAD_WAVE_SPLIT * accent * (0.5 + 0.5 * Math.min(1, p));
-  const [cr, cg, cb] = roadWaveColour(beat);
-  const width = ROAD_WAVE_WIDTH * (downbeat ? 1.15 : 1);
+  const length = lead * ROAD_WAVE_LENGTH
+  const split = length * ROAD_WAVE_SPLIT * accent * (0.5 + 0.5 * Math.min(1, p))
+  const [cr, cg, cb] = roadWaveColour(beat)
+  const width = ROAD_WAVE_WIDTH * (downbeat ? 1.15 : 1)
 
   // Red copy leads, blue trails: each a bright front edge with a fading tail behind it
   const channels: Array<[number, number, number, number]> = [
     [cr, 0, 0, -split],
     [0, cg, 0, 0],
     [0, 0, cb, split],
-  ];
+  ]
   for (const [r, g, b, dz] of channels) {
     for (let k = 0; k < ROAD_WAVE_STEPS; k++) {
-      const t = 1 - k / ROAD_WAVE_STEPS;
-      const alpha = strength * Math.pow(t, 1.3) * (k === 0 ? 1.4 : 1);
-      if (alpha < 0.01) continue;
-      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${Math.min(1, alpha).toFixed(3)})`;
-      const z0 = lead + dz + (k / ROAD_WAVE_STEPS) * length;
-      const z1 = lead + dz + ((k + 1) / ROAD_WAVE_STEPS) * length;
-      fillRoadBand(ctx, roadAt, z0, z1, width);
+      const t = 1 - k / ROAD_WAVE_STEPS
+      const alpha = strength * Math.pow(t, 1.3) * (k === 0 ? 1.4 : 1)
+      if (alpha < 0.01) continue
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${Math.min(1, alpha).toFixed(3)})`
+      const z0 = lead + dz + (k / ROAD_WAVE_STEPS) * length
+      const z1 = lead + dz + ((k + 1) / ROAD_WAVE_STEPS) * length
+      fillRoadBand(ctx, roadAt, z0, z1, width)
     }
   }
   // Soft wide glow over the verges, and a white-hot front line where the copies meet
-  ctx.fillStyle = `rgba(${cr}, ${cg}, ${cb}, ${Math.min(1, strength * 0.25).toFixed(3)})`;
-  fillRoadBand(ctx, roadAt, lead, lead + length * 0.6, width * 1.35);
-  ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(1, strength * 0.85).toFixed(3)})`;
-  fillRoadBand(ctx, roadAt, lead, lead + length / ROAD_WAVE_STEPS / 2, width);
+  ctx.fillStyle = `rgba(${cr}, ${cg}, ${cb}, ${Math.min(1, strength * 0.25).toFixed(3)})`
+  fillRoadBand(ctx, roadAt, lead, lead + length * 0.6, width * 1.35)
+  ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(1, strength * 0.85).toFixed(3)})`
+  fillRoadBand(ctx, roadAt, lead, lead + length / ROAD_WAVE_STEPS / 2, width)
 }
 
 /** Where the road is on screen at a depth ahead of the camera (from this frame's projection) */
@@ -560,22 +649,24 @@ function sampleRoad(
   z: number,
 ): { x: number; y: number; w: number; clip: number } | null {
   for (let n = 0; n < DRAW_DISTANCE; n++) {
-    const seg = roadAt(n);
-    if (!seg) return null;
-    const z1 = seg.p1.camera.z;
-    const z2 = seg.p2.camera.z;
-    if (z < z1 || z >= z2 || z2 <= z1) continue;
-    if (z1 <= CAMERA_DEPTH) return null;
-    const t = (z - z1) / (z2 - z1);
+    const seg = roadAt(n)
+    if (!seg) return null
+    const z1 = seg.p1.camera.z
+    const z2 = seg.p2.camera.z
+    if (z < z1 || z >= z2 || z2 <= z1) continue
+    if (z1 <= CAMERA_DEPTH) return null
+    const t = (z - z1) / (z2 - z1)
     return {
       x: lerp(seg.p1.screen.x, seg.p2.screen.x, t),
       y: lerp(seg.p1.screen.y, seg.p2.screen.y, t),
       // Widen over both roads where the road has split in two
-      w: lerp(seg.p1.screen.w, seg.p2.screen.w, t) * (1 + forkOffset(seg) / ROAD_WAVE_WIDTH),
+      w:
+        lerp(seg.p1.screen.w, seg.p2.screen.w, t) *
+        (1 + forkOffset(seg) / ROAD_WAVE_WIDTH),
       clip: seg.clip,
-    };
+    }
   }
-  return null;
+  return null
 }
 
 /** Fills the strip of road between two depths ahead, `width` road half-widths each side of centre */
@@ -588,23 +679,23 @@ function fillRoadBand(
 ): void {
   // Anything nearer than this is below the bottom of the screen; clamping keeps the visible
   // part of a band that reaches under the car
-  zNear = Math.max(zNear, ROAD_WAVE_NEAREST);
-  if (zFar <= zNear) return;
-  const a = sampleRoad(roadAt, zNear);
-  const b = sampleRoad(roadAt, zFar);
-  if (!a || !b) return;
+  zNear = Math.max(zNear, ROAD_WAVE_NEAREST)
+  if (zFar <= zNear) return
+  const a = sampleRoad(roadAt, zNear)
+  const b = sampleRoad(roadAt, zFar)
+  if (!a || !b) return
   // Hidden behind a hill crest
-  if (b.y >= b.clip && a.y >= a.clip) return;
-  const ay = Math.min(a.y, a.clip);
-  const by = Math.min(b.y, b.clip);
-  if (ay - by < 0.5) return;
-  ctx.beginPath();
-  ctx.moveTo(a.x - a.w * width, ay);
-  ctx.lineTo(a.x + a.w * width, ay);
-  ctx.lineTo(b.x + b.w * width, by);
-  ctx.lineTo(b.x - b.w * width, by);
-  ctx.closePath();
-  ctx.fill();
+  if (b.y >= b.clip && a.y >= a.clip) return
+  const ay = Math.min(a.y, a.clip)
+  const by = Math.min(b.y, b.clip)
+  if (ay - by < 0.5) return
+  ctx.beginPath()
+  ctx.moveTo(a.x - a.w * width, ay)
+  ctx.lineTo(a.x + a.w * width, ay)
+  ctx.lineTo(b.x + b.w * width, by)
+  ctx.lineTo(b.x - b.w * width, by)
+  ctx.closePath()
+  ctx.fill()
 }
 
 /**
@@ -619,35 +710,36 @@ function renderTraffic(
   sprites: SpriteAtlas,
   state: GameState,
 ): void {
-  const set = sprites.trafficCar;
-  const wheelFrame: 0 | 1 = Math.floor(state.time * 14) % 2 === 0 ? 0 : 1;
+  const set = sprites.trafficCar
+  const wheelFrame: 0 | 1 = Math.floor(state.time * 14) % 2 === 0 ? 0 : 1
   // Nearest last, within this segment
-  const ordered = cars.length > 1 ? [...cars].sort((a, b) => a.z - b.z) : cars;
+  const ordered = cars.length > 1 ? [...cars].sort((a, b) => a.z - b.z) : cars
 
   for (const car of ordered) {
-    const t = (car.z % SEGMENT_LENGTH) / SEGMENT_LENGTH;
-    const scale = lerp(seg.p1.screen.scale, seg.p2.screen.scale, t);
-    if (scale <= 0 || seg.p1.camera.z <= CAMERA_DEPTH) continue;
-    const roadX = lerp(seg.p1.screen.x, seg.p2.screen.x, t);
-    const roadW = lerp(seg.p1.screen.w, seg.p2.screen.w, t);
-    const groundY = lerp(seg.p1.screen.y, seg.p2.screen.y, t);
-    const side = car.choices[track.depth[car.route]] === 'left' ? -1 : 1;
-    const x = roadX + (car.lane + side * forkOffset(seg)) * roadW;
+    const t = (car.z % SEGMENT_LENGTH) / SEGMENT_LENGTH
+    const scale = lerp(seg.p1.screen.scale, seg.p2.screen.scale, t)
+    if (scale <= 0 || seg.p1.camera.z <= CAMERA_DEPTH) continue
+    const roadX = lerp(seg.p1.screen.x, seg.p2.screen.x, t)
+    const roadW = lerp(seg.p1.screen.w, seg.p2.screen.w, t)
+    const groundY = lerp(seg.p1.screen.y, seg.p2.screen.y, t)
+    const side = car.choices[track.depth[car.route]] === 'left' ? -1 : 1
+    const x = roadX + (car.lane + side * forkOffset(seg)) * roadW
 
     // Seen from off to one side, show a little of the near flank
-    const view = clamp(-(x - SCREEN_WIDTH / 2) / (SCREEN_WIDTH / 2), -1, 1) * 0.7;
-    const frame = yawToFrameIndex(view, set.count);
-    const img = set.frames[frame][wheelFrame];
+    const view =
+      clamp(-(x - SCREEN_WIDTH / 2) / (SCREEN_WIDTH / 2), -1, 1) * 0.7
+    const frame = yawToFrameIndex(view, set.count)
+    const img = set.frames[frame][wheelFrame]
 
-    const size = scale * CAMERA_HEIGHT;
-    const w = img.width * CAR_WIDTH_SCALE * size;
-    const h = img.height * CAR_HEIGHT_SCALE * size;
-    if (w < 2 || x + w / 2 < 0 || x - w / 2 > SCREEN_WIDTH) continue;
+    const size = scale * CAMERA_HEIGHT
+    const w = img.width * CAR_WIDTH_SCALE * size
+    const h = img.height * CAR_HEIGHT_SCALE * size
+    if (w < 2 || x + w / 2 < 0 || x - w / 2 > SCREEN_WIDTH) continue
 
     // Hide the part behind a hill crest, like the scenery
-    const top = groundY - h + 8 * size;
-    const visibleH = Math.min(h, seg.clip - top);
-    if (visibleH <= 0) continue;
+    const top = groundY - h + 8 * size
+    const visibleH = Math.min(h, seg.clip - top)
+    if (visibleH <= 0) continue
     ctx.drawImage(
       img,
       0,
@@ -658,7 +750,7 @@ function renderTraffic(
       Math.round(top),
       Math.round(w),
       Math.round(visibleH),
-    );
+    )
   }
 }
 
@@ -669,26 +761,39 @@ function renderTraffic(
  * even beats, right on odd) for a bit of rhythm.
  * Just a size change on the existing draw, so it costs nothing extra.
  */
-const BEAT_PROP_STRETCH = 0.3;
-const BEAT_PROP_WIDEN = 0.1;
+const BEAT_PROP_STRETCH = 0.3
+const BEAT_PROP_WIDEN = 0.1
 /** Scenery bounce strength by boost tier (GROOVE, SUPER, ULTRA, HYPER) at the end of the race */
-const BEAT_PROP_TIER_ENERGY = [0.3, 0.5, 0.75, 1] as const;
+const BEAT_PROP_TIER_ENERGY = [0.3, 0.5, 0.75, 1] as const
 /** Share of the strength present at the start of the race: the rest ramps in with progress */
-const BEAT_PROP_START_ENERGY = 0.15;
+const BEAT_PROP_START_ENERGY = 0.15
 /** How strongly the bounce is held back early on (higher = more of it saved for the end) */
-const BEAT_PROP_PROGRESS_CURVE = 2.5;
+const BEAT_PROP_PROGRESS_CURVE = 2.5
 /** 0..1: how hard the roadside scenery bounces. Subtle early on, energetic with tier and towards the finish */
 const sceneryBounceEnergy = (state: GameState): number => {
-  const tier = BEAT_PROP_TIER_ENERGY[Math.min(state.boostTier, BEAT_PROP_TIER_ENERGY.length - 1)];
-  const late = Math.pow(clamp(state.skyProgress, 0, 1), BEAT_PROP_PROGRESS_CURVE);
-  return tier * (BEAT_PROP_START_ENERGY + (1 - BEAT_PROP_START_ENERGY) * late);
-};
-const BEAT_PROP_OFFBEAT_SIDE = 0.45;
+  const tier =
+    BEAT_PROP_TIER_ENERGY[
+      Math.min(state.boostTier, BEAT_PROP_TIER_ENERGY.length - 1)
+    ]
+  const late = Math.pow(
+    clamp(state.skyProgress, 0, 1),
+    BEAT_PROP_PROGRESS_CURVE,
+  )
+  return tier * (BEAT_PROP_START_ENERGY + (1 - BEAT_PROP_START_ENERGY) * late)
+}
+const BEAT_PROP_OFFBEAT_SIDE = 0.45
 /** Overhead signs and banners stay still so they remain readable */
 const STATIC_PROPS: ReadonlySet<string> = new Set([
-  'forkGantry', 'forkGantryForest', 'forkGantryBeach', 'forkGantryShore', 'forkGantryRuins',
-  'forkGantryWoods', 'forkGantryNeon', 'startBanner', 'finishBanner',
-]);
+  'forkGantry',
+  'forkGantryForest',
+  'forkGantryBeach',
+  'forkGantryShore',
+  'forkGantryRuins',
+  'forkGantryWoods',
+  'forkGantryNeon',
+  'startBanner',
+  'finishBanner',
+])
 
 function renderSegmentSprites(
   ctx: CanvasRenderingContext2D,
@@ -696,41 +801,56 @@ function renderSegmentSprites(
   sprites: SpriteAtlas,
   state: GameState,
 ): void {
-  const scale = seg.p1.screen.scale;
-  if (scale <= 0) return;
-  const pulse = state.sceneryBounce ? state.beatPulse * sceneryBounceEnergy(state) : 0;
-  const leadSide = state.beatCount % 2 === 0 ? -1 : 1;
+  const scale = seg.p1.screen.scale
+  if (scale <= 0) return
+  const pulse = state.sceneryBounce
+    ? state.beatPulse * sceneryBounceEnergy(state)
+    : 0
+  const leadSide = state.beatCount % 2 === 0 ? -1 : 1
 
   for (const item of seg.sprites) {
-    const spriteX = seg.p1.screen.x + scale * item.offset * ROAD_HALF_WIDTH * (SCREEN_WIDTH / 2);
-    const spriteY = seg.p1.screen.y;
+    const spriteX =
+      seg.p1.screen.x +
+      scale * item.offset * ROAD_HALF_WIDTH * (SCREEN_WIDTH / 2)
+    const spriteY = seg.p1.screen.y
 
-    const variants = sprites.propVariants[item.kind];
-    const variantIdx = variants ? (item.variant ?? 0) % variants.length : 0;
-    const spriteCanvas = variants ? variants[variantIdx] : sprites.props[item.kind];
-    const isTree = TREE_KINDS.has(item.kind);
+    const variants = sprites.propVariants[item.kind]
+    const variantIdx = variants ? (item.variant ?? 0) % variants.length : 0
+    const spriteCanvas = variants
+      ? variants[variantIdx]
+      : sprites.props[item.kind]
+    const isTree = TREE_KINDS.has(item.kind)
     const beat =
       pulse > 0.01 && !STATIC_PROPS.has(item.kind)
-        ? pulse * (Math.sign(item.offset) === leadSide ? 1 : BEAT_PROP_OFFBEAT_SIDE)
-        : 0;
+        ? pulse *
+          (Math.sign(item.offset) === leadSide ? 1 : BEAT_PROP_OFFBEAT_SIDE)
+        : 0
     const destW =
-      spriteCanvas.width * scale * SPRITE_WORLD_SCALE * item.scale * (isTree ? TREE_WIDTH_SCALE : 1) *
-      (1 + BEAT_PROP_WIDEN * beat);
+      spriteCanvas.width *
+      scale *
+      SPRITE_WORLD_SCALE *
+      item.scale *
+      (isTree ? TREE_WIDTH_SCALE : 1) *
+      (1 + BEAT_PROP_WIDEN * beat)
     const destH =
-      spriteCanvas.height * scale * SPRITE_WORLD_SCALE * item.scale * (isTree ? TREE_HEIGHT_SCALE : 1) *
-      (1 + BEAT_PROP_STRETCH * beat);
-    if (destW < 1 || destH < 1) continue;
+      spriteCanvas.height *
+      scale *
+      SPRITE_WORLD_SCALE *
+      item.scale *
+      (isTree ? TREE_HEIGHT_SCALE : 1) *
+      (1 + BEAT_PROP_STRETCH * beat)
+    if (destW < 1 || destH < 1) continue
 
-    const destX = spriteX - destW / 2;
-    const destY = spriteY - destH;
+    const destX = spriteX - destW / 2
+    const destY = spriteY - destH
 
-    if (destX + destW < 0 || destX > SCREEN_WIDTH) continue;
+    if (destX + destW < 0 || destX > SCREEN_WIDTH) continue
 
-    const clipH = Math.max(0, destY + destH - seg.clip);
-    if (clipH >= destH) continue;
+    const clipH = Math.max(0, destY + destH - seg.clip)
+    if (clipH >= destH) continue
 
-    const visibleDestH = destH - clipH;
-    const visibleSrcH = spriteCanvas.height * (visibleDestH / destH);
+    const visibleDestH = destH - clipH
+    const visibleSrcH = spriteCanvas.height * (visibleDestH / destH)
 
     ctx.drawImage(
       spriteCanvas,
@@ -742,14 +862,21 @@ function renderSegmentSprites(
       Math.round(destY),
       Math.round(destW),
       Math.round(visibleDestH),
-    );
+    )
 
     // Night: lit windows glow (their baked halo sprite, drawn additively)
-    const glow = nightLevel > 0.02 && destW >= WINDOW_GLOW_MIN_WIDTH ? sprites.propGlow[item.kind]?.[variantIdx] : undefined;
+    const glow =
+      nightLevel > 0.02 && destW >= WINDOW_GLOW_MIN_WIDTH
+        ? sprites.propGlow[item.kind]?.[variantIdx]
+        : undefined
     if (glow) {
-      ctx.globalCompositeOperation = 'lighter';
-      for (let left = nightLevel * WINDOW_GLOW_STRENGTH; left > 0.01; left -= 1) {
-        ctx.globalAlpha = Math.min(1, left);
+      ctx.globalCompositeOperation = 'lighter'
+      for (
+        let left = nightLevel * WINDOW_GLOW_STRENGTH;
+        left > 0.01;
+        left -= 1
+      ) {
+        ctx.globalAlpha = Math.min(1, left)
         ctx.drawImage(
           glow,
           0,
@@ -760,18 +887,18 @@ function renderSegmentSprites(
           Math.round(destY),
           Math.round(destW),
           Math.round(visibleDestH),
-        );
+        )
       }
-      ctx.globalAlpha = 1;
-      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1
+      ctx.globalCompositeOperation = 'source-over'
     }
   }
 }
 
 /** Music pickups: size, how high they float over the road, and how much they pulse on the beat */
-const PICKUP_SCALE = 0.6;
-const PICKUP_HOVER = 0.45;
-const PICKUP_BEAT_GROW = 0.3;
+const PICKUP_SCALE = 0.6
+const PICKUP_HOVER = 0.45
+const PICKUP_BEAT_GROW = 0.3
 
 /** Music pickups still to collect on a segment, floating over the road and pulsing on the beat */
 function renderSegmentPickups(
@@ -780,48 +907,81 @@ function renderSegmentPickups(
   sprites: SpriteAtlas,
   state: GameState,
 ): void {
-  const scale = seg.p1.screen.scale;
-  if (scale <= 0) return;
+  const scale = seg.p1.screen.scale
+  if (scale <= 0) return
   for (const p of seg.pickups) {
-    if (state.collected.has(p.id)) continue;
-    const img = sprites.pickups[p.kind];
-    const grow = 1 + PICKUP_BEAT_GROW * state.beatPulse;
-    const destH = img.height * scale * SPRITE_WORLD_SCALE * PICKUP_SCALE * grow;
+    if (state.collected.has(p.id)) continue
+    const img = sprites.pickups[p.kind]
+    const grow = 1 + PICKUP_BEAT_GROW * state.beatPulse
+    const destH = img.height * scale * SPRITE_WORLD_SCALE * PICKUP_SCALE * grow
     // Records spin like coins; notes sway
-    const spin = p.kind === 'vinyl' ? Math.max(0.2, Math.abs(Math.cos(state.time * 4 + p.id))) : 1;
-    const destW = img.width * scale * SPRITE_WORLD_SCALE * PICKUP_SCALE * grow * spin;
-    if (destH < 2) continue;
-    const bob = Math.sin(state.time * 5 + p.id * 0.7) * 0.12;
-    const x = seg.p1.screen.x + scale * p.x * ROAD_HALF_WIDTH * (SCREEN_WIDTH / 2) - destW / 2;
-    const y = seg.p1.screen.y - destH * (1 + PICKUP_HOVER + bob);
-    if (x + destW < 0 || x > SCREEN_WIDTH) continue;
+    const spin =
+      p.kind === 'vinyl'
+        ? Math.max(0.2, Math.abs(Math.cos(state.time * 4 + p.id)))
+        : 1
+    const destW =
+      img.width * scale * SPRITE_WORLD_SCALE * PICKUP_SCALE * grow * spin
+    if (destH < 2) continue
+    const bob = Math.sin(state.time * 5 + p.id * 0.7) * 0.12
+    const x =
+      seg.p1.screen.x +
+      scale * p.x * ROAD_HALF_WIDTH * (SCREEN_WIDTH / 2) -
+      destW / 2
+    const y = seg.p1.screen.y - destH * (1 + PICKUP_HOVER + bob)
+    if (x + destW < 0 || x > SCREEN_WIDTH) continue
     // Hidden behind a hill crest
-    const visibleH = Math.min(destH, seg.clip - y);
-    if (visibleH <= 0) continue;
-    ctx.drawImage(img, 0, 0, img.width, img.height * (visibleH / destH), Math.round(x), Math.round(y), Math.round(destW), Math.round(visibleH));
+    const visibleH = Math.min(destH, seg.clip - y)
+    if (visibleH <= 0) continue
+    ctx.drawImage(
+      img,
+      0,
+      0,
+      img.width,
+      img.height * (visibleH / destH),
+      Math.round(x),
+      Math.round(y),
+      Math.round(destW),
+      Math.round(visibleH),
+    )
   }
 }
 
 /** A quick ring of light over the car when it grabs a pickup */
-function renderPickupFlash(ctx: CanvasRenderingContext2D, state: GameState): void {
-  const age = state.lastPickupAge;
-  if (age > 0.3) return;
-  const t = age / 0.3;
-  const colour = state.lastPickupKind === 'vinyl' ? '255, 42, 133' : state.lastPickupKind === 'doubleNote' ? '44, 246, 255' : '255, 233, 107';
-  ctx.strokeStyle = `rgba(${colour}, ${(1 - t).toFixed(3)})`;
-  ctx.lineWidth = 4 * (1 - t) + 1;
-  ctx.beginPath();
-  ctx.ellipse(SCREEN_WIDTH / 2, SCREEN_HEIGHT - 120, 40 + 90 * t, 16 + 34 * t, 0, 0, Math.PI * 2);
-  ctx.stroke();
+function renderPickupFlash(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+): void {
+  const age = state.lastPickupAge
+  if (age > 0.3) return
+  const t = age / 0.3
+  const colour =
+    state.lastPickupKind === 'vinyl'
+      ? '255, 42, 133'
+      : state.lastPickupKind === 'doubleNote'
+        ? '44, 246, 255'
+        : '255, 233, 107'
+  ctx.strokeStyle = `rgba(${colour}, ${(1 - t).toFixed(3)})`
+  ctx.lineWidth = 4 * (1 - t) + 1
+  ctx.beginPath()
+  ctx.ellipse(
+    SCREEN_WIDTH / 2,
+    SCREEN_HEIGHT - 120,
+    40 + 90 * t,
+    16 + 34 * t,
+    0,
+    0,
+    Math.PI * 2,
+  )
+  ctx.stroke()
 }
 
 /** Asphalt strip inside the edge lines, as a fraction of the road half-width */
-const ASPHALT_RATIO = 0.94;
+const ASPHALT_RATIO = 0.94
 
-const SEA_LIGHT = '#22c3e6';
-const SEA_DARK = '#1aa8d0';
-const FOAM_LIGHT = '#f2fdff';
-const FOAM_DARK = '#c7f0f7';
+const SEA_LIGHT = '#22c3e6'
+const SEA_DARK = '#1aa8d0'
+const FOAM_LIGHT = '#f2fdff'
+const FOAM_DARK = '#c7f0f7'
 
 function renderRoadSegmentFromSprite(
   ctx: CanvasRenderingContext2D,
@@ -830,67 +990,94 @@ function renderRoadSegmentFromSprite(
   sprites: SpriteAtlas,
   ground: 'full' | { side: -1 | 1; partner: RoadSegment },
 ): void {
-  const yTop = Math.max(0, Math.floor(seg.p2.screen.y));
-  const yBottom = Math.min(SCREEN_HEIGHT, Math.ceil(Math.min(seg.p1.screen.y, clipY)));
-  const spanY = seg.p1.screen.y - seg.p2.screen.y;
+  const yTop = Math.max(0, Math.floor(seg.p2.screen.y))
+  const yBottom = Math.min(
+    SCREEN_HEIGHT,
+    Math.ceil(Math.min(seg.p1.screen.y, clipY)),
+  )
+  const spanY = seg.p1.screen.y - seg.p2.screen.y
 
-  if (yBottom <= yTop || spanY <= 0.0001) return;
+  if (yBottom <= yTop || spanY <= 0.0001) return
 
-  const roadSprite = seg.isLight ? sprites.roadLight : sprites.roadDark;
-  const grassColor = seg.isLight ? seg.grassLight : seg.grassDark;
+  const roadSprite = seg.isLight ? sprites.roadLight : sprites.roadDark
+  const grassColor = seg.isLight ? seg.grassLight : seg.grassDark
 
-  ctx.fillStyle = grassColor;
+  ctx.fillStyle = grassColor
   if (ground === 'full') {
-    ctx.fillRect(0, yTop, SCREEN_WIDTH, yBottom - yTop);
+    ctx.fillRect(0, yTop, SCREEN_WIDTH, yBottom - yTop)
   } else {
     // Only this road's side of the screen, split halfway between the two roads
-    const midNear = (seg.p1.screen.x + ground.partner.p1.screen.x) / 2;
-    const midFar = (seg.p2.screen.x + ground.partner.p2.screen.x) / 2;
-    const edgeFar = SCREEN_WIDTH * (ground.side > 0 ? 1 : 0);
-    ctx.beginPath();
-    ctx.moveTo(midFar, yTop);
-    ctx.lineTo(edgeFar, yTop);
-    ctx.lineTo(edgeFar, yBottom);
-    ctx.lineTo(midNear, yBottom);
-    ctx.closePath();
-    ctx.fill();
+    const midNear = (seg.p1.screen.x + ground.partner.p1.screen.x) / 2
+    const midFar = (seg.p2.screen.x + ground.partner.p2.screen.x) / 2
+    const edgeFar = SCREEN_WIDTH * (ground.side > 0 ? 1 : 0)
+    ctx.beginPath()
+    ctx.moveTo(midFar, yTop)
+    ctx.lineTo(edgeFar, yTop)
+    ctx.lineTo(edgeFar, yBottom)
+    ctx.lineTo(midNear, yBottom)
+    ctx.closePath()
+    ctx.fill()
   }
 
-  const spriteW = roadSprite.width;
-  const spriteH = roadSprite.height;
+  const spriteW = roadSprite.width
+  const spriteH = roadSprite.height
 
   for (let y = yTop; y < yBottom; y++) {
-    const t = clamp((y - seg.p2.screen.y) / spanY, 0, 1);
-    const centerX = lerp(seg.p2.screen.x, seg.p1.screen.x, t);
-    const halfRoadW = lerp(seg.p2.screen.w, seg.p1.screen.w, t);
-    const destHalfW = halfRoadW * ROAD_SPRITE_WIDTH_RATIO;
+    const t = clamp((y - seg.p2.screen.y) / spanY, 0, 1)
+    const centerX = lerp(seg.p2.screen.x, seg.p1.screen.x, t)
+    const halfRoadW = lerp(seg.p2.screen.w, seg.p1.screen.w, t)
+    const destHalfW = halfRoadW * ROAD_SPRITE_WIDTH_RATIO
 
     // The other road's sea is only drawn on its far side, never across the road you're on
-    if (seg.waterSide !== 0 && (ground === 'full' || ground.side === seg.waterSide)) {
-      const edge = centerX + seg.waterSide * halfRoadW * seg.waterEdge;
-      const foamW = Math.max(1, halfRoadW * 0.07);
-      const x0 = seg.waterSide > 0 ? edge : 0;
-      const w = seg.waterSide > 0 ? SCREEN_WIDTH - edge : edge;
+    if (
+      seg.waterSide !== 0 &&
+      (ground === 'full' || ground.side === seg.waterSide)
+    ) {
+      const edge = centerX + seg.waterSide * halfRoadW * seg.waterEdge
+      const foamW = Math.max(1, halfRoadW * 0.07)
+      const x0 = seg.waterSide > 0 ? edge : 0
+      const w = seg.waterSide > 0 ? SCREEN_WIDTH - edge : edge
       if (w > 0) {
-        ctx.fillStyle = seg.isLight ? SEA_LIGHT : SEA_DARK;
-        ctx.fillRect(x0, y, w, 1);
-        ctx.fillStyle = seg.isLight ? FOAM_LIGHT : FOAM_DARK;
-        ctx.fillRect(seg.waterSide > 0 ? edge : edge - foamW, y, foamW, 1);
+        ctx.fillStyle = seg.isLight ? SEA_LIGHT : SEA_DARK
+        ctx.fillRect(x0, y, w, 1)
+        ctx.fillStyle = seg.isLight ? FOAM_LIGHT : FOAM_DARK
+        ctx.fillRect(seg.waterSide > 0 ? edge : edge - foamW, y, foamW, 1)
       }
     }
 
-    const srcY = Math.min(spriteH - 1, Math.floor(t * spriteH));
-    const splitPx = seg.fork * FORK_SEPARATION * halfRoadW;
+    const srcY = Math.min(spriteH - 1, Math.floor(t * spriteH))
+    const splitPx = seg.fork * FORK_SEPARATION * halfRoadW
 
     if (splitPx < 1) {
-      ctx.drawImage(roadSprite, 0, srcY, spriteW, 1, centerX - destHalfW, y, destHalfW * 2, 1);
+      ctx.drawImage(
+        roadSprite,
+        0,
+        srcY,
+        spriteW,
+        1,
+        centerX - destHalfW,
+        y,
+        destHalfW * 2,
+        1,
+      )
     } else {
       // Two roads: shoulders and kerbs first, then both asphalt strips on top so that
       // where the roads still overlap they read as one wider road
       for (const dir of [-1, 1]) {
-        ctx.drawImage(roadSprite, 0, srcY, spriteW, 1, centerX + dir * splitPx - destHalfW, y, destHalfW * 2, 1);
+        ctx.drawImage(
+          roadSprite,
+          0,
+          srcY,
+          spriteW,
+          1,
+          centerX + dir * splitPx - destHalfW,
+          y,
+          destHalfW * 2,
+          1,
+        )
       }
-      const coreSrcHalf = (spriteW / 2) * (ASPHALT_RATIO / ROAD_SPRITE_WIDTH_RATIO);
+      const coreSrcHalf =
+        (spriteW / 2) * (ASPHALT_RATIO / ROAD_SPRITE_WIDTH_RATIO)
       for (const dir of [-1, 1]) {
         ctx.drawImage(
           roadSprite,
@@ -902,19 +1089,19 @@ function renderRoadSegmentFromSprite(
           y,
           halfRoadW * ASPHALT_RATIO * 2,
           1,
-        );
+        )
       }
     }
 
     // Chequered start / finish line: two rows of squares across the asphalt
     if (seg.checker) {
-      const cols = 14;
-      const left = centerX - halfRoadW * ASPHALT_RATIO;
-      const cw = (halfRoadW * ASPHALT_RATIO * 2) / cols;
-      const row = (t < 0.5 ? 0 : 1) + (seg.index % 2);
+      const cols = 14
+      const left = centerX - halfRoadW * ASPHALT_RATIO
+      const cw = (halfRoadW * ASPHALT_RATIO * 2) / cols
+      const row = (t < 0.5 ? 0 : 1) + (seg.index % 2)
       for (let c = 0; c < cols; c++) {
-        ctx.fillStyle = (c + row) % 2 === 0 ? '#f8f6ff' : '#14101f';
-        ctx.fillRect(left + c * cw, y, cw + 0.5, 1);
+        ctx.fillStyle = (c + row) % 2 === 0 ? '#f8f6ff' : '#14101f'
+        ctx.fillRect(left + c * cw, y, cw + 0.5, 1)
       }
     }
   }
@@ -924,52 +1111,54 @@ function renderRoadSegmentFromSprite(
  * Super points mode turns the music visuals up: 0 normally, 1 in super mode (fading out
  * over its last second).
  */
-const superBoost = (state: GameState): number => (state.superTimer > 0 ? Math.min(1, state.superTimer) : 0);
+const superBoost = (state: GameState): number =>
+  state.superTimer > 0 ? Math.min(1, state.superTimer) : 0
 /** In super mode every beat effect is this much stronger */
-const SUPER_BEAT_BOOST = 0.7;
+const SUPER_BEAT_BOOST = 0.7
 /** Once-a-bar sky flash strength in super mode */
-const SUPER_BAR_FLASH = 0.3;
+const SUPER_BAR_FLASH = 0.3
 /**
  * Road wave: where it spawns (share of the way from horizon to car on screen), how far past
  * the car it slides (in beats), its length as a share of its distance ahead, how far the red
  * and blue copies sit from the green one (share of its length), its width in road half-widths,
  * and how many steps its fading tail is drawn in
  */
-const ROAD_WAVE_SPAWN_S = 0.04;
-const ROAD_WAVE_OVERRUN = 0.25;
-const ROAD_WAVE_LENGTH = 0.6;
-const ROAD_WAVE_SPLIT = 0.16;
-const ROAD_WAVE_WIDTH = 1.15;
-const ROAD_WAVE_STEPS = 8;
+const ROAD_WAVE_SPAWN_S = 0.04
+const ROAD_WAVE_OVERRUN = 0.05
+const ROAD_WAVE_LENGTH = 0.6
+const ROAD_WAVE_SPLIT = 0.16
+const ROAD_WAVE_WIDTH = 1.15
+const ROAD_WAVE_STEPS = 8
 /** Road wave peak brightness (additive) */
-const ROAD_WAVE_BRIGHTNESS = 0.8;
-const ROAD_WAVE_NEAREST = SEGMENT_LENGTH * 2;
+const ROAD_WAVE_BRIGHTNESS = 0.8
+const ROAD_WAVE_NEAREST = SEGMENT_LENGTH * 2
 
 /**
  * HYPER mode (the 3rd super mode in a run, and every one after): 0 normally, 1 in hyper
  * mode, fading out with super mode.
  */
-const hyperBoost = (state: GameState): number => (isHyper(state) ? superBoost(state) : 0);
+const hyperBoost = (state: GameState): number =>
+  isHyper(state) ? superBoost(state) : 0
 /** Hyper mode: laser beams fanning out from the sun */
-const HYPER_BEAMS = 9;
+const HYPER_BEAMS = 9
 /** Hyper mode: VHS colour split (pixels) and tape tear on each beat */
-const HYPER_VHS_SPLIT = 9;
-const HYPER_VHS_TEAR = 28;
-const HYPER_VHS_TEAR_BANDS = 4;
+const HYPER_VHS_SPLIT = 9
+const HYPER_VHS_TEAR = 28
+const HYPER_VHS_TEAR_BANDS = 4
 
 /** How strongly a music beat pulses the backdrop (see renderBackdrop) */
-const BEAT_SUN_GROW = 0.12;
-const BEAT_SKY_GLOW = 0.32;
+const BEAT_SUN_GROW = 0.12
+const BEAT_SKY_GLOW = 0.32
 /** Mountains/hills jump up by this share of their height */
-const BEAT_MOUNTAIN_STRETCH = 0.3;
-const BEAT_HILL_STRETCH = 0.2;
+const BEAT_MOUNTAIN_STRETCH = 0.3
+const BEAT_HILL_STRETCH = 0.2
 /** Additive neon flash on the mountains/hills */
-const BEAT_LAYER_GLOW = 0.6;
+const BEAT_LAYER_GLOW = 0.6
 /** Chromatic aberration: red shifts left and blue right by up to this many pixels */
-const BEAT_RGB_SPLIT = 18;
+const BEAT_RGB_SPLIT = 18
 /** Glitch: the layers are cut into horizontal bands that slide by up to this many pixels */
-const BEAT_GLITCH_SHIFT = 34;
-const BEAT_GLITCH_BANDS = 7;
+const BEAT_GLITCH_SHIFT = 34
+const BEAT_GLITCH_BANDS = 7
 
 function renderBackdrop(
   ctx: CanvasRenderingContext2D,
@@ -978,81 +1167,112 @@ function renderBackdrop(
   horizonShift: number,
   atmosphere: Atmosphere,
 ): void {
-  const horizonY = Math.round(SCREEN_HEIGHT * 0.5 + horizonShift);
-  const boost = superBoost(state);
+  const horizonY = Math.round(SCREEN_HEIGHT * 0.5 + horizonShift)
+  const boost = superBoost(state)
   // Music pulses on the backdrop only run in super points mode (and fade out with it)
-  const pulse = Math.min(1.5, state.beatPulse * (1 + SUPER_BEAT_BOOST) * boost);
+  const pulse = Math.min(1.5, state.beatPulse * (1 + SUPER_BEAT_BOOST) * boost)
 
-  const sky = ctx.createLinearGradient(0, 0, 0, Math.max(80, horizonY + 48));
-  sky.addColorStop(0, atmosphere.skyTop);
-  sky.addColorStop(0.45, atmosphere.skyMid);
-  sky.addColorStop(0.78, atmosphere.skyLow);
-  sky.addColorStop(1, atmosphere.skyHorizon);
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+  const sky = ctx.createLinearGradient(0, 0, 0, Math.max(80, horizonY + 48))
+  sky.addColorStop(0, atmosphere.skyTop)
+  sky.addColorStop(0.45, atmosphere.skyMid)
+  sky.addColorStop(0.78, atmosphere.skyLow)
+  sky.addColorStop(1, atmosphere.skyHorizon)
+  ctx.fillStyle = sky
+  ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
 
   // Super mode: the whole sky flashes on the first beat of every bar, pink and cyan in turn
   if (boost > 0 && state.barPulse > 0.01) {
-    ctx.fillStyle = state.barCount % 2 === 0 ? 'rgb(255, 42, 133)' : 'rgb(44, 246, 255)';
-    ctx.globalAlpha = SUPER_BAR_FLASH * state.barPulse * boost;
-    ctx.fillRect(0, 0, SCREEN_WIDTH, horizonY);
-    ctx.globalAlpha = 1;
+    ctx.fillStyle =
+      state.barCount % 2 === 0 ? 'rgb(255, 42, 133)' : 'rgb(44, 246, 255)'
+    ctx.globalAlpha = SUPER_BAR_FLASH * state.barPulse * boost
+    ctx.fillRect(0, 0, SCREEN_WIDTH, horizonY)
+    ctx.globalAlpha = 1
   }
 
   // Beat: neon glow rises off the horizon
   if (pulse > 0.01) {
-    const glow = ctx.createLinearGradient(0, horizonY, 0, horizonY - 240);
-    glow.addColorStop(0, `rgba(255, 42, 133, ${(BEAT_SKY_GLOW * pulse).toFixed(3)})`);
-    glow.addColorStop(0.5, `rgba(44, 246, 255, ${(BEAT_SKY_GLOW * 0.35 * pulse).toFixed(3)})`);
-    glow.addColorStop(1, 'rgba(44, 246, 255, 0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, horizonY - 240, SCREEN_WIDTH, 240);
+    const glow = ctx.createLinearGradient(0, horizonY, 0, horizonY - 240)
+    glow.addColorStop(
+      0,
+      `rgba(255, 42, 133, ${(BEAT_SKY_GLOW * pulse).toFixed(3)})`,
+    )
+    glow.addColorStop(
+      0.5,
+      `rgba(44, 246, 255, ${(BEAT_SKY_GLOW * 0.35 * pulse).toFixed(3)})`,
+    )
+    glow.addColorStop(1, 'rgba(44, 246, 255, 0)')
+    ctx.fillStyle = glow
+    ctx.fillRect(0, horizonY - 240, SCREEN_WIDTH, 240)
   }
 
-  renderStars(ctx, state, atmosphere.starAlpha, horizonY, pulse);
-  renderMoon(ctx, sprites.moon, state, atmosphere.sunAltitude, horizonY);
+  renderStars(ctx, state, atmosphere.starAlpha, horizonY, pulse)
+  renderMoon(ctx, sprites.moon, state, atmosphere.sunAltitude, horizonY)
 
-  const sunX = Math.round(SCREEN_WIDTH * 0.5 + ((state.skyOffset * 0.25) % 280) * 0.15);
-  const alt = atmosphere.sunAltitude;
-  const sunY = Math.round(horizonY - 52 - (alt >= 0 ? alt * 130 : alt * 122));
-  const sunR = Math.round(60 * (1 + BEAT_SUN_GROW * pulse));
+  const sunX = Math.round(
+    SCREEN_WIDTH * 0.5 + ((state.skyOffset * 0.25) % 280) * 0.15,
+  )
+  const alt = atmosphere.sunAltitude
+  const sunY = Math.round(horizonY - 52 - (alt >= 0 ? alt * 130 : alt * 122))
+  const sunR = Math.round(60 * (1 + BEAT_SUN_GROW * pulse))
 
   // Beat: halo around the sun
   if (pulse > 0.01) {
-    const halo = ctx.createRadialGradient(sunX, sunY, sunR * 0.8, sunX, sunY, sunR * 2);
-    halo.addColorStop(0, atmosphere.sunMid);
-    halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.globalAlpha = 0.5 * pulse;
-    ctx.fillStyle = halo;
-    ctx.fillRect(sunX - sunR * 2, sunY - sunR * 2, sunR * 4, sunR * 4);
-    ctx.globalAlpha = 1;
+    const halo = ctx.createRadialGradient(
+      sunX,
+      sunY,
+      sunR * 0.8,
+      sunX,
+      sunY,
+      sunR * 2,
+    )
+    halo.addColorStop(0, atmosphere.sunMid)
+    halo.addColorStop(1, 'rgba(0, 0, 0, 0)')
+    ctx.globalAlpha = 0.5 * pulse
+    ctx.fillStyle = halo
+    ctx.fillRect(sunX - sunR * 2, sunY - sunR * 2, sunR * 4, sunR * 4)
+    ctx.globalAlpha = 1
   }
 
-  const hyper = hyperBoost(state);
-  drawSun(ctx, atmosphere, sunX, sunY, sunR, hyper, state.time);
-  if (hyper > 0) renderLaserFan(ctx, state, sunX, horizonY, hyper);
+  const hyper = hyperBoost(state)
+  drawSun(ctx, atmosphere, sunX, sunY, sunR, hyper, state.time)
+  if (hyper > 0) renderLaserFan(ctx, state, sunX, horizonY, hyper)
 
-  ctx.fillStyle = '#13424c';
-  ctx.fillRect(0, horizonY, SCREEN_WIDTH, SCREEN_HEIGHT - horizonY);
+  ctx.fillStyle = '#13424c'
+  ctx.fillRect(0, horizonY, SCREEN_WIDTH, SCREEN_HEIGHT - horizonY)
 
   // Beat: mountains and hills jump up, split into red/green/blue (chromatic aberration),
   // glitch into sliding bands, and flash brighter. Hills react a little less (nearer = steadier).
   // Strength follows the same boost tier and race progress ramp as the roadside scenery.
-  const layerPulse = Math.min(1.5, state.beatPulse * sceneryBounceEnergy(state) * (1 + SUPER_BEAT_BOOST));
+  const layerPulse = Math.min(
+    1.5,
+    state.beatPulse * sceneryBounceEnergy(state) * (1 + SUPER_BEAT_BOOST),
+  )
   const fx = (stretch: number, strength: number): LayerFx => ({
     stretch: 1 + stretch * layerPulse,
     split: BEAT_RGB_SPLIT * layerPulse * strength,
     glitch: BEAT_GLITCH_SHIFT * layerPulse * layerPulse * strength,
     glow: BEAT_LAYER_GLOW * layerPulse,
     seed: state.beatCount,
-  });
-  drawWrappedLayer(ctx, sprites.mountains, state.mountainOffset, horizonY + 8, fx(BEAT_MOUNTAIN_STRETCH, 1));
-  drawWrappedLayer(ctx, sprites.hills, state.hillOffset, horizonY + 12, fx(BEAT_HILL_STRETCH, 0.6));
+  })
+  drawWrappedLayer(
+    ctx,
+    sprites.mountains,
+    state.mountainOffset,
+    horizonY + 8,
+    fx(BEAT_MOUNTAIN_STRETCH, 1),
+  )
+  drawWrappedLayer(
+    ctx,
+    sprites.hills,
+    state.hillOffset,
+    horizonY + 12,
+    fx(BEAT_HILL_STRETCH, 0.6),
+  )
 }
 
 /** Offscreen canvas the sun is drawn on, so its bands can be cut out as real gaps */
-let sunCanvas: HTMLCanvasElement | null = null;
-const SUN_CANVAS = 200;
+let sunCanvas: HTMLCanvasElement | null = null
+const SUN_CANVAS = 200
 
 /**
  * The synthwave sun: a gradient disc with horizontal gaps across its lower half. The gaps
@@ -1069,72 +1289,78 @@ function drawSun(
   time: number,
 ): void {
   if (!sunCanvas) {
-    sunCanvas = document.createElement('canvas');
-    sunCanvas.width = SUN_CANVAS;
-    sunCanvas.height = SUN_CANVAS;
+    sunCanvas = document.createElement('canvas')
+    sunCanvas.width = SUN_CANVAS
+    sunCanvas.height = SUN_CANVAS
   }
-  const g = sunCanvas.getContext('2d');
-  if (!g) return;
-  const c = SUN_CANVAS / 2;
-  g.clearRect(0, 0, SUN_CANVAS, SUN_CANVAS);
+  const g = sunCanvas.getContext('2d')
+  if (!g) return
+  const c = SUN_CANVAS / 2
+  g.clearRect(0, 0, SUN_CANVAS, SUN_CANVAS)
 
-  const grad = g.createLinearGradient(c, c - r, c, c + r);
-  grad.addColorStop(0, atmosphere.sunTop);
-  grad.addColorStop(0.55, atmosphere.sunMid);
-  grad.addColorStop(1, atmosphere.sunBottom);
-  g.fillStyle = grad;
-  g.beginPath();
-  g.arc(c, c, r, 0, Math.PI * 2);
-  g.fill();
+  const grad = g.createLinearGradient(c, c - r, c, c + r)
+  grad.addColorStop(0, atmosphere.sunTop)
+  grad.addColorStop(0.55, atmosphere.sunMid)
+  grad.addColorStop(1, atmosphere.sunBottom)
+  g.fillStyle = grad
+  g.beginPath()
+  g.arc(c, c, r, 0, Math.PI * 2)
+  g.fill()
 
-  g.globalCompositeOperation = 'destination-out';
-  g.fillStyle = '#000';
+  g.globalCompositeOperation = 'destination-out'
+  g.fillStyle = '#000'
   if (hyper > 0) {
-    const scroll = (time * 22) % 10;
+    const scroll = (time * 22) % 10
     for (let band = -1; band < 9; band++) {
-      const by = c - r * 0.15 + band * 10 + scroll;
-      const t = (by - (c - r * 0.15)) / (r * 1.15);
-      if (t < 0 || by > c + r) continue;
-      g.fillRect(0, by, SUN_CANVAS, 1 + t * 7 * hyper);
+      const by = c - r * 0.15 + band * 10 + scroll
+      const t = (by - (c - r * 0.15)) / (r * 1.15)
+      if (t < 0 || by > c + r) continue
+      g.fillRect(0, by, SUN_CANVAS, 1 + t * 7 * hyper)
     }
   } else {
     // Gaps get wider towards the bottom
     for (let band = 0; band < 6; band++) {
-      g.fillRect(0, c + 8 + band * 9, SUN_CANVAS, 2 + Math.floor(band * 1.1));
+      g.fillRect(0, c + 8 + band * 9, SUN_CANVAS, 2 + Math.floor(band * 1.1))
     }
   }
-  g.globalCompositeOperation = 'source-over';
+  g.globalCompositeOperation = 'source-over'
 
-  ctx.drawImage(sunCanvas, x - c, y - c);
+  ctx.drawImage(sunCanvas, x - c, y - c)
 }
 
 interface Star {
-  x: number;
+  x: number
   /** 0 = top of the sky, 1 = just above the horizon */
-  depth: number;
-  size: number;
-  colour: string;
-  twinkleSpeed: number;
-  phase: number;
+  depth: number
+  size: number
+  colour: string
+  twinkleSpeed: number
+  phase: number
   /** A few bright stars get a 4-point sparkle */
-  sparkle: boolean;
+  sparkle: boolean
 }
 
 /** Fixed starfield (same every run), built the first time it's drawn */
-let starfield: Star[] | null = null;
-const buildStars = (): Star[] => Array.from({ length: 190 }, (_, i) => {
-  const h = (n: number): number => hash01(i * 17.3 + n);
-  const roll = h(4);
-  return {
-    x: h(1) * SCREEN_WIDTH,
-    depth: Math.pow(h(2), 1.4), // more stars high up
-    size: roll > 0.8 ? 2 : 1,
-    colour: roll < 0.12 ? '255, 170, 220' : roll < 0.24 ? '160, 240, 255' : '255, 250, 240',
-    twinkleSpeed: 1.5 + h(3) * 4,
-    phase: h(5) * Math.PI * 2,
-    sparkle: i % 19 === 0,
-  };
-});
+let starfield: Star[] | null = null
+const buildStars = (): Star[] =>
+  Array.from({ length: 190 }, (_, i) => {
+    const h = (n: number): number => hash01(i * 17.3 + n)
+    const roll = h(4)
+    return {
+      x: h(1) * SCREEN_WIDTH,
+      depth: Math.pow(h(2), 1.4), // more stars high up
+      size: roll > 0.8 ? 2 : 1,
+      colour:
+        roll < 0.12
+          ? '255, 170, 220'
+          : roll < 0.24
+            ? '160, 240, 255'
+            : '255, 250, 240',
+      twinkleSpeed: 1.5 + h(3) * 4,
+      phase: h(5) * Math.PI * 2,
+      sparkle: i % 19 === 0,
+    }
+  })
 
 /**
  * Starfield: fades in at dusk, full at night, gone by day. Stars twinkle, fade towards the
@@ -1147,25 +1373,29 @@ function renderStars(
   horizonY: number,
   pulse: number,
 ): void {
-  if (visibility < 0.02) return;
-  const skyH = Math.max(60, horizonY - 30);
-  const drift = state.skyOffset * 0.15;
-  starfield ??= buildStars();
+  if (visibility < 0.02) return
+  const skyH = Math.max(60, horizonY - 30)
+  const drift = state.skyOffset * 0.15
+  starfield ??= buildStars()
   for (const s of starfield) {
-    const x = (((s.x + drift) % SCREEN_WIDTH) + SCREEN_WIDTH) % SCREEN_WIDTH;
-    const y = 8 + s.depth * skyH;
-    const twinkle = 0.55 + 0.45 * Math.sin(state.time * s.twinkleSpeed + s.phase);
+    const x = (((s.x + drift) % SCREEN_WIDTH) + SCREEN_WIDTH) % SCREEN_WIDTH
+    const y = 8 + s.depth * skyH
+    const twinkle =
+      0.55 + 0.45 * Math.sin(state.time * s.twinkleSpeed + s.phase)
     // Bright enough to read through the night colour grade (which darkens the scene by half)
-    const a = Math.min(1, 1.6 * visibility * twinkle * (1 - s.depth * 0.6) * (1 + 0.6 * pulse));
-    if (a < 0.03) continue;
-    ctx.fillStyle = `rgba(${s.colour}, ${a.toFixed(3)})`;
-    const size = s.size + (pulse > 0.5 && s.size > 1 ? 1 : 0);
-    ctx.fillRect(Math.round(x), Math.round(y), size, size);
+    const a = Math.min(
+      1,
+      1.6 * visibility * twinkle * (1 - s.depth * 0.6) * (1 + 0.6 * pulse),
+    )
+    if (a < 0.03) continue
+    ctx.fillStyle = `rgba(${s.colour}, ${a.toFixed(3)})`
+    const size = s.size + (pulse > 0.5 && s.size > 1 ? 1 : 0)
+    ctx.fillRect(Math.round(x), Math.round(y), size, size)
     if (s.sparkle) {
-      const arm = Math.round(2 + 3 * twinkle);
-      ctx.fillStyle = `rgba(${s.colour}, ${(a * 0.6).toFixed(3)})`;
-      ctx.fillRect(Math.round(x) - arm, Math.round(y), arm * 2 + 1, 1);
-      ctx.fillRect(Math.round(x), Math.round(y) - arm, 1, arm * 2 + 1);
+      const arm = Math.round(2 + 3 * twinkle)
+      ctx.fillStyle = `rgba(${s.colour}, ${(a * 0.6).toFixed(3)})`
+      ctx.fillRect(Math.round(x) - arm, Math.round(y), arm * 2 + 1, 1)
+      ctx.fillRect(Math.round(x), Math.round(y) - arm, 1, arm * 2 + 1)
     }
   }
 }
@@ -1182,65 +1412,76 @@ function renderMoon(
   sunAltitude: number,
   horizonY: number,
 ): void {
-  const alt = -sunAltitude; // up when the sun is down
-  if (alt < -0.25) return;
-  const x = Math.round(SCREEN_WIDTH * 0.27 + ((state.skyOffset * 0.12) % 220) * 0.1);
-  const y = Math.round(horizonY - 30 - alt * 170);
-  const visible = Math.min(1, (alt + 0.25) * 1.6);
+  const alt = -sunAltitude // up when the sun is down
+  if (alt < -0.25) return
+  const x = Math.round(
+    SCREEN_WIDTH * 0.27 + ((state.skyOffset * 0.12) % 220) * 0.1,
+  )
+  const y = Math.round(horizonY - 30 - alt * 170)
+  const visible = Math.min(1, (alt + 0.25) * 1.6)
 
-  const glow = ctx.createRadialGradient(x, y, 8, x, y, 70);
-  glow.addColorStop(0, `rgba(220, 210, 255, ${(0.35 * visible).toFixed(3)})`);
-  glow.addColorStop(1, 'rgba(220, 210, 255, 0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(x - 70, y - 70, 140, 140);
+  const glow = ctx.createRadialGradient(x, y, 8, x, y, 70)
+  glow.addColorStop(0, `rgba(220, 210, 255, ${(0.35 * visible).toFixed(3)})`)
+  glow.addColorStop(1, 'rgba(220, 210, 255, 0)')
+  ctx.fillStyle = glow
+  ctx.fillRect(x - 70, y - 70, 140, 140)
 
-  ctx.globalAlpha = visible;
-  ctx.drawImage(moon, x - moon.width / 2, y - moon.height / 2);
-  ctx.globalAlpha = 1;
+  ctx.globalAlpha = visible
+  ctx.drawImage(moon, x - moon.width / 2, y - moon.height / 2)
+  ctx.globalAlpha = 1
 }
 
 interface LayerFx {
   /** Vertical scale from the base (1 = normal) */
-  stretch: number;
+  stretch: number
   /** Red/blue offset in pixels */
-  split: number;
+  split: number
   /** Max sideways slide of each glitch band in pixels */
-  glitch: number;
+  glitch: number
   /** Additive brightness 0..1 */
-  glow: number;
+  glow: number
   /** Changes the glitch pattern each beat */
-  seed: number;
+  seed: number
 }
 
 /** Red, green and blue-only copies of a layer (alpha kept), made once per layer. */
-const channelCache = new WeakMap<HTMLCanvasElement, [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement]>();
-function channelsOf(layer: HTMLCanvasElement): [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement] {
-  const hit = channelCache.get(layer);
-  if (hit) return hit;
+const channelCache = new WeakMap<
+  HTMLCanvasElement,
+  [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement]
+>()
+function channelsOf(
+  layer: HTMLCanvasElement,
+): [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement] {
+  const hit = channelCache.get(layer)
+  if (hit) return hit
   const make = (colour: string): HTMLCanvasElement => {
-    const c = document.createElement('canvas');
-    c.width = layer.width;
-    c.height = layer.height;
-    const g = c.getContext('2d');
-    if (!g) throw new Error('Could not create channel canvas');
-    g.drawImage(layer, 0, 0);
-    g.globalCompositeOperation = 'multiply';
-    g.fillStyle = colour;
-    g.fillRect(0, 0, c.width, c.height);
-    g.globalCompositeOperation = 'destination-in';
-    g.drawImage(layer, 0, 0);
-    return c;
-  };
-  const out: [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement] = [make('#ff0000'), make('#00ff00'), make('#0000ff')];
-  channelCache.set(layer, out);
-  return out;
+    const c = document.createElement('canvas')
+    c.width = layer.width
+    c.height = layer.height
+    const g = c.getContext('2d')
+    if (!g) throw new Error('Could not create channel canvas')
+    g.drawImage(layer, 0, 0)
+    g.globalCompositeOperation = 'multiply'
+    g.fillStyle = colour
+    g.fillRect(0, 0, c.width, c.height)
+    g.globalCompositeOperation = 'destination-in'
+    g.drawImage(layer, 0, 0)
+    return c
+  }
+  const out: [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement] = [
+    make('#ff0000'),
+    make('#00ff00'),
+    make('#0000ff'),
+  ]
+  channelCache.set(layer, out)
+  return out
 }
 
 /** Deterministic 0..1 hash */
 const hash01 = (n: number): number => {
-  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
-  return x - Math.floor(x);
-};
+  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453
+  return x - Math.floor(x)
+}
 
 /**
  * Draws a horizontally wrapping layer whose bottom edge sits at `baseY`, with optional
@@ -1254,73 +1495,76 @@ function drawWrappedLayer(
   baseY: number,
   fx?: LayerFx,
 ): void {
-  const w = layer.width;
-  const stretch = fx?.stretch ?? 1;
-  const h = layer.height * stretch;
-  const top = baseY - h;
-  const scrollX = ((Math.round(offset) % w) + w) % w;
+  const w = layer.width
+  const stretch = fx?.stretch ?? 1
+  const h = layer.height * stretch
+  const top = baseY - h
+  const scrollX = ((Math.round(offset) % w) + w) % w
   // Three tiles so a sideways shift never opens a gap at either screen edge
-  const tiles = [-w - scrollX, -scrollX, w - scrollX];
+  const tiles = [-w - scrollX, -scrollX, w - scrollX]
 
-  const split = fx && fx.split > 0.5 ? fx.split : 0;
-  const glitch = fx && fx.glitch > 0.5 ? fx.glitch : 0;
-  const bands = glitch ? BEAT_GLITCH_BANDS : 1;
+  const split = fx && fx.split > 0.5 ? fx.split : 0
+  const glitch = fx && fx.glitch > 0.5 ? fx.glitch : 0
+  const bands = glitch ? BEAT_GLITCH_BANDS : 1
 
   const drawBand = (img: HTMLCanvasElement, band: number, dx: number): void => {
-    const sy = Math.floor((layer.height * band) / bands);
-    const sh = Math.floor((layer.height * (band + 1)) / bands) - sy;
-    const dy = Math.round(top + sy * stretch);
-    const dh = Math.round(top + (sy + sh) * stretch) - dy;
+    const sy = Math.floor((layer.height * band) / bands)
+    const sh = Math.floor((layer.height * (band + 1)) / bands) - sy
+    const dy = Math.round(top + sy * stretch)
+    const dh = Math.round(top + (sy + sh) * stretch) - dy
     for (const tx of tiles) {
-      if (tx + dx > SCREEN_WIDTH || tx + dx + w < 0) continue;
-      ctx.drawImage(img, 0, sy, w, sh, Math.round(tx + dx), dy, w, dh);
+      if (tx + dx > SCREEN_WIDTH || tx + dx + w < 0) continue
+      ctx.drawImage(img, 0, sy, w, sh, Math.round(tx + dx), dy, w, dh)
     }
-  };
+  }
 
   for (let band = 0; band < bands; band++) {
     // Each band slides by its own amount; the pattern changes every beat
-    const slide = glitch ? (hash01(fx!.seed * 13 + band) * 2 - 1) * glitch : 0;
+    const slide = glitch ? (hash01(fx!.seed * 13 + band) * 2 - 1) * glitch : 0
     if (split) {
-      const [r, g, b] = channelsOf(layer);
-      drawBand(r, band, slide - split);
-      ctx.globalCompositeOperation = 'lighter';
-      drawBand(g, band, slide);
-      drawBand(b, band, slide + split);
-      ctx.globalCompositeOperation = 'source-over';
+      const [r, g, b] = channelsOf(layer)
+      drawBand(r, band, slide - split)
+      ctx.globalCompositeOperation = 'lighter'
+      drawBand(g, band, slide)
+      drawBand(b, band, slide + split)
+      ctx.globalCompositeOperation = 'source-over'
     } else {
-      drawBand(layer, band, slide);
+      drawBand(layer, band, slide)
     }
   }
 
   if (fx && fx.glow > 0.01) {
     // Additive pass brightens the neon edges
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = fx.glow;
+    ctx.globalCompositeOperation = 'lighter'
+    ctx.globalAlpha = fx.glow
     for (let band = 0; band < bands; band++) {
-      const slide = glitch ? (hash01(fx.seed * 13 + band) * 2 - 1) * glitch : 0;
-      drawBand(layer, band, slide);
+      const slide = glitch ? (hash01(fx.seed * 13 + band) * 2 - 1) * glitch : 0
+      drawBand(layer, band, slide)
     }
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1
+    ctx.globalCompositeOperation = 'source-over'
   }
 }
 
-function renderSkidMarks(ctx: CanvasRenderingContext2D, state: GameState): void {
-  if (state.skidMarks.length < 2) return;
+function renderSkidMarks(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+): void {
+  if (state.skidMarks.length < 2) return
 
-  ctx.lineWidth = 10;
+  ctx.lineWidth = 10
   for (let i = 1; i < state.skidMarks.length; i++) {
-    const prev = state.skidMarks[i - 1];
-    const curr = state.skidMarks[i];
-    if (Math.abs(curr.y - prev.y) > 44) continue;
+    const prev = state.skidMarks[i - 1]
+    const curr = state.skidMarks[i]
+    if (Math.abs(curr.y - prev.y) > 44) continue
 
-    ctx.strokeStyle = `rgba(18, 12, 26, ${curr.alpha.toFixed(2)})`;
-    ctx.beginPath();
-    ctx.moveTo(prev.x1, prev.y);
-    ctx.lineTo(curr.x1, curr.y);
-    ctx.moveTo(prev.x2, prev.y);
-    ctx.lineTo(curr.x2, curr.y);
-    ctx.stroke();
+    ctx.strokeStyle = `rgba(18, 12, 26, ${curr.alpha.toFixed(2)})`
+    ctx.beginPath()
+    ctx.moveTo(prev.x1, prev.y)
+    ctx.lineTo(curr.x1, curr.y)
+    ctx.moveTo(prev.x2, prev.y)
+    ctx.lineTo(curr.x2, curr.y)
+    ctx.stroke()
   }
 }
 
@@ -1330,18 +1574,18 @@ function renderParticles(
   layer: 'back' | 'front',
 ): void {
   for (const p of state.particles) {
-    const isFront = p.kind === 'spark';
-    if ((layer === 'front') !== isFront) continue;
+    const isFront = p.kind === 'spark'
+    if ((layer === 'front') !== isFront) continue
 
-    const progress = p.life / p.maxLife;
-    const alpha = clamp(1 - progress, 0, 1);
-    ctx.globalAlpha = p.kind === 'spark' ? alpha : alpha * 0.72;
-    ctx.fillStyle = p.color;
+    const progress = p.life / p.maxLife
+    const alpha = clamp(1 - progress, 0, 1)
+    ctx.globalAlpha = p.kind === 'spark' ? alpha : alpha * 0.72
+    ctx.fillStyle = p.color
 
-    const s = Math.max(2, Math.round(p.size));
-    ctx.fillRect(Math.round(p.x - s / 2), Math.round(p.y - s / 2), s, s);
+    const s = Math.max(2, Math.round(p.size))
+    ctx.fillRect(Math.round(p.x - s / 2), Math.round(p.y - s / 2), s, s)
   }
-  ctx.globalAlpha = 1;
+  ctx.globalAlpha = 1
 }
 
 function renderPlayerCar(
@@ -1350,82 +1594,114 @@ function renderPlayerCar(
   sprites: SpriteAtlas,
   slope: number,
 ): void {
-  const frameIdx = yawToFrameIndex(state.visualYaw, sprites.car.count);
-  const wheelFrame: 0 | 1 = Math.floor(state.position / 90) % 2 === 0 ? 0 : 1;
-  const car = sprites.car.frames[frameIdx][wheelFrame];
-  const anchors = sprites.car.anchors[frameIdx];
+  const frameIdx = yawToFrameIndex(state.visualYaw, sprites.car.count)
+  const wheelFrame: 0 | 1 = Math.floor(state.position / 90) % 2 === 0 ? 0 : 1
+  const car = sprites.car.frames[frameIdx][wheelFrame]
+  const anchors = sprites.car.anchors[frameIdx]
 
-  const speedRatio = clamp(state.speed / MAX_SPEED, 0, 1.2);
-  const offRoad = Math.abs(state.playerX) > 1.03;
-  const bounceAmp = offRoad ? 5.2 : Math.abs(state.driftAngle) > 0.35 ? 2.6 : 1.4;
-  const bounce = speedRatio > 0.02 ? Math.sin(state.time * 46) * bounceAmp * speedRatio : 0;
-  const slopeOffset = clamp(-slope * 10, -6, 6);
+  const speedRatio = clamp(state.speed / MAX_SPEED, 0, 1.2)
+  const offRoad = Math.abs(state.playerX) > 1.03
+  const bounceAmp = offRoad
+    ? 5.2
+    : Math.abs(state.driftAngle) > 0.35
+      ? 2.6
+      : 1.4
+  const bounce =
+    speedRatio > 0.02 ? Math.sin(state.time * 46) * bounceAmp * speedRatio : 0
+  const slopeOffset = clamp(-slope * 10, -6, 6)
 
-  const driftScreenShift = state.visualYaw * 30;
-  const carDrawW = car.width * CAR_WIDTH_SCALE;
-  const carX = Math.round(SCREEN_WIDTH / 2 - carDrawW / 2 + driftScreenShift);
-  const carDrawH = car.height * CAR_HEIGHT_SCALE;
-  const carY = Math.round(SCREEN_HEIGHT - carDrawH + 8 + bounce + slopeOffset);
+  const driftScreenShift = state.visualYaw * 30
+  const carDrawW = car.width * CAR_WIDTH_SCALE
+  const carX = Math.round(SCREEN_WIDTH / 2 - carDrawW / 2 + driftScreenShift)
+  const carDrawH = car.height * CAR_HEIGHT_SCALE
+  const carY = Math.round(SCREEN_HEIGHT - carDrawH + 8 + bounce + slopeOffset)
 
-  ctx.drawImage(car, carX, carY, carDrawW, carDrawH);
+  ctx.drawImage(car, carX, carY, carDrawW, carDrawH)
 
   // Super mode: a light beam runs back from each rear tyre towards the camera (widening
   // with perspective), and the tyres glow. Pink left, cyan right; fades out as it ends.
   if (state.superTimer > 0) {
-    const fade = Math.min(1, state.superTimer) * (0.65 + 0.15 * Math.sin(state.time * 30) + 0.4 * state.beatPulse);
+    const fade =
+      Math.min(1, state.superTimer) *
+      (0.65 + 0.15 * Math.sin(state.time * 30) + 0.4 * state.beatPulse)
     const tyres = [anchors.leftTire, anchors.rightTire].map((tyre) => ({
       x: carX + tyre.x * CAR_WIDTH_SCALE,
       y: carY + tyre.y * CAR_HEIGHT_SCALE,
-    }));
-    const vpX = (tyres[0].x + tyres[1].x) / 2;
-    const vpY = Math.min(tyres[0].y, tyres[1].y) - STREAK_VP_ABOVE;
-    ctx.globalCompositeOperation = 'lighter';
+    }))
+    const vpX = (tyres[0].x + tyres[1].x) / 2
+    const vpY = Math.min(tyres[0].y, tyres[1].y) - STREAK_VP_ABOVE
+    ctx.globalCompositeOperation = 'lighter'
     tyres.forEach((t, i) => {
-      const dx = t.x - vpX;
-      const dy = t.y - vpY;
-      const len = Math.hypot(dx, dy);
-      const ex = t.x + (dx / len) * 420;
-      const ey = t.y + (dy / len) * 420;
-      const beam = ctx.createLinearGradient(t.x, t.y, ex, ey);
-      beam.addColorStop(0, `rgba(255, 255, 255, ${(0.75 * fade).toFixed(3)})`);
-      beam.addColorStop(0.15, `rgba(${STREAK_COLOURS[i]}, ${(0.6 * fade).toFixed(3)})`);
-      beam.addColorStop(1, `rgba(${STREAK_COLOURS[i]}, 0)`);
-      ctx.fillStyle = beam;
-      taper(ctx, t.x, t.y, 6, ex, ey, 120);
+      const dx = t.x - vpX
+      const dy = t.y - vpY
+      const len = Math.hypot(dx, dy)
+      const ex = t.x + (dx / len) * 420
+      const ey = t.y + (dy / len) * 420
+      const beam = ctx.createLinearGradient(t.x, t.y, ex, ey)
+      beam.addColorStop(0, `rgba(255, 255, 255, ${(0.75 * fade).toFixed(3)})`)
+      beam.addColorStop(
+        0.15,
+        `rgba(${STREAK_COLOURS[i]}, ${(0.6 * fade).toFixed(3)})`,
+      )
+      beam.addColorStop(1, `rgba(${STREAK_COLOURS[i]}, 0)`)
+      ctx.fillStyle = beam
+      taper(ctx, t.x, t.y, 6, ex, ey, 120)
       // Hot core line
-      ctx.fillStyle = `rgba(255, 255, 255, ${(0.55 * fade).toFixed(3)})`;
-      taper(ctx, t.x, t.y, 2, t.x + (dx / len) * 160, t.y + (dy / len) * 160, 10);
+      ctx.fillStyle = `rgba(255, 255, 255, ${(0.55 * fade).toFixed(3)})`
+      taper(
+        ctx,
+        t.x,
+        t.y,
+        2,
+        t.x + (dx / len) * 160,
+        t.y + (dy / len) * 160,
+        10,
+      )
 
-      const glow = ctx.createRadialGradient(t.x, t.y, 2, t.x, t.y, 30);
-      glow.addColorStop(0, `rgba(255, 255, 255, ${(0.9 * fade).toFixed(3)})`);
-      glow.addColorStop(0.35, `rgba(${STREAK_COLOURS[i]}, ${(0.7 * fade).toFixed(3)})`);
-      glow.addColorStop(1, `rgba(${STREAK_COLOURS[i]}, 0)`);
-      ctx.fillStyle = glow;
-      ctx.fillRect(t.x - 30, t.y - 30, 60, 60);
-    });
-    ctx.globalCompositeOperation = 'source-over';
+      const glow = ctx.createRadialGradient(t.x, t.y, 2, t.x, t.y, 30)
+      glow.addColorStop(0, `rgba(255, 255, 255, ${(0.9 * fade).toFixed(3)})`)
+      glow.addColorStop(
+        0.35,
+        `rgba(${STREAK_COLOURS[i]}, ${(0.7 * fade).toFixed(3)})`,
+      )
+      glow.addColorStop(1, `rgba(${STREAK_COLOURS[i]}, 0)`)
+      ctx.fillStyle = glow
+      ctx.fillRect(t.x - 30, t.y - 30, 60, 60)
+    })
+    ctx.globalCompositeOperation = 'source-over'
   }
 
   // Night: tail lights glow red (brighter when braking), with a faint red wash on the road behind
   if (nightLevel > 0.02) {
-    const halo = getTailGlow();
-    const strength = nightLevel * (state.isBraking ? 1 : 0.75);
-    ctx.globalCompositeOperation = 'lighter';
+    const halo = getTailGlow()
+    const strength = nightLevel * (state.isBraking ? 1 : 0.75)
+    ctx.globalCompositeOperation = 'lighter'
     for (const baseLight of [anchors.leftLight, anchors.rightLight]) {
-      const lw = baseLight.w * CAR_WIDTH_SCALE;
-      const lh = baseLight.h * CAR_HEIGHT_SCALE;
-      const cx = carX + baseLight.x * CAR_WIDTH_SCALE + lw / 2;
-      const cy = carY + baseLight.y * CAR_HEIGHT_SCALE + lh / 2;
-      ctx.globalAlpha = strength * 0.9;
-      ctx.drawImage(halo, cx - lw * 1.6, cy - lh * 2.4, lw * 3.2, lh * 4.8);
-      ctx.globalAlpha = strength;
-      ctx.fillStyle = '#ff3a5c';
-      ctx.fillRect(Math.round(cx - lw / 2 + 2), Math.round(cy - lh / 2 + 1), Math.max(2, Math.round(lw - 4)), Math.max(2, Math.round(lh - 3)));
+      const lw = baseLight.w * CAR_WIDTH_SCALE
+      const lh = baseLight.h * CAR_HEIGHT_SCALE
+      const cx = carX + baseLight.x * CAR_WIDTH_SCALE + lw / 2
+      const cy = carY + baseLight.y * CAR_HEIGHT_SCALE + lh / 2
+      ctx.globalAlpha = strength * 0.9
+      ctx.drawImage(halo, cx - lw * 1.6, cy - lh * 2.4, lw * 3.2, lh * 4.8)
+      ctx.globalAlpha = strength
+      ctx.fillStyle = '#ff3a5c'
+      ctx.fillRect(
+        Math.round(cx - lw / 2 + 2),
+        Math.round(cy - lh / 2 + 1),
+        Math.max(2, Math.round(lw - 4)),
+        Math.max(2, Math.round(lh - 3)),
+      )
     }
-    ctx.globalAlpha = strength * 0.4;
-    ctx.drawImage(halo, carX - carDrawW * 0.1, carY + carDrawH - 26, carDrawW * 1.2, 44);
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = strength * 0.4
+    ctx.drawImage(
+      halo,
+      carX - carDrawW * 0.1,
+      carY + carDrawH - 26,
+      carDrawW * 1.2,
+      44,
+    )
+    ctx.globalAlpha = 1
+    ctx.globalCompositeOperation = 'source-over'
   }
 
   // Dynamic glowing brake lights locked to rotated 3D taillight clusters
@@ -1435,53 +1711,53 @@ function renderPlayerCar(
         ...baseLight,
         w: baseLight.w * CAR_WIDTH_SCALE,
         h: baseLight.h * CAR_HEIGHT_SCALE,
-      };
-      const lx = carX + baseLight.x * CAR_WIDTH_SCALE;
-      const ly = carY + baseLight.y * CAR_HEIGHT_SCALE;
-      ctx.fillStyle = 'rgba(255, 28, 68, 0.45)';
-      ctx.fillRect(lx - 7, ly - 6, light.w + 14, light.h + 12);
-      ctx.fillStyle = '#ff6982';
-      ctx.fillRect(lx, ly + 1, light.w, Math.max(4, light.h - 2));
-      ctx.fillStyle = '#fff5b0';
-      ctx.fillRect(lx + 4, ly + light.h * 0.3, Math.max(4, light.w - 8), 4);
+      }
+      const lx = carX + baseLight.x * CAR_WIDTH_SCALE
+      const ly = carY + baseLight.y * CAR_HEIGHT_SCALE
+      ctx.fillStyle = 'rgba(255, 28, 68, 0.45)'
+      ctx.fillRect(lx - 7, ly - 6, light.w + 14, light.h + 12)
+      ctx.fillStyle = '#ff6982'
+      ctx.fillRect(lx, ly + 1, light.w, Math.max(4, light.h - 2))
+      ctx.fillStyle = '#fff5b0'
+      ctx.fillRect(lx + 4, ly + light.h * 0.3, Math.max(4, light.w - 8), 4)
     }
   }
 
   // Twin neon afterburner exhaust flames locked to rotated 3D quad exhaust tips
   if (state.boostTimer > 0) {
-    const flicker = 14 + ((Math.floor(state.time * 42) % 3) * 6);
+    const flicker = 14 + (Math.floor(state.time * 42) % 3) * 6
     for (const ex of anchors.exhausts) {
-      const fx = Math.round(carX + ex.x * CAR_WIDTH_SCALE);
-      const fy = Math.round(carY + ex.y * CAR_HEIGHT_SCALE);
-      ctx.fillStyle = '#2cf6ff';
-      ctx.fillRect(fx - 9, fy, 18, flicker);
-      ctx.fillStyle = '#ff2a85';
-      ctx.fillRect(fx - 6, fy + 3, 12, Math.max(6, flicker - 4));
-      ctx.fillStyle = '#fff5a3';
-      ctx.fillRect(fx - 3, fy, 6, Math.max(4, flicker - 8));
+      const fx = Math.round(carX + ex.x * CAR_WIDTH_SCALE)
+      const fy = Math.round(carY + ex.y * CAR_HEIGHT_SCALE)
+      ctx.fillStyle = '#2cf6ff'
+      ctx.fillRect(fx - 9, fy, 18, flicker)
+      ctx.fillStyle = '#ff2a85'
+      ctx.fillRect(fx - 6, fy + 3, 12, Math.max(6, flicker - 4))
+      ctx.fillStyle = '#fff5a3'
+      ctx.fillRect(fx - 3, fy, 6, Math.max(4, flicker - 8))
     }
   }
 }
 
 /** Soft red glow sprite for the tail lights, made once */
-let tailGlow: HTMLCanvasElement | null = null;
+let tailGlow: HTMLCanvasElement | null = null
 function getTailGlow(): HTMLCanvasElement {
-  if (tailGlow) return tailGlow;
-  const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 64;
-  const g = c.getContext('2d')!;
-  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  grad.addColorStop(0, 'rgba(255, 60, 90, 0.85)');
-  grad.addColorStop(0.4, 'rgba(255, 28, 68, 0.35)');
-  grad.addColorStop(1, 'rgba(255, 28, 68, 0)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 64, 64);
-  tailGlow = c;
-  return c;
+  if (tailGlow) return tailGlow
+  const c = document.createElement('canvas')
+  c.width = 64
+  c.height = 64
+  const g = c.getContext('2d')!
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32)
+  grad.addColorStop(0, 'rgba(255, 60, 90, 0.85)')
+  grad.addColorStop(0.4, 'rgba(255, 28, 68, 0.35)')
+  grad.addColorStop(1, 'rgba(255, 28, 68, 0)')
+  g.fillStyle = grad
+  g.fillRect(0, 0, 64, 64)
+  tailGlow = c
+  return c
 }
 
-const STREAK_COLOURS = ['255, 42, 133', '44, 246, 255'];
+const STREAK_COLOURS = ['255, 42, 133', '44, 246, 255']
 
 /** Fills a tapered quad from (x1,y1) width w1 to (x2,y2) width w2 */
 function taper(
@@ -1493,18 +1769,18 @@ function taper(
   y2: number,
   w2: number,
 ): void {
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const len = Math.hypot(dx, dy) || 1;
-  const nx = -dy / len;
-  const ny = dx / len;
-  ctx.beginPath();
-  ctx.moveTo(x1 + nx * w1 * 0.5, y1 + ny * w1 * 0.5);
-  ctx.lineTo(x2 + nx * w2 * 0.5, y2 + ny * w2 * 0.5);
-  ctx.lineTo(x2 - nx * w2 * 0.5, y2 - ny * w2 * 0.5);
-  ctx.lineTo(x1 - nx * w1 * 0.5, y1 - ny * w1 * 0.5);
-  ctx.closePath();
-  ctx.fill();
+  const dx = x2 - x1
+  const dy = y2 - y1
+  const len = Math.hypot(dx, dy) || 1
+  const nx = -dy / len
+  const ny = dx / len
+  ctx.beginPath()
+  ctx.moveTo(x1 + nx * w1 * 0.5, y1 + ny * w1 * 0.5)
+  ctx.lineTo(x2 + nx * w2 * 0.5, y2 + ny * w2 * 0.5)
+  ctx.lineTo(x2 - nx * w2 * 0.5, y2 - ny * w2 * 0.5)
+  ctx.lineTo(x1 - nx * w1 * 0.5, y1 - ny * w1 * 0.5)
+  ctx.closePath()
+  ctx.fill()
 }
 
 /**
@@ -1512,100 +1788,128 @@ function taper(
  * the vanishing point: thin at the far (tail) end, thick at the near (head) end, and it
  * gets bigger the further it has travelled, which is what sells the depth.
  */
-function renderLightStreaks(ctx: CanvasRenderingContext2D, state: GameState): void {
-  if (state.lightStreaks.length === 0) return;
-  ctx.globalCompositeOperation = 'lighter';
+function renderLightStreaks(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+): void {
+  if (state.lightStreaks.length === 0) return
+  ctx.globalCompositeOperation = 'lighter'
   for (const s of state.lightStreaks) {
-    const a = Math.min(1, (s.life / s.maxLife) * 1.6);
-    const depth = s.r / s.r0; // 1 at the tyre, bigger as it comes towards you
-    const tailR = s.r0 + (s.r - s.r0) * 0.35;
-    const hx = s.vpX + s.dirX * s.r;
-    const hy = s.vpY + s.dirY * s.r;
-    const tx = s.vpX + s.dirX * tailR;
-    const ty = s.vpY + s.dirY * tailR;
-    const headW = Math.min(26, 2 + 5 * (depth - 1));
-    ctx.fillStyle = `rgba(${STREAK_COLOURS[s.tyre]}, ${(0.35 * a).toFixed(3)})`;
-    taper(ctx, tx, ty, headW * 0.15, hx, hy, headW * 2.2);
-    ctx.fillStyle = `rgba(255, 255, 255, ${(0.75 * a).toFixed(3)})`;
-    taper(ctx, tx, ty, 0.5, hx, hy, Math.max(1, headW * 0.55));
+    const a = Math.min(1, (s.life / s.maxLife) * 1.6)
+    const depth = s.r / s.r0 // 1 at the tyre, bigger as it comes towards you
+    const tailR = s.r0 + (s.r - s.r0) * 0.35
+    const hx = s.vpX + s.dirX * s.r
+    const hy = s.vpY + s.dirY * s.r
+    const tx = s.vpX + s.dirX * tailR
+    const ty = s.vpY + s.dirY * tailR
+    const headW = Math.min(26, 2 + 5 * (depth - 1))
+    ctx.fillStyle = `rgba(${STREAK_COLOURS[s.tyre]}, ${(0.35 * a).toFixed(3)})`
+    taper(ctx, tx, ty, headW * 0.15, hx, hy, headW * 2.2)
+    ctx.fillStyle = `rgba(255, 255, 255, ${(0.75 * a).toFixed(3)})`
+    taper(ctx, tx, ty, 0.5, hx, hy, Math.max(1, headW * 0.55))
   }
-  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalCompositeOperation = 'source-over'
 }
 
 /** Colour of each boost tier on the HUD */
-const TIER_COLOURS = ['#2cf6ff', '#ffe96b', '#ff2a85', '#b46bff'];
+const TIER_COLOURS = ['#2cf6ff', '#ffe96b', '#ff2a85', '#b46bff']
 
 /** Score, groove meter and boost tier, +points popup and the tier-up banner. */
 function renderScore(ctx: CanvasRenderingContext2D, state: GameState): void {
-  const x = 16;
-  const y = 52;
-  const tier = Math.min(state.boostTier, HYPER_TIER);
-  const flash = Math.floor(state.time * 10) % 2 === 0;
+  const x = 16
+  const y = 52
+  const tier = Math.min(state.boostTier, HYPER_TIER)
+  const flash = Math.floor(state.time * 10) % 2 === 0
 
-  ctx.fillStyle = 'rgba(10, 6, 22, 0.62)';
-  ctx.fillRect(x - 6, y, 196, 50);
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.font = 'bold 18px ui-monospace, Menlo, Consolas, monospace';
-  ctx.fillStyle = '#f8f3ff';
-  ctx.fillText(`SCORE ${String(state.score).padStart(6, '0')}`, x, y + 13);
+  ctx.fillStyle = 'rgba(10, 6, 22, 0.62)'
+  ctx.fillRect(x - 6, y, 196, 50)
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'middle'
+  ctx.font = 'bold 18px ui-monospace, Menlo, Consolas, monospace'
+  ctx.fillStyle = '#f8f3ff'
+  ctx.fillText(`SCORE ${String(state.score).padStart(6, '0')}`, x, y + 13)
 
   // "+20" pop-up after a pickup
   if (state.lastPickupAge < 0.8) {
-    ctx.font = 'bold 16px ui-monospace, Menlo, Consolas, monospace';
-    ctx.fillStyle = TIER_COLOURS[tier];
-    ctx.globalAlpha = 1 - state.lastPickupAge / 0.8;
-    ctx.fillText(`+${state.lastPickupPoints}`, x + 196, y + 13 - state.lastPickupAge * 20);
-    ctx.globalAlpha = 1;
+    ctx.font = 'bold 16px ui-monospace, Menlo, Consolas, monospace'
+    ctx.fillStyle = TIER_COLOURS[tier]
+    ctx.globalAlpha = 1 - state.lastPickupAge / 0.8
+    ctx.fillText(
+      `+${state.lastPickupPoints}`,
+      x + 196,
+      y + 13 - state.lastPickupAge * 20,
+    )
+    ctx.globalAlpha = 1
   }
 
-  ctx.font = 'bold 12px ui-monospace, Menlo, Consolas, monospace';
-  const name = `${TIERS[tier].name} x${tierMultiplier(state)}`;
+  ctx.font = 'bold 12px ui-monospace, Menlo, Consolas, monospace'
+  const name = `${TIERS[tier].name} x${tierMultiplier(state)}`
   if (isHyper(state)) {
-    ctx.fillStyle = flash ? '#ff2a85' : '#ffe96b';
-    ctx.fillText(name, x, y + 34);
-    ctx.fillStyle = flash ? '#2cf6ff' : '#ff2a85';
-    ctx.fillText('ON TO THE END', x + 82, y + 34);
+    ctx.fillStyle = flash ? '#ff2a85' : '#ffe96b'
+    ctx.fillText(name, x, y + 34)
+    ctx.fillStyle = flash ? '#2cf6ff' : '#ff2a85'
+    ctx.fillText('ON TO THE END', x + 82, y + 34)
   } else {
-    ctx.fillStyle = tier > 0 && flash ? '#f8f3ff' : TIER_COLOURS[tier];
-    ctx.fillText(name, x, y + 34);
+    ctx.fillStyle = tier > 0 && flash ? '#f8f3ff' : TIER_COLOURS[tier]
+    ctx.fillText(name, x, y + 34)
     // Groove meter towards the next tier (flashes when a missed pickup costs groove)
-    const barX = x + 72;
-    const barW = 76;
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
-    ctx.fillRect(barX, y + 29, barW, 10);
-    const draining = isDraining(state);
-    ctx.fillStyle = draining ? (flash ? '#ff3b3b' : '#f8f3ff') : TIER_COLOURS[tier + 1];
-    ctx.fillRect(barX, y + 29, Math.round(barW * Math.min(1, state.groove / Math.max(1, grooveNeeded(state)))), 10);
-    ctx.fillStyle = '#0d0424';
-    ctx.font = 'bold 10px ui-monospace, Menlo, Consolas, monospace';
-    ctx.fillText(String(Math.floor(state.groove)).padStart(2, '0'), barX + 3, y + 35);
+    const barX = x + 72
+    const barW = 76
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.15)'
+    ctx.fillRect(barX, y + 29, barW, 10)
+    const draining = isDraining(state)
+    ctx.fillStyle = draining
+      ? flash
+        ? '#ff3b3b'
+        : '#f8f3ff'
+      : TIER_COLOURS[tier + 1]
+    ctx.fillRect(
+      barX,
+      y + 29,
+      Math.round(
+        barW * Math.min(1, state.groove / Math.max(1, grooveNeeded(state))),
+      ),
+      10,
+    )
+    ctx.fillStyle = '#0d0424'
+    ctx.font = 'bold 10px ui-monospace, Menlo, Consolas, monospace'
+    ctx.fillText(
+      String(Math.floor(state.groove)).padStart(2, '0'),
+      barX + 3,
+      y + 35,
+    )
     // Tiers reached, building to HYPER
     for (let i = 1; i <= HYPER_TIER; i++) {
-      ctx.fillStyle = i <= tier ? TIER_COLOURS[i] : 'rgba(255, 255, 255, 0.2)';
-      ctx.fillRect(x + 152 + (i - 1) * 12, y + 29, 9, 10);
+      ctx.fillStyle = i <= tier ? TIER_COLOURS[i] : 'rgba(255, 255, 255, 0.2)'
+      ctx.fillRect(x + 152 + (i - 1) * 12, y + 29, 9, 10)
     }
   }
 
   // Big banner when you go up a tier
   if (tier > 0 && state.superAge < 1.8) {
-    const t = state.superAge / 1.8;
-    const size = Math.round(60 * (1 + 0.25 * Math.max(0, 1 - state.superAge * 4)));
-    ctx.font = `bold ${size}px ui-monospace, Menlo, Consolas, monospace`;
-    ctx.textAlign = 'center';
-    ctx.globalAlpha = t < 0.75 ? 1 : 1 - (t - 0.75) / 0.25;
-    const cy = SCREEN_HEIGHT / 2 - 90;
-    const label = isHyper(state) ? 'HYPER MODE!' : `${TIERS[tier].name} x${TIERS[tier].multiplier}!`;
-    ctx.fillStyle = '#0d0424';
-    ctx.fillText(label, SCREEN_WIDTH / 2 + 5, cy + 5);
-    ctx.fillStyle = Math.floor(state.time * 12) % 2 === 0 ? '#ff2a85' : '#2cf6ff';
-    ctx.fillText(label, SCREEN_WIDTH / 2 + 2, cy + 2);
-    ctx.fillStyle = TIER_COLOURS[tier] === '#b46bff' ? '#ffe96b' : TIER_COLOURS[tier];
-    ctx.fillText(label, SCREEN_WIDTH / 2, cy);
-    ctx.globalAlpha = 1;
-    ctx.textAlign = 'left';
+    const t = state.superAge / 1.8
+    const size = Math.round(
+      60 * (1 + 0.25 * Math.max(0, 1 - state.superAge * 4)),
+    )
+    ctx.font = `bold ${size}px ui-monospace, Menlo, Consolas, monospace`
+    ctx.textAlign = 'center'
+    ctx.globalAlpha = t < 0.75 ? 1 : 1 - (t - 0.75) / 0.25
+    const cy = SCREEN_HEIGHT / 2 - 90
+    const label = isHyper(state)
+      ? 'HYPER MODE!'
+      : `${TIERS[tier].name} x${TIERS[tier].multiplier}!`
+    ctx.fillStyle = '#0d0424'
+    ctx.fillText(label, SCREEN_WIDTH / 2 + 5, cy + 5)
+    ctx.fillStyle =
+      Math.floor(state.time * 12) % 2 === 0 ? '#ff2a85' : '#2cf6ff'
+    ctx.fillText(label, SCREEN_WIDTH / 2 + 2, cy + 2)
+    ctx.fillStyle =
+      TIER_COLOURS[tier] === '#b46bff' ? '#ffe96b' : TIER_COLOURS[tier]
+    ctx.fillText(label, SCREEN_WIDTH / 2, cy)
+    ctx.globalAlpha = 1
+    ctx.textAlign = 'left'
   }
-  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace';
+  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace'
 }
 
 /** Sizes of the covers on the music select screen, by distance from the selected one */
@@ -1613,162 +1917,203 @@ const SELECT_CARD = [
   { size: COVER_PIXELS * 3, x: 0, alpha: 1 },
   { size: COVER_PIXELS * 2, x: 150, alpha: 0.75 },
   { size: COVER_PIXELS * 1.5, x: 262, alpha: 0.45 },
-];
+]
 
 /**
  * SELECT MUSIC screen before the race (like OutRun's radio): a carousel of pixel-art
  * covers from your top tracks or a playlist, with each song's BPM.
  */
-function renderMusicSelect(ctx: CanvasRenderingContext2D, view: SelectView, state: GameState): void {
-  const px = 120;
-  const py = 70;
-  const pw = SCREEN_WIDTH - 240;
-  const ph = 400;
-  const cx = SCREEN_WIDTH / 2;
-  const coverY = 262;
-  const mono = (size: number): string => `bold ${size}px ui-monospace, Menlo, Consolas, monospace`;
+function renderMusicSelect(
+  ctx: CanvasRenderingContext2D,
+  view: SelectView,
+  state: GameState,
+): void {
+  const px = 120
+  const py = 70
+  const pw = SCREEN_WIDTH - 240
+  const ph = 400
+  const cx = SCREEN_WIDTH / 2
+  const coverY = 262
+  const mono = (size: number): string =>
+    `bold ${size}px ui-monospace, Menlo, Consolas, monospace`
 
-  ctx.fillStyle = 'rgba(8, 4, 20, 0.88)';
-  ctx.fillRect(px, py, pw, ph);
-  ctx.fillStyle = '#2cf6ff';
-  ctx.fillRect(px, py, pw, 3);
-  ctx.fillStyle = '#ff2a85';
-  ctx.fillRect(px, py + ph - 3, pw, 3);
+  ctx.fillStyle = 'rgba(8, 4, 20, 0.88)'
+  ctx.fillRect(px, py, pw, ph)
+  ctx.fillStyle = '#2cf6ff'
+  ctx.fillRect(px, py, pw, 3)
+  ctx.fillStyle = '#ff2a85'
+  ctx.fillRect(px, py + ph - 3, pw, 3)
 
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
 
   // Title
-  ctx.font = mono(34);
-  ctx.fillStyle = '#ff2a85';
-  ctx.fillText('SELECT MUSIC', cx + 3, py + 34 + 3);
-  ctx.fillStyle = '#ffe96b';
-  ctx.fillText('SELECT MUSIC', cx, py + 34);
+  ctx.font = mono(34)
+  ctx.fillStyle = '#ff2a85'
+  ctx.fillText('SELECT MUSIC', cx + 3, py + 34 + 3)
+  ctx.fillStyle = '#ffe96b'
+  ctx.fillText('SELECT MUSIC', cx, py + 34)
 
   // Which list (▲ ▼ to change)
-  ctx.font = mono(15);
-  ctx.fillStyle = '#2cf6ff';
-  const many = view.sourceCount > 1;
-  ctx.fillText(`${many ? '▲  ' : ''}${view.sourceName.toUpperCase()}${many ? '  ▼' : ''}`, cx, py + 74);
-  ctx.font = mono(11);
-  ctx.fillStyle = 'rgba(243, 234, 255, 0.6)';
-  if (view.total) ctx.fillText(`SONG ${view.position} OF ${view.total}`, cx, py + 94);
+  ctx.font = mono(15)
+  ctx.fillStyle = '#2cf6ff'
+  const many = view.sourceCount > 1
+  ctx.fillText(
+    `${many ? '▲  ' : ''}${view.sourceName.toUpperCase()}${many ? '  ▼' : ''}`,
+    cx,
+    py + 74,
+  )
+  ctx.font = mono(11)
+  ctx.fillStyle = 'rgba(243, 234, 255, 0.6)'
+  if (view.total)
+    ctx.fillText(`SONG ${view.position} OF ${view.total}`, cx, py + 94)
 
   // Cover carousel: furthest first so the selected one sits on top
-  const smoothing = ctx.imageSmoothingEnabled;
-  ctx.imageSmoothingEnabled = false;
-  const cards = [...view.cards].sort((a, b) => Math.abs(b.offset) - Math.abs(a.offset));
+  const smoothing = ctx.imageSmoothingEnabled
+  ctx.imageSmoothingEnabled = false
+  const cards = [...view.cards].sort(
+    (a, b) => Math.abs(b.offset) - Math.abs(a.offset),
+  )
   for (const card of cards) {
-    const look = SELECT_CARD[Math.min(SELECT_CARD.length - 1, Math.abs(card.offset))];
-    const x = cx + Math.sign(card.offset) * look.x - look.size / 2;
-    const y = coverY - look.size / 2;
-    ctx.globalAlpha = look.alpha;
+    const look =
+      SELECT_CARD[Math.min(SELECT_CARD.length - 1, Math.abs(card.offset))]
+    const x = cx + Math.sign(card.offset) * look.x - look.size / 2
+    const y = coverY - look.size / 2
+    ctx.globalAlpha = look.alpha
     if (card.cover) {
-      ctx.drawImage(card.cover, x, y, look.size, look.size);
+      ctx.drawImage(card.cover, x, y, look.size, look.size)
     } else {
-      ctx.fillStyle = '#1a0b3d';
-      ctx.fillRect(x, y, look.size, look.size);
-      ctx.fillStyle = '#ff2a85';
-      ctx.font = mono(Math.round(look.size * 0.4));
-      ctx.fillText('♫', x + look.size / 2, y + look.size / 2);
+      ctx.fillStyle = '#1a0b3d'
+      ctx.fillRect(x, y, look.size, look.size)
+      ctx.fillStyle = '#ff2a85'
+      ctx.font = mono(Math.round(look.size * 0.4))
+      ctx.fillText('♫', x + look.size / 2, y + look.size / 2)
     }
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = 1
     if (card.offset === 0) {
       // Neon frame around the selected song, breathing slowly
-      const glow = 0.6 + 0.4 * Math.sin(state.time * 5);
-      ctx.strokeStyle = `rgba(44, 246, 255, ${glow.toFixed(3)})`;
-      ctx.lineWidth = 3;
-      ctx.strokeRect(x - 6, y - 6, look.size + 12, look.size + 12);
-      ctx.strokeStyle = `rgba(255, 42, 133, ${(1 - glow * 0.6).toFixed(3)})`;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(x - 10, y - 10, look.size + 20, look.size + 20);
+      const glow = 0.6 + 0.4 * Math.sin(state.time * 5)
+      ctx.strokeStyle = `rgba(44, 246, 255, ${glow.toFixed(3)})`
+      ctx.lineWidth = 3
+      ctx.strokeRect(x - 6, y - 6, look.size + 12, look.size + 12)
+      ctx.strokeStyle = `rgba(255, 42, 133, ${(1 - glow * 0.6).toFixed(3)})`
+      ctx.lineWidth = 2
+      ctx.strokeRect(x - 10, y - 10, look.size + 20, look.size + 20)
     }
   }
-  ctx.imageSmoothingEnabled = smoothing;
+  ctx.imageSmoothingEnabled = smoothing
 
   if (view.cards.length > 1) {
-    ctx.font = mono(26);
-    ctx.fillStyle = Math.floor(state.time * 3) % 2 === 0 ? '#ffe96b' : '#ff2a85';
-    ctx.fillText('◀', px + 34, coverY);
-    ctx.fillText('▶', px + pw - 34, coverY);
+    ctx.font = mono(26)
+    ctx.fillStyle = Math.floor(state.time * 3) % 2 === 0 ? '#ffe96b' : '#ff2a85'
+    ctx.fillText('◀', px + 34, coverY)
+    ctx.fillText('▶', px + pw - 34, coverY)
   }
 
   // Selected song details
-  const chosen = view.cards.find((c) => c.offset === 0);
+  const chosen = view.cards.find((c) => c.offset === 0)
   if (chosen) {
-    ctx.font = mono(19);
-    ctx.fillStyle = '#f8f3ff';
-    ctx.fillText(fitText(ctx, chosen.title.toUpperCase(), pw - 80), cx, coverY + 92);
-    ctx.font = mono(13);
-    ctx.fillStyle = '#2cf6ff';
-    ctx.fillText(fitText(ctx, chosen.artist.toUpperCase(), pw - 80), cx, coverY + 116);
+    ctx.font = mono(19)
+    ctx.fillStyle = '#f8f3ff'
+    ctx.fillText(
+      fitText(ctx, chosen.title.toUpperCase(), pw - 80),
+      cx,
+      coverY + 92,
+    )
+    ctx.font = mono(13)
+    ctx.fillStyle = '#2cf6ff'
+    ctx.fillText(
+      fitText(ctx, chosen.artist.toUpperCase(), pw - 80),
+      cx,
+      coverY + 116,
+    )
     // Course preview: this song gets its own course, as long as the song
-    const secs = Math.round(chosen.durationMs / 1000);
-    const length = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
-    const bpm = chosen.bpm ? `${Math.round(chosen.bpm)} BPM` : 'BPM ?';
-    ctx.font = mono(15);
-    ctx.fillStyle = '#ffe96b';
-    ctx.fillText(`${bpm}   ·   ${length}   ·   ${courseKm(chosen.durationMs).toFixed(1)} KM COURSE`, cx, coverY + 140);
+    const secs = Math.round(chosen.durationMs / 1000)
+    const length = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`
+    const bpm = chosen.bpm ? `${Math.round(chosen.bpm)} BPM` : 'BPM ?'
+    ctx.font = mono(15)
+    ctx.fillStyle = '#ffe96b'
+    ctx.fillText(
+      `${bpm}   ·   ${length}   ·   ${courseKm(chosen.durationMs).toFixed(1)} KM COURSE`,
+      cx,
+      coverY + 140,
+    )
   } else {
-    ctx.font = mono(16);
-    ctx.fillStyle = 'rgba(243, 234, 255, 0.7)';
-    ctx.fillText(view.loading ? 'LOADING SONGS…' : 'NO SONGS TO SHOW', cx, coverY);
+    ctx.font = mono(16)
+    ctx.fillStyle = 'rgba(243, 234, 255, 0.7)'
+    ctx.fillText(
+      view.loading ? 'LOADING SONGS…' : 'NO SONGS TO SHOW',
+      cx,
+      coverY,
+    )
   }
 
   // Status / problems (e.g. no Spotify app open)
   if (view.message) {
-    ctx.font = mono(13);
-    ctx.fillStyle = view.busy ? '#5cff9d' : '#ffe96b';
-    ctx.fillText(view.message, cx, py + ph - 50);
+    ctx.font = mono(13)
+    ctx.fillStyle = view.busy ? '#5cff9d' : '#ffe96b'
+    ctx.fillText(view.message, cx, py + ph - 50)
   }
 
   // Controls
-  ctx.font = mono(11);
-  ctx.fillStyle = 'rgba(243, 234, 255, 0.75)';
-  ctx.fillText('◀ ▶ SONG    ▲ ▼ LIST    ENTER  PLAY & RACE    BACKSPACE  SKIP', cx, py + ph - 22);
+  ctx.font = mono(11)
+  ctx.fillStyle = 'rgba(243, 234, 255, 0.75)'
+  ctx.fillText(
+    '◀ ▶ SONG    ▲ ▼ LIST    ENTER  PLAY & RACE    BACKSPACE  SKIP',
+    cx,
+    py + ph - 22,
+  )
 
-  ctx.textAlign = 'left';
-  ctx.font = mono(20);
+  ctx.textAlign = 'left'
+  ctx.font = mono(20)
 }
 
 /** Shortens text with an ellipsis to fit a pixel width (uses the current font) */
-function fitText(ctx: CanvasRenderingContext2D, text: string, maxW: number): string {
-  if (ctx.measureText(text).width <= maxW) return text;
-  let t = text;
-  while (t.length > 1 && ctx.measureText(`${t}…`).width > maxW) t = t.slice(0, -1);
-  return `${t}…`;
+function fitText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxW: number,
+): string {
+  if (ctx.measureText(text).width <= maxW) return text
+  let t = text
+  while (t.length > 1 && ctx.measureText(`${t}…`).width > maxW)
+    t = t.slice(0, -1)
+  return `${t}…`
 }
 
 /** Now-playing cover drawn at a whole-number scale so every pixel is the same size */
-const COVER_SCALE = 3;
+const COVER_SCALE = 3
 
 /**
  * Spotify now-playing card (bottom-left): pixel-art cover, title, artist and a progress
  * bar, in a neon frame that kicks with the music beat. Also shows short hints after N.
  */
-function renderMusicCard(ctx: CanvasRenderingContext2D, state: GameState): void {
-  const m = state.music;
-  const x = 16;
-  const coverSize = Math.round(COVER_PIXELS * COVER_SCALE);
-  const y = SCREEN_HEIGHT - 16 - coverSize;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
+function renderMusicCard(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+): void {
+  const m = state.music
+  const x = 16
+  const coverSize = Math.round(COVER_PIXELS * COVER_SCALE)
+  const y = SCREEN_HEIGHT - 16 - coverSize
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'middle'
 
   // Hint toast (setup help, connect/disconnect)
   if (m.hint && m.hintAge < 4) {
-    ctx.font = 'bold 12px ui-monospace, Menlo, Consolas, monospace';
-    const w = ctx.measureText(m.hint).width + 20;
-    ctx.globalAlpha = m.hintAge > 3.5 ? (4 - m.hintAge) / 0.5 : 1;
-    ctx.fillStyle = 'rgba(10, 6, 22, 0.85)';
-    ctx.fillRect(x - 4, y - 34, w, 22);
-    ctx.fillStyle = '#ffe96b';
-    ctx.fillText(m.hint, x + 6, y - 23);
-    ctx.globalAlpha = 1;
+    ctx.font = 'bold 12px ui-monospace, Menlo, Consolas, monospace'
+    const w = ctx.measureText(m.hint).width + 20
+    ctx.globalAlpha = m.hintAge > 3.5 ? (4 - m.hintAge) / 0.5 : 1
+    ctx.fillStyle = 'rgba(10, 6, 22, 0.85)'
+    ctx.fillRect(x - 4, y - 34, w, 22)
+    ctx.fillStyle = '#ffe96b'
+    ctx.fillText(m.hint, x + 6, y - 23)
+    ctx.globalAlpha = 1
   }
 
   if (m.status === 'not-configured' || !m.visible) {
-    ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace';
-    return;
+    ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace'
+    return
   }
 
   // No song yet: a small pill telling you what's going on
@@ -1778,257 +2123,297 @@ function renderMusicCard(ctx: CanvasRenderingContext2D, state: GameState): void 
       connecting: '♫ SPOTIFY: CONNECTING…',
       'nothing-playing': '♫ SPOTIFY: NOTHING PLAYING',
       error: '♫ SPOTIFY: CAN’T REACH',
-    };
-    ctx.font = 'bold 12px ui-monospace, Menlo, Consolas, monospace';
-    const text = label[m.status] ?? '';
-    const w = ctx.measureText(text).width + 20;
-    ctx.fillStyle = 'rgba(10, 6, 22, 0.7)';
-    ctx.fillRect(x - 4, SCREEN_HEIGHT - 40, w, 24);
-    ctx.fillStyle = m.status === 'error' ? '#ff3355' : 'rgba(243, 234, 255, 0.8)';
-    ctx.fillText(text, x + 6, SCREEN_HEIGHT - 28);
-    ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace';
-    return;
+    }
+    ctx.font = 'bold 12px ui-monospace, Menlo, Consolas, monospace'
+    const text = label[m.status] ?? ''
+    const w = ctx.measureText(text).width + 20
+    ctx.fillStyle = 'rgba(10, 6, 22, 0.7)'
+    ctx.fillRect(x - 4, SCREEN_HEIGHT - 40, w, 24)
+    ctx.fillStyle =
+      m.status === 'error' ? '#ff3355' : 'rgba(243, 234, 255, 0.8)'
+    ctx.fillText(text, x + 6, SCREEN_HEIGHT - 28)
+    ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace'
+    return
   }
 
-  const textW = 190;
-  const cardW = coverSize + 12 + textW;
+  const textW = 190
+  const cardW = coverSize + 12 + textW
 
   // Frame: neon border that brightens on each beat
-  const kick = state.beatPulse;
-  ctx.fillStyle = 'rgba(10, 6, 22, 0.78)';
-  ctx.fillRect(x - 4, y - 4, cardW + 8, coverSize + 8);
-  ctx.fillStyle = kick > 0.3 ? '#ff2a85' : '#2cf6ff';
-  ctx.globalAlpha = 0.6 + 0.4 * kick;
-  ctx.fillRect(x - 4, y - 4, cardW + 8, 2);
-  ctx.fillRect(x - 4, y + coverSize + 2, cardW + 8, 2);
-  ctx.globalAlpha = 1;
+  const kick = state.beatPulse
+  ctx.fillStyle = 'rgba(10, 6, 22, 0.78)'
+  ctx.fillRect(x - 4, y - 4, cardW + 8, coverSize + 8)
+  ctx.fillStyle = kick > 0.3 ? '#ff2a85' : '#2cf6ff'
+  ctx.globalAlpha = 0.6 + 0.4 * kick
+  ctx.fillRect(x - 4, y - 4, cardW + 8, 2)
+  ctx.fillRect(x - 4, y + coverSize + 2, cardW + 8, 2)
+  ctx.globalAlpha = 1
 
   // Pixel-art cover, scaled up with hard pixel edges
   if (m.cover) {
-    const smoothing = ctx.imageSmoothingEnabled;
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(m.cover, x, y, coverSize, coverSize);
-    ctx.imageSmoothingEnabled = smoothing;
+    const smoothing = ctx.imageSmoothingEnabled
+    ctx.imageSmoothingEnabled = false
+    ctx.drawImage(m.cover, x, y, coverSize, coverSize)
+    ctx.imageSmoothingEnabled = smoothing
   } else {
-    ctx.fillStyle = '#1a0b3d';
-    ctx.fillRect(x, y, coverSize, coverSize);
-    ctx.fillStyle = '#ff2a85';
-    ctx.font = 'bold 40px ui-monospace, Menlo, Consolas, monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('♫', x + coverSize / 2, y + coverSize / 2);
-    ctx.textAlign = 'left';
+    ctx.fillStyle = '#1a0b3d'
+    ctx.fillRect(x, y, coverSize, coverSize)
+    ctx.fillStyle = '#ff2a85'
+    ctx.font = 'bold 40px ui-monospace, Menlo, Consolas, monospace'
+    ctx.textAlign = 'center'
+    ctx.fillText('♫', x + coverSize / 2, y + coverSize / 2)
+    ctx.textAlign = 'left'
   }
 
-  const tx = x + coverSize + 12;
+  const tx = x + coverSize + 12
   // Header: NOW PLAYING flashes for a few seconds when the song changes
-  ctx.font = 'bold 11px ui-monospace, Menlo, Consolas, monospace';
-  const fresh = m.changedAge < 4;
-  ctx.fillStyle = fresh && Math.floor(state.time * 6) % 2 === 0 ? '#ffe96b' : '#ff2a85';
-  ctx.fillText(m.status === 'paused' ? '❚❚ PAUSED' : fresh ? '♫ NOW PLAYING' : '♫ SPOTIFY', tx, y + 10);
+  ctx.font = 'bold 11px ui-monospace, Menlo, Consolas, monospace'
+  const fresh = m.changedAge < 4
+  ctx.fillStyle =
+    fresh && Math.floor(state.time * 6) % 2 === 0 ? '#ffe96b' : '#ff2a85'
+  ctx.fillText(
+    m.status === 'paused' ? '❚❚ PAUSED' : fresh ? '♫ NOW PLAYING' : '♫ SPOTIFY',
+    tx,
+    y + 10,
+  )
 
-  ctx.font = 'bold 15px ui-monospace, Menlo, Consolas, monospace';
-  ctx.fillStyle = '#f8f3ff';
-  ctx.fillText(fitText(ctx, m.title.toUpperCase(), textW), tx, y + 36);
-  ctx.font = 'bold 12px ui-monospace, Menlo, Consolas, monospace';
-  ctx.fillStyle = '#2cf6ff';
-  ctx.fillText(fitText(ctx, m.artist.toUpperCase(), textW), tx, y + 58);
+  ctx.font = 'bold 15px ui-monospace, Menlo, Consolas, monospace'
+  ctx.fillStyle = '#f8f3ff'
+  ctx.fillText(fitText(ctx, m.title.toUpperCase(), textW), tx, y + 36)
+  ctx.font = 'bold 12px ui-monospace, Menlo, Consolas, monospace'
+  ctx.fillStyle = '#2cf6ff'
+  ctx.fillText(fitText(ctx, m.artist.toUpperCase(), textW), tx, y + 58)
 
   // Song progress
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
-  ctx.fillRect(tx, y + 80, textW, 6);
-  ctx.fillStyle = '#ff2a85';
-  ctx.fillRect(tx, y + 80, Math.round(textW * Math.min(1, m.progress)), 6);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.15)'
+  ctx.fillRect(tx, y + 80, textW, 6)
+  ctx.fillStyle = '#ff2a85'
+  ctx.fillRect(tx, y + 80, Math.round(textW * Math.min(1, m.progress)), 6)
 
-  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace';
+  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace'
 }
 
-function renderBeatBadge(ctx: CanvasRenderingContext2D, state: GameState): void {
+function renderBeatBadge(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+): void {
   const labels: Record<GameState['micStatus'], [string, string]> = {
     off: ['♪ OFF [B]', 'rgba(243, 234, 255, 0.45)'],
     requesting: ['♪ MIC…', '#ffe96b'],
     on: ['♪ BEAT [B]', state.beatPulse > 0.4 ? '#ff2a85' : '#2cf6ff'],
     denied: ['♪ NO MIC', '#ff3355'],
     unsupported: ['♪ NO MIC', '#ff3355'],
-  };
-  let [text, colour] = labels[state.micStatus];
+  }
+  let [text, colour] = labels[state.micStatus]
   // Steady beat clock running: show its tempo and what it's lined up with
   if (state.beatSynced && state.beatLabel) {
-    text = `♪ ${state.beatLabel}`;
-    colour = state.beatPulse > 0.4 ? '#ff2a85' : state.beatLabel.endsWith('LOCK') ? '#5cff9d' : '#2cf6ff';
+    text = `♪ ${state.beatLabel}`
+    colour =
+      state.beatPulse > 0.4
+        ? '#ff2a85'
+        : state.beatLabel.endsWith('LOCK')
+          ? '#5cff9d'
+          : '#2cf6ff'
   }
-  ctx.font = 'bold 16px ui-monospace, Menlo, Consolas, monospace';
-  ctx.fillStyle = colour;
-  ctx.fillText(text, 712, 22);
+  ctx.font = 'bold 16px ui-monospace, Menlo, Consolas, monospace'
+  ctx.fillStyle = colour
+  ctx.fillText(text, 712, 22)
   if (state.micStatus === 'on') {
     // Meter: cyan = bass the mic hears right now, white tick = loudness a beat must reach,
     // pink = beat kick
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
-    ctx.fillRect(712, 32, 96, 4);
-    ctx.fillStyle = '#2cf6ff';
-    ctx.fillRect(712, 32, Math.round(96 * Math.min(1, state.micLevel)), 2);
-    ctx.fillStyle = '#ff2a85';
-    ctx.fillRect(712, 34, Math.round(96 * state.beatPulse), 2);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(712 + Math.round(96 * Math.min(1, state.micGate)) - 1, 30, 2, 8);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.15)'
+    ctx.fillRect(712, 32, 96, 4)
+    ctx.fillStyle = '#2cf6ff'
+    ctx.fillRect(712, 32, Math.round(96 * Math.min(1, state.micLevel)), 2)
+    ctx.fillStyle = '#ff2a85'
+    ctx.fillRect(712, 34, Math.round(96 * state.beatPulse), 2)
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(
+      712 + Math.round(96 * Math.min(1, state.micGate)) - 1,
+      30,
+      2,
+      8,
+    )
   }
-  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace';
+  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace'
 }
 
 export function formatRaceTime(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const sec = Math.floor(seconds % 60);
-  const cs = Math.floor((seconds * 100) % 100);
-  return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+  const m = Math.floor(seconds / 60)
+  const sec = Math.floor(seconds % 60)
+  const cs = Math.floor((seconds * 100) % 100)
+  return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${String(cs).padStart(2, '0')}`
 }
 
 /** Big arcade countdown ("3 2 1 GO!") and the finish results card. */
-function renderRaceOverlay(ctx: CanvasRenderingContext2D, state: GameState): void {
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
+function renderRaceOverlay(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+): void {
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
 
   if (state.phase === 'countdown') {
-    const left = COUNTDOWN_SECONDS - state.phaseTime;
-    const label = left > 0 ? String(Math.ceil(left)) : '';
+    const left = COUNTDOWN_SECONDS - state.phaseTime
+    const label = left > 0 ? String(Math.ceil(left)) : ''
     if (label) {
-      const pulse = 1 + (Math.ceil(left) - left) * 0.35;
-      ctx.font = `bold ${Math.round(96 * pulse)}px ui-monospace, Menlo, Consolas, monospace`;
-      ctx.fillStyle = '#0d0424';
-      ctx.fillText(label, SCREEN_WIDTH / 2 + 5, SCREEN_HEIGHT - 72 + 5);
-      ctx.fillStyle = '#ffe96b';
-      ctx.fillText(label, SCREEN_WIDTH / 2, SCREEN_HEIGHT - 72);
+      const pulse = 1 + (Math.ceil(left) - left) * 0.35
+      ctx.font = `bold ${Math.round(96 * pulse)}px ui-monospace, Menlo, Consolas, monospace`
+      ctx.fillStyle = '#0d0424'
+      ctx.fillText(label, SCREEN_WIDTH / 2 + 5, SCREEN_HEIGHT - 72 + 5)
+      ctx.fillStyle = '#ffe96b'
+      ctx.fillText(label, SCREEN_WIDTH / 2, SCREEN_HEIGHT - 72)
     }
   } else if (state.phase === 'racing' && state.raceTime < 1.0) {
-    ctx.font = 'bold 110px ui-monospace, Menlo, Consolas, monospace';
-    ctx.fillStyle = '#0d0424';
-    ctx.fillText('GO!', SCREEN_WIDTH / 2 + 5, SCREEN_HEIGHT / 2 - 40 + 5);
-    ctx.fillStyle = '#5cff9d';
-    ctx.fillText('GO!', SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 - 40);
+    ctx.font = 'bold 110px ui-monospace, Menlo, Consolas, monospace'
+    ctx.fillStyle = '#0d0424'
+    ctx.fillText('GO!', SCREEN_WIDTH / 2 + 5, SCREEN_HEIGHT / 2 - 40 + 5)
+    ctx.fillStyle = '#5cff9d'
+    ctx.fillText('GO!', SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 - 40)
   } else if (state.phase === 'finished') {
-    const w = 440;
-    const h = 196;
-    const x = SCREEN_WIDTH / 2 - w / 2;
-    const y = SCREEN_HEIGHT / 2 - h / 2 - 50;
-    ctx.fillStyle = 'rgba(10, 6, 22, 0.82)';
-    ctx.fillRect(x, y, w, h);
-    ctx.fillStyle = '#ff2a85';
-    ctx.fillRect(x, y, w, 4);
-    ctx.fillStyle = '#2cf6ff';
-    ctx.fillRect(x, y + h - 4, w, 4);
+    const w = 440
+    const h = 196
+    const x = SCREEN_WIDTH / 2 - w / 2
+    const y = SCREEN_HEIGHT / 2 - h / 2 - 50
+    ctx.fillStyle = 'rgba(10, 6, 22, 0.82)'
+    ctx.fillRect(x, y, w, h)
+    ctx.fillStyle = '#ff2a85'
+    ctx.fillRect(x, y, w, 4)
+    ctx.fillStyle = '#2cf6ff'
+    ctx.fillRect(x, y + h - 4, w, 4)
 
-    ctx.font = 'bold 54px ui-monospace, Menlo, Consolas, monospace';
-    ctx.fillStyle = '#ffe96b';
-    ctx.fillText('FINISH', SCREEN_WIDTH / 2, y + 44);
-    ctx.font = 'bold 30px ui-monospace, Menlo, Consolas, monospace';
-    ctx.fillStyle = '#f8f3ff';
-    ctx.fillText(formatRaceTime(state.raceTime), SCREEN_WIDTH / 2, y + 92);
-    ctx.font = 'bold 17px ui-monospace, Menlo, Consolas, monospace';
-    ctx.fillStyle = '#ffe96b';
+    ctx.font = 'bold 54px ui-monospace, Menlo, Consolas, monospace'
+    ctx.fillStyle = '#ffe96b'
+    ctx.fillText('FINISH', SCREEN_WIDTH / 2, y + 44)
+    ctx.font = 'bold 30px ui-monospace, Menlo, Consolas, monospace'
+    ctx.fillStyle = '#f8f3ff'
+    ctx.fillText(formatRaceTime(state.raceTime), SCREEN_WIDTH / 2, y + 92)
+    ctx.font = 'bold 17px ui-monospace, Menlo, Consolas, monospace'
+    ctx.fillStyle = '#ffe96b'
     ctx.fillText(
       `SCORE ${String(state.score).padStart(6, '0')}  ·  ${state.pickupCount} NOTES  ·  ${TIERS[Math.min(state.boostTier, HYPER_TIER)].name}`,
       SCREEN_WIDTH / 2,
       y + 124,
-    );
-    ctx.font = 'bold 16px ui-monospace, Menlo, Consolas, monospace';
-    ctx.fillStyle = ROUTE_COLOURS[state.routeId];
-    ctx.fillText(`${ROUTE_NAMES[state.routeId]} ROUTE`, SCREEN_WIDTH / 2, y + 150);
-    ctx.fillStyle = 'rgba(243, 234, 255, 0.7)';
-    ctx.fillText('ENTER TO RACE AGAIN', SCREEN_WIDTH / 2, y + 174);
+    )
+    ctx.font = 'bold 16px ui-monospace, Menlo, Consolas, monospace'
+    ctx.fillStyle = ROUTE_COLOURS[state.routeId]
+    ctx.fillText(
+      `${ROUTE_NAMES[state.routeId]} ROUTE`,
+      SCREEN_WIDTH / 2,
+      y + 150,
+    )
+    ctx.fillStyle = 'rgba(243, 234, 255, 0.7)'
+    ctx.fillText('ENTER TO RACE AGAIN', SCREEN_WIDTH / 2, y + 174)
   }
 
-  ctx.textAlign = 'left';
-  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace';
+  ctx.textAlign = 'left'
+  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace'
 }
 
-function renderHud(ctx: CanvasRenderingContext2D, state: GameState, zoneName: string): void {
-  const kmh = Math.round((state.speed / MAX_SPEED) * 290);
-  const gear = kmh < 45 ? 1 : kmh < 105 ? 2 : kmh < 170 ? 3 : kmh < 235 ? 4 : 5;
+function renderHud(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  zoneName: string,
+): void {
+  const kmh = Math.round((state.speed / MAX_SPEED) * 290)
+  const gear = kmh < 45 ? 1 : kmh < 105 ? 2 : kmh < 170 ? 3 : kmh < 235 ? 4 : 5
 
   // Top translucent arcade HUD bar
-  ctx.fillStyle = 'rgba(10, 6, 22, 0.62)';
-  ctx.fillRect(0, 0, SCREEN_WIDTH, 44);
+  ctx.fillStyle = 'rgba(10, 6, 22, 0.62)'
+  ctx.fillRect(0, 0, SCREEN_WIDTH, 44)
 
-  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace';
-  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace'
+  ctx.textBaseline = 'middle'
 
   // Speedometer
-  ctx.fillStyle = state.boostTimer > 0 ? '#ffe96b' : '#2cf6ff';
-  ctx.fillText(`SPD ${String(kmh).padStart(3, '0')} KM/H`, 16, 22);
+  ctx.fillStyle = state.boostTimer > 0 ? '#ffe96b' : '#2cf6ff'
+  ctx.fillText(`SPD ${String(kmh).padStart(3, '0')} KM/H`, 16, 22)
 
   // Gear
-  ctx.fillStyle = '#ffe96b';
-  ctx.fillText(`G${gear}`, 196, 22);
+  ctx.fillStyle = '#ffe96b'
+  ctx.fillText(`G${gear}`, 196, 22)
 
   // Race clock
-  ctx.fillStyle = '#ff4fa3';
-  ctx.font = 'bold 18px ui-monospace, Menlo, Consolas, monospace';
-  ctx.fillText(formatRaceTime(state.raceTime), 232, 22);
-  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace';
+  ctx.fillStyle = '#ff4fa3'
+  ctx.font = 'bold 18px ui-monospace, Menlo, Consolas, monospace'
+  ctx.fillText(formatRaceTime(state.raceTime), 232, 22)
+  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace'
 
   // Drift / Boost Gauge Bar
-  const barX = 342;
-  const barY = 12;
-  const barW = 194;
-  const barH = 20;
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
-  ctx.fillRect(barX, barY, barW, barH);
+  const barX = 342
+  const barY = 12
+  const barW = 194
+  const barH = 20
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.15)'
+  ctx.fillRect(barX, barY, barW, barH)
 
   if (state.boostTimer > 0) {
-    const ratio = clamp(state.boostTimer / 1.05, 0, 1);
-    ctx.fillStyle = Math.floor(state.time * 18) % 2 === 0 ? '#ffe96b' : '#ff2a85';
-    ctx.fillRect(barX, barY, Math.round(barW * ratio), barH);
-    ctx.fillStyle = '#0d0424';
-    ctx.fillText('TURBO!', barX + 56, 22);
+    const ratio = clamp(state.boostTimer / 1.05, 0, 1)
+    ctx.fillStyle =
+      Math.floor(state.time * 18) % 2 === 0 ? '#ffe96b' : '#ff2a85'
+    ctx.fillRect(barX, barY, Math.round(barW * ratio), barH)
+    ctx.fillStyle = '#0d0424'
+    ctx.fillText('TURBO!', barX + 56, 22)
   } else {
-    const ratio = state.driftCharge;
-    const ready = ratio >= DRIFT_BOOST_THRESHOLD;
-    ctx.fillStyle = ready ? '#ff2a85' : '#2cf6ff';
-    ctx.fillRect(barX, barY, Math.round(barW * ratio), barH);
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(barX + Math.round(barW * DRIFT_BOOST_THRESHOLD), barY, 2, barH);
-    ctx.fillStyle = ready ? '#ffe96b' : 'rgba(243, 234, 255, 0.82)';
-    ctx.fillText(ready ? 'RELEASE!' : 'DRIFT', barX + 8, 22);
+    const ratio = state.driftCharge
+    const ready = ratio >= DRIFT_BOOST_THRESHOLD
+    ctx.fillStyle = ready ? '#ff2a85' : '#2cf6ff'
+    ctx.fillRect(barX, barY, Math.round(barW * ratio), barH)
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(barX + Math.round(barW * DRIFT_BOOST_THRESHOLD), barY, 2, barH)
+    ctx.fillStyle = ready ? '#ffe96b' : 'rgba(243, 234, 255, 0.82)'
+    ctx.fillText(ready ? 'RELEASE!' : 'DRIFT', barX + 8, 22)
   }
 
   // Autopilot / Manual status badge
-  ctx.fillStyle = state.autopilot ? '#5cff9d' : 'rgba(243, 234, 255, 0.78)';
-  ctx.fillText(state.autopilot ? 'DEMO [P]' : 'MANUAL [P]', 560, 22);
+  ctx.fillStyle = state.autopilot ? '#5cff9d' : 'rgba(243, 234, 255, 0.78)'
+  ctx.fillText(state.autopilot ? 'DEMO [P]' : 'MANUAL [P]', 560, 22)
 
-  renderScore(ctx, state);
+  renderScore(ctx, state)
 
   // Music beat sync badge (B toggles the microphone)
-  renderBeatBadge(ctx, state);
+  renderBeatBadge(ctx, state)
 
   // Real-time FPS counter (color-coded)
-  ctx.textAlign = 'right';
-  ctx.fillStyle = state.fps >= 55 ? '#5cff9d' : state.fps >= 35 ? '#ffe96b' : '#ff3355';
-  ctx.fillText(`${String(state.fps).padStart(2, '0')} FPS`, SCREEN_WIDTH - 16, 22);
-  ctx.textAlign = 'left';
+  ctx.textAlign = 'right'
+  ctx.fillStyle =
+    state.fps >= 55 ? '#5cff9d' : state.fps >= 35 ? '#ffe96b' : '#ff3355'
+  ctx.fillText(
+    `${String(state.fps).padStart(2, '0')} FPS`,
+    SCREEN_WIDTH - 16,
+    22,
+  )
+  ctx.textAlign = 'left'
 
   // Highway district / zone callout pill (retro Miami coastal road sign below HUD)
-  const pillW = Math.max(196, zoneName.length * 11 + 36);
-  const pillX = Math.round(SCREEN_WIDTH / 2 - pillW / 2);
-  ctx.fillStyle = 'rgba(13, 8, 28, 0.62)';
-  ctx.fillRect(pillX, 52, pillW, 24);
-  ctx.fillStyle = '#2cf6ff';
-  ctx.fillRect(pillX, 52, 4, 24);
-  ctx.fillStyle = '#ff2a85';
-  ctx.fillRect(pillX + pillW - 4, 52, 4, 24);
-  ctx.font = 'bold 14px ui-monospace, Menlo, Consolas, monospace';
-  ctx.fillStyle = '#f8f3ff';
-  ctx.textAlign = 'center';
-  ctx.fillText(`▸ ${zoneName}`, SCREEN_WIDTH / 2, 64);
-  ctx.textAlign = 'left';
-  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace';
+  const pillW = Math.max(196, zoneName.length * 11 + 36)
+  const pillX = Math.round(SCREEN_WIDTH / 2 - pillW / 2)
+  ctx.fillStyle = 'rgba(13, 8, 28, 0.62)'
+  ctx.fillRect(pillX, 52, pillW, 24)
+  ctx.fillStyle = '#2cf6ff'
+  ctx.fillRect(pillX, 52, 4, 24)
+  ctx.fillStyle = '#ff2a85'
+  ctx.fillRect(pillX + pillW - 4, 52, 4, 24)
+  ctx.font = 'bold 14px ui-monospace, Menlo, Consolas, monospace'
+  ctx.fillStyle = '#f8f3ff'
+  ctx.textAlign = 'center'
+  ctx.fillText(`▸ ${zoneName}`, SCREEN_WIDTH / 2, 64)
+  ctx.textAlign = 'left'
+  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace'
 
   // Prompt when stopped in manual mode
   if (!state.autopilot && state.phase === 'racing' && state.speed < 200) {
     if (Math.floor(state.time * 2.5) % 2 === 0) {
-      ctx.fillStyle = 'rgba(10, 6, 22, 0.74)';
-      ctx.fillRect(SCREEN_WIDTH / 2 - 210, SCREEN_HEIGHT / 2 - 40, 420, 44);
-      ctx.fillStyle = '#ffe96b';
-      ctx.textAlign = 'center';
-      ctx.fillText('HOLD ↑/W GAS  •  SPACE DRIFT', SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 - 18);
-      ctx.textAlign = 'left';
+      ctx.fillStyle = 'rgba(10, 6, 22, 0.74)'
+      ctx.fillRect(SCREEN_WIDTH / 2 - 210, SCREEN_HEIGHT / 2 - 40, 420, 44)
+      ctx.fillStyle = '#ffe96b'
+      ctx.textAlign = 'center'
+      ctx.fillText(
+        'HOLD ↑/W GAS  •  SPACE DRIFT',
+        SCREEN_WIDTH / 2,
+        SCREEN_HEIGHT / 2 - 18,
+      )
+      ctx.textAlign = 'left'
     }
   }
 }

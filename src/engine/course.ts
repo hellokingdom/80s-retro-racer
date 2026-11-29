@@ -170,12 +170,12 @@ export const COURSE: CourseLayoutSteps = {
 
   // Ruins, left: the temple itself (~1,000 to the finish)
   temple: [
-    s('ancientRuins', 30, 80, 30, 2.6, -10),
-    s('ancientRuins', 30, 70, 30, -2.4, 6),
-    s('ancientRuins', 30, 100, 30, 0, 0), // processional way
-    s('ancientRuins', 30, 80, 30, 3.0, -6),
-    s('ancientRuins', 30, 70, 30, -2.2, 4),
-    { type: 'finish', zone: 'ancientRuins', lead: 120, runoff: 420 },
+    s('desert', 30, 80, 30, 2.6, -10),
+    s('desert', 30, 70, 30, -2.4, 6),
+    s('desert', 30, 100, 30, 0, 0), // processional way
+    s('desert', 30, 80, 30, 3.0, -6),
+    s('desert', 30, 70, 30, -2.2, 4),
+    { type: 'finish', zone: 'desert', lead: 120, runoff: 420 },
   ],
 
   // Ruins, right: out through the autumn trees (~1,000 to the finish)
@@ -202,12 +202,12 @@ export const COURSE: CourseLayoutSteps = {
 
   // Woods, left: deeper into the mist (~1,000 to the finish)
   mist: [
-    s('deepForest', 30, 80, 30, -2.8, 8),
-    s('deepForest', 30, 70, 30, 2.6, -10),
-    s('deepForest', 30, 100, 30, 0, 0),
-    s('deepForest', 30, 80, 30, -2.4, 6),
-    s('deepForest', 30, 80, 30, 3.0, -4),
-    { type: 'finish', zone: 'deepForest', lead: 120, runoff: 420 },
+    s('blossomHills', 30, 80, 30, -2.8, 8),
+    s('blossomHills', 30, 70, 30, 2.6, -10),
+    s('blossomHills', 30, 100, 30, 0, 0),
+    s('blossomHills', 30, 80, 30, -2.4, 6),
+    s('blossomHills', 30, 80, 30, 3.0, -4),
+    { type: 'finish', zone: 'blossomHills', lead: 120, runoff: 420 },
   ],
 
   // Woods, right: up onto the cypress ridge (~1,000 to the finish)
@@ -240,20 +240,20 @@ export const COURSE: CourseLayoutSteps = {
     s('neonCity', 20, 60, 20, 2.6, -10),
     s('neonCity', 25, 70, 25, -2.8, 8),
     s('neonCity', 25, 110, 25, 0, 0), // neon boulevard straight
-    s('neonCorridor', 20, 60, 20, 2.4, 20), // over the causeway
-    s('neonCorridor', 20, 60, 20, -2.2, -22),
+    s('neonCity', 20, 60, 20, 2.4, 20), // over the causeway
+    s('neonCity', 20, 60, 20, -2.2, -22),
     s('neonCity', 25, 60, 25, 0, 2), // straight lead-in to the fork
     { type: 'fork', kind: 'neon' }, // DOWNTOWN or NEON CAUSEWAY
   ],
 
   // Neon city, left: downtown (~1,000 to the finish)
   downtown: [
-    s('neonCity', 25, 70, 25, 3.0, 6),
-    s('neonCity', 25, 70, 25, -2.6, -6),
-    s('neonCity', 25, 100, 25, 0, 0),
-    s('neonCity', 25, 80, 25, 2.2, 4),
-    s('neonCity', 25, 80, 25, -2.0, -2),
-    { type: 'finish', zone: 'neonCity', lead: 120, runoff: 420 },
+    s('midtownStrip', 25, 70, 25, 3.0, 6),
+    s('midtownStrip', 25, 70, 25, -2.6, -6),
+    s('midtownStrip', 25, 100, 25, 0, 0),
+    s('midtownStrip', 25, 80, 25, 2.2, 4),
+    s('midtownStrip', 25, 80, 25, -2.0, -2),
+    { type: 'finish', zone: 'midtownStrip', lead: 120, runoff: 420 },
   ],
 
   // Neon city, right: the neon causeway (~1,000 to the finish)

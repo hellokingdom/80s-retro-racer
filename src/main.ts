@@ -5,6 +5,7 @@ import {
   yawToFrameIndex,
 } from './assets/carSprite';
 import { buildSpriteAtlas } from './assets/sprites';
+import { startLoadingScreen } from './assets/loadingScreen';
 import { createGuide } from './guide';
 import {
   ACCEL,
@@ -57,7 +58,7 @@ import { EXPECTED_SEGMENTS_PER_SECOND, generateCourse } from './engine/courseGen
 import { buildDemoTrack, buildTrack, moveFinishLine } from './engine/track';
 import type { GameState, InputState, SpriteAtlas, Track } from './types';
 
-function bootstrap(): void {
+async function bootstrap(): Promise<void> {
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
   const bezel = document.querySelector('.crt-bezel');
   if (!canvas) {
@@ -82,9 +83,19 @@ function bootstrap(): void {
   };
   applyResolution();
 
+  // Loading screen while the sprites and course are built (each step gets a frame to paint first)
+  const loading = startLoadingScreen(ctx);
+  const nextFrame = (): Promise<void> => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+  await nextFrame();
+  loading.setProgress(0.15);
+  await nextFrame();
   const sprites = buildSpriteAtlas();
+  loading.setProgress(0.7);
+  await nextFrame();
   // The hand-made course, used when no song was picked; song courses replace it per race
   const defaultTrack = buildDemoTrack();
+  loading.setProgress(1);
+  await loading.finish();
   let track = defaultTrack;
   /** The race's song, when the course was built for it: keeps the finish in step with it */
   let songRace: { id: string; endsAt: number; startedAt: number | null } | null = null;
@@ -974,4 +985,4 @@ function updateDriftEffects(
   }
 }
 
-bootstrap();
+void bootstrap();
