@@ -4,13 +4,7 @@ import { zoneInfo } from './engine/track';
 import type { RouteId } from './types';
 
 /** Fork and zones that are just the junction itself (shown as the fork, not as a biome) */
-const FORK_ZONES = new Set(['fork', 'forestFork', 'beachFork', 'shoreFork']);
-const FORK_NAMES: Partial<Record<RouteId, string>> = {
-  trunk: 'FORK 1',
-  forest: 'FORK 2',
-  beach: 'FORK 3',
-  coast: 'FORK 4',
-};
+const FORK_ZONES = new Set(['fork', 'forestFork', 'beachFork', 'shoreFork', 'ruinsFork', 'woodsFork', 'neonFork']);
 
 /** Biomes along a road, in the order the course first reaches them */
 function biomesOf(route: RouteId): Array<{ name: string; colour: string }> {
@@ -32,7 +26,7 @@ function el(tag: string, className: string, text?: string): HTMLElement {
 }
 
 /** One road: its name, its biomes, and (if it forks) the two roads it leads to */
-function roadNode(route: RouteId): HTMLElement {
+function roadNode(route: RouteId, level = 1): HTMLElement {
   const box = el('div', 'guide-road');
   box.style.setProperty('--road', ROUTE_COLOURS[route]);
   box.appendChild(el('h3', 'guide-road-name', ROUTE_NAMES[route]));
@@ -46,12 +40,12 @@ function roadNode(route: RouteId): HTMLElement {
   const kids = ROUTE_TREE[route];
   if (kids) {
     const fork = el('div', 'guide-fork');
-    fork.appendChild(el('div', 'guide-fork-name', `${FORK_NAMES[route] ?? 'FORK'}: LEFT OR RIGHT`));
+    fork.appendChild(el('div', 'guide-fork-name', `FORK ${level}: LEFT OR RIGHT`));
     const branches = el('div', 'guide-branches');
     for (const side of [kids.left, kids.right]) {
       const branch = el('div', 'guide-branch');
       branch.appendChild(el('div', 'guide-side', side === kids.left ? '◀ LEFT' : 'RIGHT ▶'));
-      branch.appendChild(roadNode(side));
+      branch.appendChild(roadNode(side, level + 1));
       branches.appendChild(branch);
     }
     fork.appendChild(branches);

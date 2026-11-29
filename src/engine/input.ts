@@ -5,6 +5,8 @@ export interface InputCallbacks {
   onToggleScanlines?: () => void;
   onToggleResolution?: () => void;
   onToggleMap?: () => void;
+  /** K: roadside scenery bounces on the beat, or not */
+  onToggleSceneryBounce?: () => void;
   /** G: show / hide the biome and fork guide */
   onToggleGuide?: () => void;
   onRestart?: () => void;
@@ -68,6 +70,8 @@ export class InputController {
         this.callbacks.onToggleResolution?.();
       } else if (event.code === 'KeyG') {
         this.callbacks.onToggleGuide?.();
+      } else if (event.code === 'KeyK') {
+        this.callbacks.onToggleSceneryBounce?.();
       } else if (event.code === 'KeyM') {
         this.callbacks.onToggleMap?.();
       } else if (event.code === 'Enter') {

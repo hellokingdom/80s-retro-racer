@@ -1,19 +1,25 @@
 import { FORK_SEPARATION } from './constants';
 import type { ForkChoice, RoadSegment, RouteId, Track } from '../types';
 
-/** The routes each fork splits into (left, right) */
+/** The routes each fork splits into (left, right). Every road forks three times before it finishes. */
 export const ROUTE_TREE: Partial<Record<RouteId, { left: RouteId; right: RouteId }>> = {
   trunk: { left: 'forest', right: 'beach' },
   forest: { left: 'ruins', right: 'woods' },
   beach: { left: 'neon', right: 'coast' },
   coast: { left: 'desert', right: 'surf' },
+  ruins: { left: 'temple', right: 'autumn' },
+  woods: { left: 'mist', right: 'canyon' },
+  neon: { left: 'downtown', right: 'causeway' },
 };
 
 /** Every route, parents before children */
-export const ALL_ROUTES: RouteId[] = ['trunk', 'forest', 'beach', 'ruins', 'woods', 'neon', 'coast', 'desert', 'surf'];
+export const ALL_ROUTES: RouteId[] = [
+  'trunk', 'forest', 'beach', 'ruins', 'woods', 'neon', 'coast',
+  'temple', 'autumn', 'mist', 'canyon', 'downtown', 'causeway', 'desert', 'surf',
+];
 
 /** Routes that end in a finish line */
-export const FINISH_ROUTES: RouteId[] = ['ruins', 'woods', 'neon', 'desert', 'surf'];
+export const FINISH_ROUTES: RouteId[] = ['temple', 'autumn', 'mist', 'canyon', 'downtown', 'causeway', 'desert', 'surf'];
 
 /** Name shown on the results card */
 export const ROUTE_NAMES: Record<RouteId, string> = {
@@ -24,6 +30,12 @@ export const ROUTE_NAMES: Record<RouteId, string> = {
   woods: 'DEEP FOREST',
   neon: 'NEON CITY',
   coast: 'COAST HIGHWAY',
+  temple: 'LOST TEMPLE',
+  autumn: 'AUTUMN ROADS',
+  mist: 'MISTY HOLLOW',
+  canyon: 'CYPRESS RIDGE',
+  downtown: 'DOWNTOWN',
+  causeway: 'NEON CAUSEWAY',
   desert: 'DESERT HIGHWAY',
   surf: 'SURF COAST',
 };
@@ -37,6 +49,12 @@ export const ROUTE_COLOURS: Record<RouteId, string> = {
   woods: '#1fbf6a',
   neon: '#ff2a85',
   coast: '#6ab7ff',
+  temple: '#ffe27a',
+  autumn: '#ff8a3a',
+  mist: '#3fdc9a',
+  canyon: '#9fe870',
+  downtown: '#ff5fb0',
+  causeway: '#b57aff',
   desert: '#ff9b4a',
   surf: '#9cf0e8',
 };

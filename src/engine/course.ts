@@ -54,10 +54,12 @@ export interface ForkStep {
 }
 
 /**
+ * Every road forks three times before it finishes, so there are eight finishes.
  * main: forest or beach. forest: ancient ruins or deep forest. beach: neon city or the coast
- * highway. shore (on the coast highway): desert or surf coast.
+ * highway. shore (on the coast highway): desert or surf coast. ruins: lost temple or autumn
+ * roads. woods: misty hollow or cypress ridge. neon: downtown or the causeway.
  */
-export type ForkKind = 'main' | 'forest' | 'beach' | 'shore';
+export type ForkKind = 'main' | 'forest' | 'beach' | 'shore' | 'ruins' | 'woods' | 'neon';
 
 export interface FinishStep {
   type: 'finish';
@@ -154,7 +156,7 @@ export const COURSE: CourseLayoutSteps = {
     { type: 'fork', kind: 'forest' }, // ANCIENT RUINS or DEEP FOREST
   ],
 
-  // Forest, left: lost temple ruins (~2,000 to the finish)
+  // Forest, left: lost temple ruins, up to its own fork (~1,300 segments)
   ruins: [
     s('ancientRuins', 30, 80, 30, -2.6, 10),
     s('ancientRuins', 30, 80, 30, 3.0, -8),
@@ -162,17 +164,31 @@ export const COURSE: CourseLayoutSteps = {
     s('ancientRuins', 30, 110, 30, 0, 0), // colonnade straight
     s('ancientRuins', 25, 60, 25, 3.4, -14),
     s('ancientRuins', 30, 80, 30, -2.8, 8),
+    s('ancientRuins', 30, 60, 30, 0, 4), // straight lead-in to the fork
+    { type: 'fork', kind: 'ruins' }, // LOST TEMPLE or AUTUMN ROADS
+  ],
+
+  // Ruins, left: the temple itself (~1,000 to the finish)
+  temple: [
     s('ancientRuins', 30, 80, 30, 2.6, -10),
     s('ancientRuins', 30, 70, 30, -2.4, 6),
+    s('ancientRuins', 30, 100, 30, 0, 0), // processional way
     s('ancientRuins', 30, 80, 30, 3.0, -6),
     s('ancientRuins', 30, 70, 30, -2.2, 4),
-    s('ancientRuins', 30, 90, 30, 2.8, -6),
-    s('ancientRuins', 30, 90, 30, -3.0, 8),
-    s('ancientRuins', 30, 100, 30, 2.2, -4),
     { type: 'finish', zone: 'ancientRuins', lead: 120, runoff: 420 },
   ],
 
-  // Forest, right: deep, misty pine forest (~2,000 to the finish)
+  // Ruins, right: out through the autumn trees (~1,000 to the finish)
+  autumn: [
+    s('autumnRoad', 30, 80, 30, -2.4, 8),
+    s('autumnRoad', 30, 80, 30, 2.8, -8),
+    s('autumnRoad', 30, 110, 30, 0, 2), // leaf-covered straight
+    s('autumnRoad', 30, 80, 30, -3.0, 6),
+    s('autumnRoad', 30, 70, 30, 2.4, -4),
+    { type: 'finish', zone: 'autumnRoad', lead: 120, runoff: 420 },
+  ],
+
+  // Forest, right: deep, misty pine forest, up to its own fork (~1,300 segments)
   woods: [
     s('deepForest', 30, 70, 30, 3.0, 12),
     s('deepForest', 30, 80, 30, -3.4, -10),
@@ -180,14 +196,28 @@ export const COURSE: CourseLayoutSteps = {
     s('deepForest', 30, 120, 30, 0, 0), // misty straight
     s('deepForest', 30, 90, 30, 2.6, -8),
     s('deepForest', 30, 90, 30, -3.0, 8),
-    s('deepForest', 30, 70, 30, -2.6, 14),
-    s('deepForest', 30, 70, 30, 2.4, -14),
-    s('deepForest', 30, 80, 30, -2.8, 10),
-    s('deepForest', 30, 80, 30, 2.2, -4),
-    s('deepForest', 30, 90, 30, -2.6, 6),
-    s('deepForest', 30, 90, 30, 3.0, -8),
-    s('deepForest', 30, 100, 30, -2.0, 4),
+    s('deepForest', 30, 60, 30, 0, 4), // straight lead-in to the fork
+    { type: 'fork', kind: 'woods' }, // MISTY HOLLOW or CYPRESS RIDGE
+  ],
+
+  // Woods, left: deeper into the mist (~1,000 to the finish)
+  mist: [
+    s('deepForest', 30, 80, 30, -2.8, 8),
+    s('deepForest', 30, 70, 30, 2.6, -10),
+    s('deepForest', 30, 100, 30, 0, 0),
+    s('deepForest', 30, 80, 30, -2.4, 6),
+    s('deepForest', 30, 80, 30, 3.0, -4),
     { type: 'finish', zone: 'deepForest', lead: 120, runoff: 420 },
+  ],
+
+  // Woods, right: up onto the cypress ridge (~1,000 to the finish)
+  canyon: [
+    s('cypressCanyon', 25, 60, 25, 3.4, -16),
+    s('cypressCanyon', 25, 60, 25, -3.2, -12),
+    s('cypressCanyon', 25, 90, 25, 0, 4),
+    s('cypressCanyon', 25, 60, 25, 3.0, 8),
+    s('cypressCanyon', 25, 60, 25, -2.6, 6),
+    { type: 'finish', zone: 'cypressCanyon', lead: 120, runoff: 420 },
   ],
 
   // ---- Right: beach, up to its own fork (~2,000 segments) ----
@@ -204,7 +234,7 @@ export const COURSE: CourseLayoutSteps = {
     { type: 'fork', kind: 'beach' }, // NEON CITY or COAST HIGHWAY
   ],
 
-  // Beach, left: into the neon city (~2,000 to the finish)
+  // Beach, left: into the neon city, up to its own fork (~1,300 segments)
   neon: [
     s('neonCity', 20, 60, 20, -2.2, 12),
     s('neonCity', 20, 60, 20, 2.6, -10),
@@ -212,15 +242,28 @@ export const COURSE: CourseLayoutSteps = {
     s('neonCity', 25, 110, 25, 0, 0), // neon boulevard straight
     s('neonCorridor', 20, 60, 20, 2.4, 20), // over the causeway
     s('neonCorridor', 20, 60, 20, -2.2, -22),
+    s('neonCity', 25, 60, 25, 0, 2), // straight lead-in to the fork
+    { type: 'fork', kind: 'neon' }, // DOWNTOWN or NEON CAUSEWAY
+  ],
+
+  // Neon city, left: downtown (~1,000 to the finish)
+  downtown: [
     s('neonCity', 25, 70, 25, 3.0, 6),
     s('neonCity', 25, 70, 25, -2.6, -6),
+    s('neonCity', 25, 100, 25, 0, 0),
     s('neonCity', 25, 80, 25, 2.2, 4),
     s('neonCity', 25, 80, 25, -2.0, -2),
-    s('neonCity', 25, 70, 25, 2.4, 2),
-    s('neonCity', 25, 90, 25, -2.6, -4),
-    s('neonCity', 25, 90, 25, 3.0, 6),
-    s('neonCity', 25, 100, 25, -2.2, -2),
     { type: 'finish', zone: 'neonCity', lead: 120, runoff: 420 },
+  ],
+
+  // Neon city, right: the neon causeway (~1,000 to the finish)
+  causeway: [
+    s('neonCorridor', 20, 60, 20, 2.4, 14),
+    s('neonCorridor', 20, 60, 20, -2.6, -16),
+    s('neonCorridor', 20, 90, 20, 0, 0),
+    s('neonCorridor', 20, 60, 20, 2.2, 10),
+    s('neonCorridor', 20, 60, 20, -2.0, -8),
+    { type: 'finish', zone: 'neonCorridor', lead: 120, runoff: 420 },
   ],
 
   // Beach, right: cliff-top coast highway with a lighthouse, up to its own fork (~1,400)

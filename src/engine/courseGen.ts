@@ -59,14 +59,15 @@ const MAX_RACE_SECONDS = 9 * 60;
 const PHRASE_BARS = 8;
 /**
  * Share of the race on each road that ends in a fork, by how many forks come before it:
- * the shared road, then forest / beach, then the coast highway. Finish routes take the rest.
+ * the shared road, then forest / beach, then ruins / woods / neon / coast highway. Finish routes
+ * take the rest.
  */
 const FORKING_SHARE = [0.22, 0.17, 0.12];
 /**
  * How far the finish can move to match your pace, as shares of the whole expected race:
  * from 60% of it (you're about 35% slower than the autopilot) to 118% (18% faster; flat
  * out at top speed is only about 15% faster than the autopilot).
- * The four finish routes start about half-way, so the line has room to move both ways.
+ * The eight finish routes start about half-way, so the line has room to move both ways.
  */
 const FINISH_EARLIEST = 0.6;
 const FINISH_LATEST = 1.18;
@@ -106,11 +107,25 @@ const ROUTE_ZONES: Record<Exclude<RouteId, 'trunk'>, ZoneId[]> = {
   neon: ['neonCity', 'neonCity', 'neonCorridor'],
   coast: ['coastHighway'],
   desert: ['desert'],
+  temple: ['ancientRuins'],
+  autumn: ['autumnRoad'],
+  mist: ['deepForest'],
+  canyon: ['cypressCanyon'],
+  downtown: ['neonCity'],
+  causeway: ['neonCorridor'],
   surf: ['surfBeach', 'surfBeach', 'miamiBeach'],
 };
 
 /** Which fork (signs and scenery) ends each forking road */
-const FORK_KIND: Partial<Record<RouteId, ForkKind>> = { trunk: 'main', forest: 'forest', beach: 'beach', coast: 'shore' };
+const FORK_KIND: Partial<Record<RouteId, ForkKind>> = {
+  trunk: 'main',
+  forest: 'forest',
+  beach: 'beach',
+  coast: 'shore',
+  ruins: 'ruins',
+  woods: 'woods',
+  neon: 'neon',
+};
 /** Roads that start with a quiet approach road after the first fork */
 const APPROACH: Partial<Record<RouteId, CourseStep>> = { forest: COURSE.forest[0], beach: COURSE.beach[0] };
 

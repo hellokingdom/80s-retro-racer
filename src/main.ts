@@ -132,6 +132,7 @@ function bootstrap(): void {
     raceTime: 0,
     runCount: 0,
     showMap: false,
+    sceneryBounce: false,
     beatPulse: 0,
     beatCount: 0,
     beatIndex: 0,
@@ -282,6 +283,10 @@ function bootstrap(): void {
     onToggleResolution: () => {
       resolution = resolution === 'high' ? 'low' : 'high';
       applyResolution();
+    },
+    onToggleSceneryBounce: () => {
+      state.sceneryBounce = !state.sceneryBounce;
+      showHint(state.sceneryBounce ? 'SCENERY BOUNCE ON' : 'SCENERY BOUNCE OFF');
     },
     onToggleMap: () => {
       state.showMap = !state.showMap;

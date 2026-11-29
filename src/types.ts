@@ -50,6 +50,9 @@ export type RoadsideSpriteKind =
   | 'forkGantryForest'
   | 'forkGantryBeach'
   | 'forkGantryShore'
+  | 'forkGantryRuins'
+  | 'forkGantryWoods'
+  | 'forkGantryNeon'
   | 'startBanner'
   | 'finishBanner'
   | 'beachUmbrella'
@@ -157,7 +160,22 @@ export interface RoadSegment {
  *                     '- coast  -+- desert (Desert Highway)
  *                                '- surf   (Surf Coast)
  */
-export type RouteId = 'trunk' | 'forest' | 'beach' | 'ruins' | 'woods' | 'neon' | 'coast' | 'desert' | 'surf';
+export type RouteId =
+  | 'trunk'
+  | 'forest'
+  | 'beach'
+  | 'ruins'
+  | 'woods'
+  | 'neon'
+  | 'coast'
+  | 'temple'
+  | 'autumn'
+  | 'mist'
+  | 'canyon'
+  | 'downtown'
+  | 'causeway'
+  | 'desert'
+  | 'surf';
 /** Which road to take at a fork */
 export type ForkChoice = 'left' | 'right';
 
@@ -381,6 +399,8 @@ export interface GameState {
   runCount: number;
   /** Full-screen course map toggle */
   showMap: boolean;
+  /** Roadside scenery bounces on the beat (K toggles; off by default) */
+  sceneryBounce: boolean;
   /** 1 on a music beat, decaying to 0 between beats; drives the backdrop pulse */
   beatPulse: number;
   /** Beats so far; seeds the per-beat glitch pattern */

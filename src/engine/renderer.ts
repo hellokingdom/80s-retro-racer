@@ -563,7 +563,10 @@ const sceneryBounceEnergy = (state: GameState): number => {
 };
 const BEAT_PROP_OFFBEAT_SIDE = 0.45;
 /** Overhead signs and banners stay still so they remain readable */
-const STATIC_PROPS: ReadonlySet<string> = new Set(['forkGantry', 'startBanner', 'finishBanner']);
+const STATIC_PROPS: ReadonlySet<string> = new Set([
+  'forkGantry', 'forkGantryForest', 'forkGantryBeach', 'forkGantryShore', 'forkGantryRuins',
+  'forkGantryWoods', 'forkGantryNeon', 'startBanner', 'finishBanner',
+]);
 
 function renderSegmentSprites(
   ctx: CanvasRenderingContext2D,
@@ -573,7 +576,7 @@ function renderSegmentSprites(
 ): void {
   const scale = seg.p1.screen.scale;
   if (scale <= 0) return;
-  const pulse = state.beatPulse * sceneryBounceEnergy(state);
+  const pulse = state.sceneryBounce ? state.beatPulse * sceneryBounceEnergy(state) : 0;
   const leadSide = state.beatCount % 2 === 0 ? -1 : 1;
 
   for (const item of seg.sprites) {

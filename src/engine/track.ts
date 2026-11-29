@@ -34,6 +34,9 @@ export type ZoneId =
   | 'forestFork'
   | 'beachFork'
   | 'shoreFork'
+  | 'ruinsFork'
+  | 'woodsFork'
+  | 'neonFork'
   | 'boardwalk'
   | 'coastHighway'
   | 'surfBeach';
@@ -145,6 +148,24 @@ const ZONES: Record<ZoneId, ZoneStyle> = {
     grassDark: '#cfa96a',
     waterSide: 1,
   },
+  ruinsFork: {
+    id: 'ruinsFork',
+    name: 'RUINS FORK',
+    grassLight: '#5f6b3a',
+    grassDark: '#525c31',
+  },
+  woodsFork: {
+    id: 'woodsFork',
+    name: 'WOODS FORK',
+    grassLight: '#0e3a26',
+    grassDark: '#0a2c1d',
+  },
+  neonFork: {
+    id: 'neonFork',
+    name: 'NEON FORK',
+    grassLight: '#1d1838',
+    grassDark: '#16122c',
+  },
   boardwalk: {
     id: 'boardwalk',
     name: 'BOARDWALK',
@@ -235,7 +256,29 @@ const LOOSE_LAYOUT_ZONES = new Set([
   'FOREST FORK',
   'COAST FORK',
   'SHORE FORK',
+  'RUINS FORK',
+  'WOODS FORK',
+  'NEON FORK',
 ]);
+
+/** Low scrub on the island between the two roads of a fork (default: dry shrub) */
+const ISLAND_SCRUB: Partial<Record<ZoneId, RoadsideSpriteKind>> = {
+  fork: 'bush',
+  forestFork: 'bush',
+  woodsFork: 'bush',
+  neonFork: 'bush',
+  ruinsFork: 'rubble',
+};
+
+/** The fork zone (ground colour, signs, scenery) for each kind of fork */
+const FORK_ZONE_OF_KIND: Partial<Record<ForkKind, ZoneId>> = {
+  forest: 'forestFork',
+  beach: 'beachFork',
+  shore: 'shoreFork',
+  ruins: 'ruinsFork',
+  woods: 'woodsFork',
+  neon: 'neonFork',
+};
 /** After a fork: segments over which full-height scenery fades in, and how long the side
  * facing the other road stays clear (the other road is drawn beside you for ~380) */
 const ENTRY_RAMP = 500;
@@ -362,7 +405,7 @@ class TrackBuilder {
   addForkZone(kind: ForkKind = 'main'): this {
     const startIdx = this.segments.length;
     const zone: ZoneId =
-      kind === 'forest' ? 'forestFork' : kind === 'beach' ? 'beachFork' : kind === 'shore' ? 'shoreFork' : 'fork';
+      FORK_ZONE_OF_KIND[kind] ?? 'fork';
     this.addSection(zone, 0, FORK_LENGTH, 0, 0, 0);
     for (let j = 0; j < FORK_LENGTH; j++) {
       const seg = this.segments[startIdx + j];
@@ -614,6 +657,11 @@ class TrackBuilder {
         return side < 0
           ? { kind: r < 0.5 ? 'bush' : 'dryShrub', offset: 0, scale: 1 }
           : { kind: 'beachUmbrella', offset: 0, scale: 1.1 };
+      case 'ruinsFork':
+        return side < 0 ? { kind: 'ruinFallenColumn', offset: 0, scale: 1.1 } : { kind: 'rubble', offset: 0, scale: 1.1 };
+      case 'woodsFork':
+      case 'neonFork':
+        return { kind: 'bush', offset: 0, scale: 1.05 };
       case 'shoreFork':
         return side < 0
           ? { kind: 'dryShrub', offset: 0, scale: 1.1 }
@@ -930,7 +978,10 @@ class TrackBuilder {
       case 'fork':
       case 'forestFork':
       case 'beachFork':
-      case 'shoreFork': {
+      case 'shoreFork':
+      case 'ruinsFork':
+      case 'woodsFork':
+      case 'neonFork': {
         // Between biomes: only basic low scenery by the road so the split reads clearly,
         // with the big signs overhead saying where each side goes
         const gantry: RoadsideSpriteKind =
@@ -940,7 +991,13 @@ class TrackBuilder {
               ? 'forkGantryBeach'
               : zone.id === 'shoreFork'
                 ? 'forkGantryShore'
-                : 'forkGantry';
+                : zone.id === 'ruinsFork'
+                  ? 'forkGantryRuins'
+                  : zone.id === 'woodsFork'
+                    ? 'forkGantryWoods'
+                    : zone.id === 'neonFork'
+                      ? 'forkGantryNeon'
+                      : 'forkGantry';
         for (let i = start; i < end; i++) {
           const local = i - start;
           const split = FORK_SEPARATION * this.segments[i].fork;
@@ -956,7 +1013,7 @@ class TrackBuilder {
           }
           // Low scrub on the island once there's room between the two roads
           if (split > 1.6 && local % 5 === 0) {
-            this.addSprite(i, { kind: zone.id === 'fork' || zone.id === 'forestFork' ? 'bush' : 'dryShrub', offset: 0, scale: 1 });
+            this.addSprite(i, { kind: ISLAND_SCRUB[zone.id] ?? 'dryShrub', offset: 0, scale: 1 });
           }
         }
         break;
@@ -1383,11 +1440,11 @@ class TrackBuilder {
    */
   private addDeepScenery(): void {
     const NOT_DEEP = new Set<RoadsideSpriteKind>([
-      'forkGantry', 'forkGantryForest', 'forkGantryBeach', 'forkGantryShore', 'startBanner', 'finishBanner',
+      'forkGantry', 'forkGantryForest', 'forkGantryBeach', 'forkGantryShore', 'forkGantryRuins', 'forkGantryWoods', 'forkGantryNeon', 'startBanner', 'finishBanner',
       'chevronLeft', 'chevronRight', 'billboardTurbo', 'billboardSynth', 'billboardBeach', 'column',
       'neonSignArcade', 'neonSignDisco', 'streetLight', 'lighthouse', 'sailboat', 'lifeguardTower',
     ]);
-    const FORK_ZONES = new Set(['THE FORK', 'FOREST FORK', 'COAST FORK', 'SHORE FORK']);
+    const FORK_ZONES = new Set(['THE FORK', 'FOREST FORK', 'COAST FORK', 'SHORE FORK', 'RUINS FORK', 'WOODS FORK', 'NEON FORK']);
     const DEEP_EVERY = 2; // one back-layer prop per this many segments, alternating sides
     const NEAREST = 3.2;
     const SPREAD = 3.6; // deep props sit from NEAREST to NEAREST + SPREAD road half-widths out
