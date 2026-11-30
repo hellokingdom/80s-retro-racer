@@ -1,6 +1,6 @@
 import type { CollectibleKind, RoadsideSpriteKind, SpriteAtlas } from '../types';
 import { AUTUMN_TREE_KINDS, ROAD_SPRITE_WIDTH_RATIO, SCREEN_WIDTH } from '../engine/constants';
-import { buildCarSpriteSet, buildWhiteCarSpriteSet } from './carSprite';
+import { buildCarSpriteSet, buildWhiteCarSpriteSet, TRAFFIC_CAR_CAM_Z } from './carSprite';
 import { buildGreenPorscheSpriteSet } from './porscheSprite';
 
 function createCanvas(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
@@ -2497,7 +2497,7 @@ export function buildSpriteAtlas(): SpriteAtlas {
     moon: createMoonSprite(),
     hills: createHillsSprite(),
     car,
-    trafficCar: buildWhiteCarSpriteSet(car),
+    trafficCar: buildWhiteCarSpriteSet(buildCarSpriteSet(TRAFFIC_CAR_CAM_Z)),
     trafficCarGreen: buildGreenPorscheSpriteSet(),
     props,
     propVariants,

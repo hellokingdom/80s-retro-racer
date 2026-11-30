@@ -668,7 +668,7 @@ export function drawLoadingScreen(ctx: G, progress: number, time: number, fade =
   }
 
   // Loading bar, bottom right
-  const label = progress >= 1 ? 'READY' : `LOADING${'.'.repeat(Math.floor(time * 3) % 4)}`;
+  const label = progress >= 1 ? 'READY' : `LOADING${'.'.repeat(Math.max(0, Math.floor(time * 3) % 4))}`;
   const barX = 236;
   const barW = 70;
   const textY = 158;
@@ -710,8 +710,10 @@ export function startLoadingScreen(ctx: G): { setProgress: (p: number) => void; 
   let last = start;
 
   const frame = (now: number): void => {
-    const t = (now - start) / 1000;
-    const dt = Math.min(0.1, (now - last) / 1000);
+    // A frame's timestamp can be slightly earlier than the performance.now() taken when the
+    // screen started, so never let the clock go below zero
+    const t = Math.max(0, (now - start) / 1000);
+    const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
     last = now;
     // The bar never fills faster than the minimum show time allows
     const cap = Math.min(target, t / MIN_SHOW);

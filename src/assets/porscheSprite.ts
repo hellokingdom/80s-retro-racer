@@ -6,6 +6,7 @@ import {
   drawQuad,
   drawWheel3D,
   makeProjector,
+  TRAFFIC_CAR_CAM_Z,
 } from './carSprite';
 import type { CarAnchors, CarSpriteSet, Vec2, Vec3 } from './carSprite';
 
@@ -83,7 +84,7 @@ function renderPorscheAngle(
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Could not initialize Porsche sprite 2D context');
 
-  const proj = makeProjector(yawRad);
+  const proj = makeProjector(yawRad, TRAFFIC_CAR_CAM_Z);
   const P = (x: number, y: number, z: number): Vec2 =>
     proj({ x, y: y > SILL_Y ? SILL_Y + (y - SILL_Y) * BODY_HEIGHT_STRETCH : y, z } as Vec3);
   const exposedSide: -1 | 1 = yawRad >= 0 ? 1 : -1;

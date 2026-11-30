@@ -42,7 +42,16 @@ export interface Vec2 {
  *  yawRad > 0 rotates nose RIGHT (+X) and tail LEFT (-X), exposing the RIGHT flank.
  *  yawRad < 0 rotates nose LEFT (-X) and tail RIGHT (+X), exposing the LEFT flank.
  */
-export function makeProjector(yawRad: number): (p: Vec3) => Vec2 {
+/** Camera distance behind the player's car sprite (close, strong perspective) */
+export const PLAYER_CAR_CAM_Z = -265;
+/**
+ * Camera distance for traffic sprites. Traffic is seen from much further away, so a flatter
+ * perspective is closer to the truth: the front of the car isn't shrunk behind the rear, and
+ * the flank and front wheels come into view as the car turns.
+ */
+export const TRAFFIC_CAR_CAM_Z = -900;
+
+export function makeProjector(yawRad: number, camZ = PLAYER_CAR_CAM_Z): (p: Vec3) => Vec2 {
   const cosY = Math.cos(yawRad);
   const sinY = Math.sin(yawRad);
 
@@ -54,8 +63,8 @@ export function makeProjector(yawRad: number): (p: Vec3) => Vec2 {
   // Pivot slightly behind center (around rear-mid engine balance) so tail kicks out authentically
   const pivotZ = -12;
   const camY = 26;
-  const camZ = -265;
-  const focal = 390;
+  // Focal length scaled with camera distance so the tail stays the same size on screen
+  const focal = 390 * ((-70 - camZ) / (-70 - PLAYER_CAR_CAM_Z));
   const originX = CAR_CANVAS_WIDTH / 2;
   const originY = 90;
 
@@ -226,6 +235,7 @@ export function drawWheel3D(
 function renderCarAngle(
   yawRad: number,
   wheelFrame: 0 | 1,
+  camZ: number,
 ): { canvas: HTMLCanvasElement; anchors: CarAnchors } {
   const canvas = document.createElement('canvas');
   canvas.width = CAR_CANVAS_WIDTH;
@@ -235,7 +245,7 @@ function renderCarAngle(
     throw new Error('Could not initialize car sprite 2D context');
   }
 
-  const proj = makeProjector(yawRad);
+  const proj = makeProjector(yawRad, camZ);
   const absYaw = Math.abs(yawRad);
   const exposedSide: -1 | 1 = yawRad >= 0 ? 1 : -1;
   const showSide = absYaw > 0.035;
@@ -812,15 +822,15 @@ function renderCarAngle(
 }
 
 /** Pre-bakes all 17 smooth 3D yaw angles × 2 wheel tread frames once at startup */
-export function buildCarSpriteSet(): CarSpriteSet {
+export function buildCarSpriteSet(camZ = PLAYER_CAR_CAM_Z): CarSpriteSet {
   const frames: Array<[HTMLCanvasElement, HTMLCanvasElement]> = [];
   const anchors: CarAnchors[] = [];
 
   for (let i = 0; i < CAR_YAW_STEPS; i++) {
     const t = (i / (CAR_YAW_STEPS - 1)) * 2 - 1; // -1..+1
     const yawRad = t * CAR_MAX_YAW_RAD;
-    const f0 = renderCarAngle(yawRad, 0);
-    const f1 = renderCarAngle(yawRad, 1);
+    const f0 = renderCarAngle(yawRad, 0, camZ);
+    const f1 = renderCarAngle(yawRad, 1, camZ);
     frames.push([f0.canvas, f1.canvas]);
     anchors.push(f0.anchors);
   }
