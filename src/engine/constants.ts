@@ -38,17 +38,40 @@ export const BRAKING = -MAX_SPEED * 1.1;
 export const DECEL = -MAX_SPEED / 5.5;
 export const OFF_ROAD_DECEL = -MAX_SPEED / 2.2;
 export const OFF_ROAD_LIMIT = MAX_SPEED / 3.6;
-export const CENTRIFUGAL_FORCE = 0.34;
+/**
+ * How hard bends push the car outward (road half-widths per second, per unit of curve, at
+ * top speed). Steering alone (STEER_SPEED) holds bends up to a curve of about 3.6 flat out;
+ * sharper ones need a lift, a brake, or a drift.
+ */
+export const CENTRIFUGAL_FORCE = 0.62;
 export const STEER_SPEED = 2.25;
 
-/** Arcade drifting & mini-turbo tuning */
+/** Arcade drifting & mini-turbo tuning (Mario Kart style) */
 export const DRIFT_MIN_SPEED_RATIO = 0.42;
 export const DRIFT_STEER_MULT = 1.38;
-export const DRIFT_CENTRIFUGAL_MULT = 0.62; // Drifting bites into curves better than raw grip
+/** Drifting cancels most of the outward push, so a drift holds a line grip can't */
+export const DRIFT_CENTRIFUGAL_MULT = 0.3;
 export const DRIFT_DRAG = -MAX_SPEED / 18; // Slight speed scrub while sliding
-export const DRIFT_CHARGE_RATE = 0.85; // Seconds to full charge ≈ 1.15s
-export const DRIFT_BOOST_THRESHOLD = 0.55; // Minimum charge required for exit mini-turbo
-export const DRIFT_BOOST_DURATION = 1.05; // Seconds of boost burst
+/** Charge per second (scaled 0.65x neutral to 1.3x steering into the drift) */
+export const DRIFT_CHARGE_RATE = 0.6;
+/**
+ * Mini-turbo levels, like Mario Kart's blue / orange / pink sparks: hold the drift longer
+ * (and steer into it to charge faster) for a longer boost on release.
+ */
+export const DRIFT_LEVELS: ReadonlyArray<{ charge: number; boost: number; colour: string; name: string }> = [
+  { charge: 0.35, boost: 0.55, colour: '#2cf6ff', name: 'TURBO' },
+  { charge: 0.7, boost: 1.0, colour: '#ff9a2e', name: 'SUPER' },
+  { charge: 1.0, boost: 1.6, colour: '#ff2a85', name: 'ULTRA' },
+];
+/** Minimum charge for any mini-turbo */
+export const DRIFT_BOOST_THRESHOLD = DRIFT_LEVELS[0].charge;
+
+/** Highest mini-turbo level reached at this charge (0 = none yet) */
+export function driftLevel(charge: number): number {
+  let level = 0;
+  for (let i = 0; i < DRIFT_LEVELS.length; i++) if (charge >= DRIFT_LEVELS[i].charge - 1e-6) level = i + 1;
+  return level;
+}
 
 /**
  * Sky over a race: full day until this share of the way to the finish, then the sun sets

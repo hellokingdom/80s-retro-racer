@@ -344,6 +344,8 @@ export interface GameState {
   driftCharge: number;
   /** Remaining post-drift mini-turbo boost duration in seconds */
   boostTimer: number;
+  /** Length of the current mini-turbo when it started (for the HUD bar) */
+  boostDuration: number;
   /** Whether brake lights should illuminate */
   isBraking: boolean;
   /** Traffic cars on the course */

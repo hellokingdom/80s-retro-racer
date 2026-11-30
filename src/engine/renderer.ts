@@ -15,7 +15,8 @@ import {
   CAR_WIDTH_SCALE,
   COUNTDOWN_SECONDS,
   DRAW_DISTANCE,
-  DRIFT_BOOST_THRESHOLD,
+  DRIFT_LEVELS,
+  driftLevel,
   FORK_SEPARATION,
   MAX_SPEED,
   PLAYER_Z,
@@ -2356,21 +2357,24 @@ function renderHud(
   ctx.fillRect(barX, barY, barW, barH)
 
   if (state.boostTimer > 0) {
-    const ratio = clamp(state.boostTimer / 1.05, 0, 1)
+    const ratio = clamp(state.boostTimer / Math.max(0.01, state.boostDuration), 0, 1)
     ctx.fillStyle =
       Math.floor(state.time * 18) % 2 === 0 ? '#ffe96b' : '#ff2a85'
     ctx.fillRect(barX, barY, Math.round(barW * ratio), barH)
     ctx.fillStyle = '#0d0424'
     ctx.fillText('TURBO!', barX + 56, 22)
   } else {
+    // Charge bar coloured by mini-turbo level, with a tick at each level
     const ratio = state.driftCharge
-    const ready = ratio >= DRIFT_BOOST_THRESHOLD
-    ctx.fillStyle = ready ? '#ff2a85' : '#2cf6ff'
+    const level = driftLevel(ratio)
+    ctx.fillStyle = level > 0 ? DRIFT_LEVELS[level - 1].colour : 'rgba(232, 228, 247, 0.75)'
     ctx.fillRect(barX, barY, Math.round(barW * ratio), barH)
     ctx.fillStyle = '#fff'
-    ctx.fillRect(barX + Math.round(barW * DRIFT_BOOST_THRESHOLD), barY, 2, barH)
-    ctx.fillStyle = ready ? '#ffe96b' : 'rgba(243, 234, 255, 0.82)'
-    ctx.fillText(ready ? 'RELEASE!' : 'DRIFT', barX + 8, 22)
+    for (const l of DRIFT_LEVELS) {
+      if (l.charge < 1) ctx.fillRect(barX + Math.round(barW * l.charge), barY, 2, barH)
+    }
+    ctx.fillStyle = level > 0 ? '#0d0424' : 'rgba(243, 234, 255, 0.82)'
+    ctx.fillText(level > 0 ? DRIFT_LEVELS[level - 1].name : 'DRIFT', barX + 8, 22)
   }
 
   // Autopilot / Manual status badge

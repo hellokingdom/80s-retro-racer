@@ -113,7 +113,7 @@ const COAST_APPROACH: ApproachStep = {
   sea: { side: 1, from: 150, to: 430, farEdge: 18 },
 };
 
-export const COURSE: CourseLayoutSteps = {
+const HAND_COURSE: CourseLayoutSteps = {
   // ---- Shared road: start grid to the first fork (~2,900 segments) ----
   trunk: [
     s('oceanDrive', 0, 120, 0, 0, 0), // start straight
@@ -297,3 +297,31 @@ export const COURSE: CourseLayoutSteps = {
     { type: 'finish', zone: 'surfBeach', lead: 120, runoff: 420 },
   ],
 };
+
+/** Bends at least this sharp become hairpins */
+const HAIRPIN_FROM = 3.0;
+/** How much sharper they get. The turn angle stays the same, so the bend gets shorter. */
+const HAIRPIN_TIGHTEN = 1.8;
+
+/**
+ * Turns the sharpest bends into hairpins: the same turn in a shorter, tighter curve, then a
+ * straight for the rest of the section, so every road keeps its length and direction.
+ */
+function tightenSharpBends(steps: CourseStep[]): CourseStep[] {
+  return steps.flatMap((step): CourseStep[] => {
+    if (step.type !== 'section' || Math.abs(step.curve) < HAIRPIN_FROM) return [step];
+    const length = step.enter + step.hold + step.leave;
+    const enter = Math.round(step.enter / HAIRPIN_TIGHTEN);
+    const leave = Math.round(step.leave / HAIRPIN_TIGHTEN);
+    const hold = Math.round(step.hold / HAIRPIN_TIGHTEN);
+    const rest = length - enter - hold - leave;
+    return [
+      { ...step, enter, hold, leave, curve: step.curve * HAIRPIN_TIGHTEN },
+      ...(rest > 0 ? [s(step.zone, 0, rest, 0, 0, 0)] : []),
+    ];
+  });
+}
+
+export const COURSE: CourseLayoutSteps = Object.fromEntries(
+  Object.entries(HAND_COURSE).map(([id, steps]) => [id, tightenSharpBends(steps)]),
+) as CourseLayoutSteps;

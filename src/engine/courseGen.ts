@@ -76,6 +76,18 @@ const RUNOFF = 420;
 /** Fork and branch approach lengths in segments (fixed by track.ts and course.ts) */
 const FORK_SEGMENTS = 450;
 const MAX_CURVE = 4.8;
+/**
+ * Hairpins: some bends turn further in a much shorter stretch, too sharp to take flat out on
+ * grip alone (see CENTRIFUGAL_FORCE), so you drift or brake. More of them in energetic songs.
+ */
+const HAIRPIN_CHANCE = 0.18;
+const HAIRPIN_CHANCE_ENERGY = 0.17;
+/** Hairpin sharpness range (curve units; the straight out of it fills the rest of the section) */
+const HAIRPIN_MIN_CURVE = 5.2;
+const HAIRPIN_MAX_CURVE = 7;
+/** How far a hairpin tries to turn; the heading limit usually caps it at 90-105° */
+const HAIRPIN_DEGREES_MIN = 120;
+const HAIRPIN_DEGREES_RANGE = 40;
 const MIN_CURVE = 0.3;
 /**
  * How far each bend turns, in degrees: gentle songs about 45°, high-energy songs up to
@@ -208,20 +220,26 @@ class SectionWriter {
 
       // Calmer songs have more straights
       const straight = this.rand() < 0.12 - 0.08 * this.energy;
+      const hairpin = !straight && this.rand() < HAIRPIN_CHANCE + HAIRPIN_CHANCE_ENERGY * this.energy;
       // Energetic songs pack each bend into a shorter, sharper curve followed by a straight;
       // calm songs sweep gently through the whole section
-      const bendLen = straight ? len : Math.max(Math.round(len * (1 - BEND_SQUEEZE * this.energy)), 40);
-      const straightLen = len - bendLen;
+      let bendLen = straight ? len : Math.max(Math.round(len * (1 - BEND_SQUEEZE * this.energy)), 40);
 
       // Size the curve so the bend turns its target angle over its length
-      const degrees = (BEND_DEGREES_MIN + BEND_DEGREES_RANGE * this.energy) * (0.8 + this.rand() * 0.4);
+      const degrees = hairpin
+        ? HAIRPIN_DEGREES_MIN + HAIRPIN_DEGREES_RANGE * this.rand()
+        : (BEND_DEGREES_MIN + BEND_DEGREES_RANGE * this.energy) * (0.8 + this.rand() * 0.4);
       const units = (degrees * Math.PI) / 180 / TURN_PER_CURVE;
-      const span = bendLen * (2 / 3); // curve units turned = curve x this (ease in/out count a third)
-      let turn = Math.min(MAX_CURVE, Math.max(MIN_CURVE, units / span)) * span;
+      let span = bendLen * (2 / 3); // curve units turned = curve x this (ease in/out count a third)
+      let turn = hairpin ? units : Math.min(MAX_CURVE, Math.max(MIN_CURVE, units / span)) * span;
       // Alternate left/right, but never let the road point more than HEADING_LIMIT away from
       // straight ahead: it snakes forward instead of looping back on itself
       let sign = -this.lastSign;
-      if (Math.abs(this.heading + sign * turn) > HEADING_LIMIT) {
+      if (hairpin) {
+        // Swing across: turn away from the side the road points to, as far as the limit allows
+        if (Math.abs(this.heading) > 1) sign = this.heading > 0 ? -1 : 1;
+        turn = Math.min(turn, Math.abs(this.heading) + HEADING_LIMIT);
+      } else if (Math.abs(this.heading + sign * turn) > HEADING_LIMIT) {
         if (Math.abs(this.heading - sign * turn) <= HEADING_LIMIT) {
           sign = -sign;
         } else {
@@ -229,7 +247,17 @@ class SectionWriter {
           turn = Math.min(turn, Math.abs(this.heading) + HEADING_LIMIT * 0.5);
         }
       }
-      const sharpness = Math.min(MAX_CURVE, turn / span);
+      let sharpness: number;
+      if (hairpin) {
+        // Hairpins are set by how sharp they are: the bend is as short as that needs
+        sharpness = HAIRPIN_MIN_CURVE + (HAIRPIN_MAX_CURVE - HAIRPIN_MIN_CURVE) * this.rand();
+        bendLen = Math.min(len, Math.max(40, Math.round((turn / sharpness) * 1.5)));
+        span = bendLen * (2 / 3);
+        sharpness = Math.min(HAIRPIN_MAX_CURVE, turn / span);
+      } else {
+        sharpness = Math.min(MAX_CURVE, turn / span);
+      }
+      const straightLen = len - bendLen;
       const curve = straight ? 0 : sign * sharpness;
       if (!straight) this.lastSign = sign;
 

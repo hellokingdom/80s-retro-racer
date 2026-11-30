@@ -20,8 +20,8 @@ import {
   COUNTDOWN_SECONDS,
   DECEL,
   DRAW_DISTANCE,
-  DRIFT_BOOST_DURATION,
-  DRIFT_BOOST_THRESHOLD,
+  DRIFT_LEVELS,
+  driftLevel,
   DRIFT_CENTRIFUGAL_MULT,
   DRIFT_CHARGE_RATE,
   DRIFT_DRAG,
@@ -115,6 +115,7 @@ async function bootstrap(): Promise<void> {
     visualYawVel: 0,
     driftCharge: 0,
     boostTimer: 0,
+    boostDuration: 0,
     isBraking: false,
     traffic: [],
     score: 0,
@@ -183,7 +184,7 @@ async function bootstrap(): Promise<void> {
   // Which song the beat clock's tempo belongs to
   let tempoTrackId = '';
   const spotify = new SpotifyNowPlaying();
-  void spotify.start();
+  const spotifyReady = spotify.start();
   const musicSelect = new MusicSelect();
 
   /** Seconds of expected pace blended into the average early in the race */
@@ -272,6 +273,11 @@ async function bootstrap(): Promise<void> {
     state.phaseTime = 0;
   };
   if (spotify.signedIn) toGrid(true);
+  // Coming back from Spotify sign-in, the session only exists once the redirect has been
+  // exchanged for tokens, so open SELECT MUSIC then rather than needing a reload
+  void spotifyReady.then(() => {
+    if (spotify.signedIn && state.phase !== 'select') toGrid(true);
+  }).catch(() => {});
   const showHint = (text: string): void => {
     state.music.hint = text;
     state.music.hintAge = 0;
@@ -625,25 +631,22 @@ function stepSimulation(
     state.steerAmount = 0;
   }
 
-  // --- 2. Drift State Machine (Manual Handbrake OR High-Speed Auto-Slide) ---
-  const highSpeedCurveSlide =
-    !offRoad &&
-    speedRatio > 0.76 &&
-    Math.abs(currentSegment.curve) > 2.2 &&
-    Math.abs(state.steerAmount) > 0.65 &&
-    Math.sign(state.steerAmount) === Math.sign(currentSegment.curve);
-
+  // --- 2. Drift State Machine (hold drift + a direction; release for a mini-turbo) ---
+  // Drifting is only ever on the drift button: it's the way through the sharp bends
   const canDrift = !offRoad && speedRatio >= DRIFT_MIN_SPEED_RATIO;
 
   if (state.driftDir === 0) {
-    if (canDrift && (wantsDrift || highSpeedCurveSlide) && Math.abs(state.steerAmount) > 0.22) {
+    if (canDrift && wantsDrift && Math.abs(state.steerAmount) > 0.22) {
       state.driftDir = state.steerAmount > 0 ? 1 : -1;
     }
   } else {
-    const keepDrifting = canDrift && (wantsDrift || highSpeedCurveSlide);
-    if (!keepDrifting) {
-      if (state.driftCharge >= DRIFT_BOOST_THRESHOLD) {
-        state.boostTimer = DRIFT_BOOST_DURATION;
+    if (!(canDrift && wantsDrift)) {
+      // Released on the road: boost by the mini-turbo level reached. Sliding off the
+      // road loses the charge.
+      const level = canDrift ? driftLevel(state.driftCharge) : 0;
+      if (level > 0) {
+        state.boostTimer = DRIFT_LEVELS[level - 1].boost;
+        state.boostDuration = state.boostTimer;
       }
       state.driftDir = 0;
       state.driftCharge = 0;
@@ -917,17 +920,19 @@ function updateDriftEffects(
       }
     }
 
-    if (state.driftCharge > 0.25) {
-      const charged = state.driftCharge >= DRIFT_BOOST_THRESHOLD;
-      const sparkCount = charged ? 3 : 1;
+    if (state.driftCharge > 0.15) {
+      // Spark colour shows the mini-turbo level: white while charging, then blue, orange, pink
+      const level = driftLevel(state.driftCharge);
+      const charged = level > 0;
+      const sparkCount = level + 1;
       const [outerX, outerY] =
         state.visualYaw > 0 ? [leftWheelX, leftWheelY] : [rightWheelX, rightWheelY];
       for (let s = 0; s < sparkCount; s++) {
         const sparkColor = charged
-          ? Math.random() > 0.45
-            ? '#ffe96b'
-            : '#ff2a85'
-          : '#2cf6ff';
+          ? Math.random() > 0.3
+            ? DRIFT_LEVELS[level - 1].colour
+            : '#ffe96b'
+          : '#e8e4f7';
         state.particles.push({
           x: outerX + (Math.random() - 0.5) * 10,
           y: outerY - 2,
