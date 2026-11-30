@@ -1,15 +1,18 @@
 import {
   autoDetectRenderer,
+  Buffer,
+  BufferUsage,
   CanvasSource,
   Color,
   Container,
-  FillGradient,
+  Geometry,
+  GlProgram,
   Graphics,
   ImageSource,
   Matrix,
-  Rectangle,
+  Mesh,
   RenderTexture,
-  Sprite,
+  Shader,
   Texture,
 } from 'pixi.js';
 import type { BLEND_MODES, Renderer, TextureSource } from 'pixi.js';
@@ -68,6 +71,10 @@ export interface GpuContext extends DrawContext {
   copyScreen(): ScreenCopy;
   /** Draws part of a screen copy, like drawImage's 9-argument form */
   drawCopy(copy: ScreenCopy, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number): void;
+  /** Solid fill from 0-255 channels and 0-1 alpha, without building a colour string */
+  fillRGBA(r: number, g: number, b: number, a: number): void;
+  /** Fills a convex four-cornered shape with the current fill, without building a path */
+  fillQuad(x0: number, y0: number, x1: number, y1: number, x2: number, y2: number, x3: number, y3: number): void;
   /** Draws an image multiplied by a colour (e.g. 0xff0000 keeps only its red channel) */
   drawTinted(image: ScreenCopy | HTMLCanvasElement, tint: number, dx: number, dy: number, dw: number, dh: number): void;
 }
@@ -99,16 +106,6 @@ interface Gradient extends CanvasGradient {
   stops: Array<{ offset: number; color: string }>;
 }
 
-/** Width of baked gradient textures */
-const GRADIENT_SIZE = 256;
-
-interface TextEntry {
-  texture: Texture;
-  /** Where the text's anchor point (x, y in fillText) sits inside the texture */
-  ox: number;
-  oy: number;
-  width: number;
-}
 
 interface DrawState {
   fillStyle: string | CanvasGradient | CanvasPattern;
@@ -125,23 +122,280 @@ interface DrawState {
   matrix: Matrix;
 }
 
-const MAX_TEXT_ENTRIES = 1500;
-const MAX_FRAMES_PER_IMAGE = 4000;
 const MAX_COLOURS = 4000;
+/** Quads per batch: 4 vertices each, indexed with 16-bit indices */
+const MAX_QUADS = 16383;
+/** Atlas pages for glyphs and packed sprites */
+const GLYPH_PAGE = 1024;
+const SPRITE_PAGE = 2048;
+/** Sprites bigger than this keep their own texture (the road sprites, 800 wide, fit) */
+const PACK_MAX_W = 1024;
+const PACK_MAX_H = 512;
+/** Baked gradient textures: a strip for linear ones, a square for radial ones */
+const LINEAR_SIZE = 256;
+const RADIAL_SIZE = 128;
+/** uv.x below this means "solid colour, don't sample" */
+const SOLID = -1;
+
+/** Textures one batch can sample (WebGL guarantees at least 8 per draw) */
+const SLOTS = 8;
+
+const QUAD_VERTEX = /* glsl */ `
+in vec2 aPosition;
+in vec2 aUV;
+in vec4 aColor;
+in float aTex;
+out vec2 vUV;
+out vec4 vColor;
+out float vTex;
+uniform mat3 uProjectionMatrix;
+uniform mat3 uWorldTransformMatrix;
+uniform mat3 uTransformMatrix;
+void main(void) {
+  mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
+  gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
+  vUV = aUV;
+  vColor = aColor;
+  vTex = aTex;
+}`;
+
+const QUAD_FRAGMENT = /* glsl */ `
+in vec2 vUV;
+in vec4 vColor;
+in float vTex;
+${Array.from({ length: 8 }, (_, i) => `uniform sampler2D uTex${i};`).join('\n')}
+out vec4 finalColor;
+void main(void) {
+  vec4 t;
+  if (vUV.x < -0.5) t = vec4(1.0);
+${Array.from({ length: 8 }, (_, i) => `  else if (vTex < ${i}.5) t = texture(uTex${i}, vUV);`).join('\n')}
+  else t = vec4(1.0);
+  finalColor = t * vColor;
+}`;
+
+/** fillStyle set from numbers (see fillRGBA), so hot loops don't build colour strings */
+class NumericFill {
+  r = 0;
+  g = 0;
+  b = 0;
+  a = 1;
+}
+
+/** Stand-in for a sprite canvas once it's been copied into a packed atlas page */
+class PackedImage {
+  constructor(
+    readonly width: number,
+    readonly height: number,
+    readonly source: TextureSource,
+    readonly x: number,
+    readonly y: number,
+  ) {}
+}
+
+/** Rows of rectangles, left to right, top to bottom */
+class ShelfPacker {
+  private x = 0;
+  private y = 0;
+  private rowH = 0;
+  constructor(private readonly size: number) {}
+  add(w: number, h: number): { x: number; y: number } | null {
+    if (w > this.size || h > this.size) return null;
+    if (this.x + w > this.size) {
+      this.x = 0;
+      this.y += this.rowH;
+      this.rowH = 0;
+    }
+    if (this.y + h > this.size) return null;
+    const at = { x: this.x, y: this.y };
+    this.x += w;
+    this.rowH = Math.max(this.rowH, h);
+    return at;
+  }
+}
+
+interface Glyph {
+  page: GlyphPage;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** The glyph's origin (pen position on the baseline) inside its box */
+  ox: number;
+  oy: number;
+  advance: number;
+}
+
+interface GlyphPage {
+  canvas: HTMLCanvasElement;
+  g: CanvasRenderingContext2D;
+  source: CanvasSource;
+  packer: ShelfPacker;
+  dirty: boolean;
+}
+
+interface BakedGradient {
+  source: TextureSource;
+  frame: number;
+}
+
+let indexBuffer: Buffer | null = null;
+/** Two triangles per quad, shared by every batch */
+function quadIndices(): Buffer {
+  if (!indexBuffer) {
+    const data = new Uint16Array(MAX_QUADS * 6);
+    for (let q = 0, v = 0, i = 0; q < MAX_QUADS; q++, v += 4) {
+      data[i++] = v;
+      data[i++] = v + 1;
+      data[i++] = v + 2;
+      data[i++] = v;
+      data[i++] = v + 2;
+      data[i++] = v + 3;
+    }
+    indexBuffer = new Buffer({ data, usage: BufferUsage.INDEX | BufferUsage.COPY_DST });
+  }
+  return indexBuffer;
+}
 
 /**
- * Canvas-2D-style drawing on the GPU with PixiJS. Each draw call becomes a pooled Pixi
- * object (a Graphics run for shapes, a Sprite for images and text) in draw order. The frame
- * is sent to the GPU in one go once the current task's drawing is done (a microtask), so
- * callers draw exactly as they would on a canvas.
+ * A run of textured or solid quads drawn in one draw call: one texture (any number of
+ * solid-colour quads mix in), one blend mode. Vertices are already in screen space.
+ */
+class QuadBatch {
+  readonly mesh: Mesh<Geometry, Shader>;
+  /** Textures this batch samples, by slot */
+  readonly sources: TextureSource[] = [];
+  blend: BLEND_MODES = 'normal';
+  quads = 0;
+  private pos: Float32Array;
+  private uv: Float32Array;
+  private col: Float32Array;
+  private tex: Float32Array;
+  private readonly geometry: Geometry;
+  private readonly shader: Shader;
+
+  constructor(program: GlProgram) {
+    const capacity = 256;
+    this.pos = new Float32Array(capacity * 8);
+    this.uv = new Float32Array(capacity * 8);
+    this.col = new Float32Array(capacity * 16);
+    this.tex = new Float32Array(capacity * 4);
+    this.geometry = new Geometry({
+      attributes: {
+        aPosition: { buffer: this.pos, format: 'float32x2' },
+        aUV: { buffer: this.uv, format: 'float32x2' },
+        aColor: { buffer: this.col, format: 'float32x4' },
+        aTex: { buffer: this.tex, format: 'float32' },
+      },
+      indexBuffer: quadIndices(),
+    });
+    const resources: Record<string, TextureSource> = {};
+    for (let i = 0; i < SLOTS; i++) resources[`uTex${i}`] = Texture.WHITE.source;
+    this.shader = new Shader({ glProgram: program, resources });
+    this.mesh = new Mesh({ geometry: this.geometry, shader: this.shader });
+  }
+
+  reset(blend: BLEND_MODES): void {
+    this.quads = 0;
+    this.sources.length = 0;
+    this.blend = blend;
+    this.mesh.blendMode = blend;
+  }
+
+  get full(): boolean {
+    return this.quads >= MAX_QUADS;
+  }
+
+  /** Slot for a texture in this batch (adding it if there's room), or -1 */
+  slotOf(source: TextureSource): number {
+    const i = this.sources.indexOf(source);
+    if (i >= 0) return i;
+    if (this.sources.length >= SLOTS) return -1;
+    this.sources.push(source);
+    return this.sources.length - 1;
+  }
+
+  /** Texture slot for the next quad pushed */
+  slot = 0;
+
+  /** Corners in order (top-left, top-right, bottom-right, bottom-left), colour premultiplied */
+  push(
+    x0: number, y0: number, x1: number, y1: number, x2: number, y2: number, x3: number, y3: number,
+    u0: number, v0: number, u1: number, v1: number, u2: number, v2: number, u3: number, v3: number,
+    r: number, g: number, b: number, a: number,
+  ): void {
+    if (this.quads * 8 >= this.pos.length) this.grow();
+    const p = this.quads * 8;
+    const pos = this.pos;
+    pos[p] = x0; pos[p + 1] = y0; pos[p + 2] = x1; pos[p + 3] = y1;
+    pos[p + 4] = x2; pos[p + 5] = y2; pos[p + 6] = x3; pos[p + 7] = y3;
+    const uv = this.uv;
+    uv[p] = u0; uv[p + 1] = v0; uv[p + 2] = u1; uv[p + 3] = v1;
+    uv[p + 4] = u2; uv[p + 5] = v2; uv[p + 6] = u3; uv[p + 7] = v3;
+    const col = this.col;
+    const ra = r * a;
+    const ga = g * a;
+    const ba = b * a;
+    for (let c = this.quads * 16, k = 0; k < 4; k++, c += 4) {
+      col[c] = ra; col[c + 1] = ga; col[c + 2] = ba; col[c + 3] = a;
+    }
+    const t = this.quads * 4;
+    const slot = this.slot;
+    this.tex[t] = slot; this.tex[t + 1] = slot; this.tex[t + 2] = slot; this.tex[t + 3] = slot;
+    this.quads += 1;
+  }
+
+  private grow(): void {
+    const capacity = Math.min(MAX_QUADS, (this.pos.length / 8) * 2);
+    const pos = new Float32Array(capacity * 8);
+    const uv = new Float32Array(capacity * 8);
+    const col = new Float32Array(capacity * 16);
+    const tex = new Float32Array(capacity * 4);
+    pos.set(this.pos);
+    uv.set(this.uv);
+    col.set(this.col);
+    tex.set(this.tex);
+    this.pos = pos;
+    this.uv = uv;
+    this.col = col;
+    this.tex = tex;
+    this.geometry.getBuffer('aPosition').data = pos;
+    this.geometry.getBuffer('aUV').data = uv;
+    this.geometry.getBuffer('aColor').data = col;
+    this.geometry.getBuffer('aTex').data = tex;
+  }
+
+  /** Sends this frame's quads to the GPU (only the part in use) */
+  upload(): void {
+    const n = this.quads;
+    this.geometry.getBuffer('aPosition').setDataWithSize(this.pos, n * 8, true);
+    this.geometry.getBuffer('aUV').setDataWithSize(this.uv, n * 8, true);
+    this.geometry.getBuffer('aColor').setDataWithSize(this.col, n * 16, true);
+    this.geometry.getBuffer('aTex').setDataWithSize(this.tex, n * 4, true);
+    this.geometry.indexCount = n * 6;
+    const resources = this.shader.resources;
+    for (let i = 0; i < SLOTS; i++) {
+      const source = this.sources[i] ?? Texture.WHITE.source;
+      if (resources[`uTex${i}`] !== source) resources[`uTex${i}`] = source;
+    }
+  }
+}
+
+/**
+ * Canvas-2D-style drawing on the GPU with PixiJS. Images, solid rectangles, simple
+ * polygons, gradient fills and text all become quads in batches drawn with one custom
+ * shader, one draw call per run of the same texture and blend mode. Curves and outlines
+ * use Pixi Graphics. The frame is sent to the GPU once the current task's drawing is done
+ * (a microtask), so callers draw exactly as they would on a canvas.
  */
 export class PixiContext implements GpuContext {
   private readonly stage = new Container();
   private items: Container[] = [];
+  private readonly program = new GlProgram({ vertex: QUAD_VERTEX, fragment: QUAD_FRAGMENT, name: 'game-quads' });
+  private readonly batchPool: QuadBatch[] = [];
+  private batchesUsed = 0;
+  private batch: QuadBatch | null = null;
   private readonly graphicsPool: Graphics[] = [];
   private graphicsUsed = 0;
-  private readonly spritePool: Array<{ sprite: Sprite }> = [];
-  private spritesUsed = 0;
   /** Graphics currently collecting shapes, and its blend mode */
   private run: Graphics | null = null;
   private runBlend: BLEND_MODES = 'normal';
@@ -164,17 +418,20 @@ export class PixiContext implements GpuContext {
   private readonly stack: DrawState[] = [];
   private path: PathOp[] = [];
   private pathMatrix = new Matrix();
+  private readonly numeric = new NumericFill();
 
   private readonly sources = new WeakMap<object, TextureSource>();
-  private readonly frames = new WeakMap<TextureSource, Map<string, Texture>>();
-  private readonly colours = new Map<string, [number, number]>();
-  private readonly gradients = new Map<string, { fill: FillGradient; frame: number }>();
-  private readonly texts = new Map<string, TextEntry>();
+  private readonly colours = new Map<string, [number, number, number, number]>();
+  private readonly gradients = new Map<string, BakedGradient>();
+  private readonly glyphs = new Map<string, Map<string, Glyph | null>>();
+  private readonly glyphPages: GlyphPage[] = [];
+  private readonly spritePages: HTMLCanvasElement[] = [];
   private readonly measure = document.createElement('canvas').getContext('2d')!;
   private frameNo = 0;
   private screenCopies: RenderTexture[] = [];
   private copiesUsed = 0;
-  private readonly tmp = new Matrix();
+  /** Draw calls in the last frame (quad batches + shape runs), for profiling */
+  drawCalls = 0;
 
   private constructor(private readonly renderer: Renderer) {}
 
@@ -187,7 +444,7 @@ export class PixiContext implements GpuContext {
       autoDensity: false, // the page's CSS sizes the canvas
       antialias: false,
       background: '#000000',
-      preference: 'webgl',
+      preference: 'webgl', // the quad shader is GLSL only
       powerPreference: 'high-performance',
     });
     return new PixiContext(renderer);
@@ -195,9 +452,14 @@ export class PixiContext implements GpuContext {
 
   /** Backing-store scale (1 = 960x540) */
   setResolution(resolution: number): void {
+    if (resolution === this.renderer.resolution) return;
     this.renderer.resize(SCREEN_WIDTH, SCREEN_HEIGHT, resolution);
     for (const rt of this.screenCopies) rt.destroy(true);
     this.screenCopies = [];
+  }
+
+  get resolution(): number {
+    return this.renderer.resolution;
   }
 
   // --- State -----------------------------------------------------------------------------
@@ -225,13 +487,54 @@ export class PixiContext implements GpuContext {
   get imageSmoothingEnabled() { return this.s.imageSmoothingEnabled; }
   set imageSmoothingEnabled(v) { this.s.imageSmoothingEnabled = v; }
 
+  /** Solid fill from 0-255 channels and 0-1 alpha, without building a colour string */
+  fillRGBA(r: number, g: number, b: number, a: number): void {
+    const n = this.numeric;
+    n.r = r / 255;
+    n.g = g / 255;
+    n.b = b / 255;
+    n.a = a;
+    this.s.fillStyle = n as unknown as string;
+  }
+
+  fillQuad(x0: number, y0: number, x1: number, y1: number, x2: number, y2: number, x3: number, y3: number): void {
+    const c = this.solid(this.s.fillStyle);
+    if (!c) {
+      this.beginPath();
+      this.moveTo(x0, y0);
+      this.lineTo(x1, y1);
+      this.lineTo(x2, y2);
+      this.lineTo(x3, y3);
+      this.closePath();
+      this.fill();
+      return;
+    }
+    const m = this.s.matrix;
+    this.batchFor(null).push(
+      m.a * x0 + m.c * y0 + m.tx, m.b * x0 + m.d * y0 + m.ty,
+      m.a * x1 + m.c * y1 + m.tx, m.b * x1 + m.d * y1 + m.ty,
+      m.a * x2 + m.c * y2 + m.tx, m.b * x2 + m.d * y2 + m.ty,
+      m.a * x3 + m.c * y3 + m.tx, m.b * x3 + m.d * y3 + m.ty,
+      SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, SOLID,
+      c[0], c[1], c[2], c[3],
+    );
+  }
+
   save(): void {
-    this.stack.push({ ...this.s, matrix: this.s.matrix.clone() });
+    const s = this.s;
+    // A numeric fill is one shared object: store its values, not the reference
+    const fill = s.fillStyle instanceof NumericFill ? Object.assign(new NumericFill(), s.fillStyle) : s.fillStyle;
+    this.stack.push({ ...s, fillStyle: fill, matrix: s.matrix.clone() });
   }
 
   restore(): void {
     const prev = this.stack.pop();
-    if (prev) this.s = prev;
+    if (!prev) return;
+    if (prev.fillStyle instanceof NumericFill) {
+      Object.assign(this.numeric, prev.fillStyle);
+      prev.fillStyle = this.numeric as unknown as string;
+    }
+    this.s = prev;
   }
 
   translate(x: number, y: number): void {
@@ -265,31 +568,99 @@ export class PixiContext implements GpuContext {
     m.set(na, nb, nc, nd, ntx, nty);
   }
 
+  // --- Colours ---------------------------------------------------------------------------
+
+  /** CSS colour -> [r, g, b, a], all 0..1 */
+  private colourOf(css: string): [number, number, number, number] {
+    let c = this.colours.get(css);
+    if (!c) {
+      if (this.colours.size > MAX_COLOURS) this.colours.clear();
+      const parsed = Color.shared.setValue(css);
+      const [r, g, b, a] = parsed.toArray();
+      c = [r, g, b, a];
+      this.colours.set(css, c);
+    }
+    return c;
+  }
+
+  /** Solid fill colour (with globalAlpha applied), or null for gradients / nothing to draw */
+  private solid(style: DrawState['fillStyle']): [number, number, number, number] | null {
+    let r: number;
+    let g: number;
+    let b: number;
+    let a: number;
+    if (typeof style === 'string') [r, g, b, a] = this.colourOf(style);
+    else if (style instanceof NumericFill) ({ r, g, b, a } = style);
+    else return null;
+    a *= this.s.globalAlpha;
+    return a > 0 ? [r, g, b, a] : null;
+  }
+
+  // --- Quads -----------------------------------------------------------------------------
+
+  /**
+   * The batch to add a quad to (with its texture slot set): the current one unless shapes
+   * came in between, the blend mode changed, or it already samples 8 other textures
+   */
+  private batchFor(source: TextureSource | null): QuadBatch {
+    const blend = BLENDS[this.s.globalCompositeOperation] ?? 'normal';
+    const b = this.batch;
+    if (b && b.blend === blend && !b.full) {
+      const slot = source ? b.slotOf(source) : 0;
+      if (slot >= 0) {
+        b.slot = slot;
+        return b;
+      }
+    }
+    this.beginFrame();
+    this.run = null;
+    let next = this.batchPool[this.batchesUsed];
+    if (!next) {
+      next = new QuadBatch(this.program);
+      this.batchPool.push(next);
+    }
+    this.batchesUsed += 1;
+    next.reset(blend);
+    next.slot = source ? next.slotOf(source) : 0;
+    this.items.push(next.mesh);
+    this.batch = next;
+    return next;
+  }
+
+  /** Axis-aligned rectangle (before the transform) with a uv rectangle */
+  private rectQuad(
+    source: TextureSource | null,
+    x: number, y: number, w: number, h: number,
+    u0: number, v0: number, u1: number, v1: number,
+    r: number, g: number, b: number, a: number,
+  ): void {
+    const m = this.s.matrix;
+    const x1 = x + w;
+    const y1 = y + h;
+    this.batchFor(source).push(
+      m.a * x + m.c * y + m.tx, m.b * x + m.d * y + m.ty,
+      m.a * x1 + m.c * y + m.tx, m.b * x1 + m.d * y + m.ty,
+      m.a * x1 + m.c * y1 + m.tx, m.b * x1 + m.d * y1 + m.ty,
+      m.a * x + m.c * y1 + m.tx, m.b * x + m.d * y1 + m.ty,
+      u0, v0, u1, v0, u1, v1, u0, v1,
+      r, g, b, a,
+    );
+  }
+
   // --- Shapes ----------------------------------------------------------------------------
 
   fillRect(x: number, y: number, w: number, h: number): void {
     if (w === 0 || h === 0) return;
-    const fill = this.s.fillStyle;
-    if (typeof fill === 'string') {
-      // Solid colour: a stretched white pixel, tinted. Batches with the images and needs
-      // no shape building, which matters for the hundreds of 1px ground rows per frame
-      const [color, alpha] = this.colourOf(fill);
-      const a = alpha * this.s.globalAlpha;
-      if (a <= 0) return;
-      const { sprite } = this.nextSprite();
-      if (sprite.texture !== Texture.WHITE) sprite.texture = Texture.WHITE;
-      this.place(sprite, Math.min(x, x + w), Math.min(y, y + h), Math.abs(w), Math.abs(h), color);
-      sprite.alpha = a;
+    if (w < 0) { x += w; w = -w; }
+    if (h < 0) { y += h; h = -h; }
+    const style = this.s.fillStyle;
+    const c = this.solid(style);
+    if (c) {
+      this.rectQuad(null, x, y, w, h, SOLID, SOLID, SOLID, SOLID, c[0], c[1], c[2], c[3]);
       return;
     }
-    const style = this.fillOf(fill);
-    if (!style) return;
-    const g = this.graphics();
     const m = this.s.matrix;
-    g.beginPath();
-    g.setTransform(m.a, m.b, m.c, m.d, m.tx, m.ty);
-    g.rect(Math.min(x, x + w), Math.min(y, y + h), Math.abs(w), Math.abs(h));
-    g.fill(style);
+    this.gradientQuad(style as Gradient, [x, y, x + w, y, x + w, y + h, x, y + h], m);
   }
 
   strokeRect(x: number, y: number, w: number, h: number): void {
@@ -332,15 +703,73 @@ export class PixiContext implements GpuContext {
   }
 
   fill(): void {
-    const style = this.fillOf(this.s.fillStyle);
-    if (!style || this.path.length === 0) return;
-    this.tracePath(this.graphics()).fill(style);
+    if (this.path.length === 0) return;
+    // Triangles and convex four-sided shapes (road bands, beams) go in the quad batch
+    const corners = this.simplePolygon();
+    const style = this.s.fillStyle;
+    if (corners) {
+      const c = this.solid(style);
+      const m = this.pathMatrix;
+      if (c) {
+        const p = transformed(corners, m);
+        this.batchFor(null).push(
+          p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7],
+          SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, SOLID,
+          c[0], c[1], c[2], c[3],
+        );
+        return;
+      }
+      if (typeof style !== 'string' && !(style instanceof NumericFill)) {
+        this.gradientQuad(style as Gradient, corners, m);
+        return;
+      }
+      return;
+    }
+    const fill = this.graphicsFill(style);
+    if (fill) this.tracePath(this.graphics()).fill(fill);
   }
 
   stroke(): void {
     const style = this.strokeOf();
     if (!style || this.path.length === 0) return;
     this.tracePath(this.graphics()).stroke(style);
+  }
+
+  /**
+   * The path as 4 corners (a triangle repeats its last corner) if it's a single convex
+   * polygon of 3 or 4 straight sides, else null.
+   */
+  private simplePolygon(): number[] | null {
+    const path = this.path;
+    if (path.length < 3 || path.length > 6 || path[0][0] !== 0) return null;
+    const pts: number[] = [];
+    for (let i = 1; i < path.length; i++) {
+      const op = path[i];
+      if (op[0] === 2) {
+        if (i !== path.length - 1) return null;
+      } else if (op[0] === 1) {
+        pts.push(op[1], op[2]);
+      } else {
+        return null;
+      }
+    }
+    pts.unshift((path[0] as [0, number, number])[1], (path[0] as [0, number, number])[2]);
+    if (pts.length === 6) pts.push(pts[4], pts[5]);
+    if (pts.length !== 8) return null;
+    // Convex: every turn the same way (zero-length sides are fine)
+    let sign = 0;
+    for (let i = 0; i < 4; i++) {
+      const ax = pts[((i + 1) % 4) * 2] - pts[i * 2];
+      const ay = pts[((i + 1) % 4) * 2 + 1] - pts[i * 2 + 1];
+      const bx = pts[((i + 2) % 4) * 2] - pts[((i + 1) % 4) * 2];
+      const by = pts[((i + 2) % 4) * 2 + 1] - pts[((i + 1) % 4) * 2 + 1];
+      const cross = ax * by - ay * bx;
+      if (cross === 0) continue;
+      const s = cross > 0 ? 1 : -1;
+      if (sign !== 0 && s !== sign) return null;
+      sign = s;
+    }
+    return pts;
   }
 
   private tracePath(g: Graphics): Graphics {
@@ -359,11 +788,12 @@ export class PixiContext implements GpuContext {
     return g;
   }
 
-  /** The Graphics run to add shapes to (a new one after an image or a blend change) */
+  /** The Graphics run to add shapes to (a new one after quads or a blend change) */
   private graphics(): Graphics {
     const blend = BLENDS[this.s.globalCompositeOperation] ?? 'normal';
     if (this.run && this.runBlend === blend) return this.run;
     this.beginFrame();
+    this.batch = null;
     let g = this.graphicsPool[this.graphicsUsed];
     if (!g) {
       g = new Graphics();
@@ -378,29 +808,15 @@ export class PixiContext implements GpuContext {
     return g;
   }
 
-  private colourOf(css: string): [number, number] {
-    let c = this.colours.get(css);
-    if (!c) {
-      if (this.colours.size > MAX_COLOURS) this.colours.clear();
-      const parsed = Color.shared.setValue(css);
-      c = [parsed.toNumber(), parsed.alpha];
-      this.colours.set(css, c);
-    }
-    return c;
-  }
-
-  private fillOf(style: DrawState['fillStyle']) {
-    const a = this.s.globalAlpha;
-    if (typeof style === 'string') {
-      const [color, alpha] = this.colourOf(style);
-      return alpha * a > 0 ? { color, alpha: alpha * a } : null;
-    }
-    const gradient = this.gradientOf(style as Gradient);
-    return gradient ? { fill: gradient.fill, alpha: a * gradient.alpha } : null;
+  /** Pixi fill style for shapes Graphics draws (curves); gradients aren't used on those */
+  private graphicsFill(style: DrawState['fillStyle']) {
+    const c = this.solid(style);
+    if (!c) return null;
+    return { color: (Math.round(c[0] * 255) << 16) | (Math.round(c[1] * 255) << 8) | Math.round(c[2] * 255), alpha: c[3] };
   }
 
   private strokeOf() {
-    const fill = this.fillOf(this.s.strokeStyle);
+    const fill = this.graphicsFill(this.s.strokeStyle);
     if (!fill) return null;
     return { ...fill, width: this.s.lineWidth, cap: this.s.lineCap, join: this.s.lineJoin };
   }
@@ -428,56 +844,85 @@ export class PixiContext implements GpuContext {
   }
 
   /**
-   * A Pixi gradient bakes its colours into a texture. Bake once per set of colours (alpha
-   * rounded so fading ones reuse a few textures) and place it per use, since the game
-   * makes new gradients every frame at moving positions.
+   * Fills 4 corners (before `m`) with a gradient: its colours are baked once into a small
+   * texture, and each corner gets the texture position the gradient has there. Gradients
+   * are linear in position, so the quad's interpolation reproduces them exactly.
    */
-  private gradientOf(g: Gradient): { fill: FillGradient; alpha: number } | null {
-    if (!g || !g.stops) return null;
-    const { type, x0, y0, x1, y1, r0, r1 } = g.geometry;
-    // Fading gradients: bake at full strength and fade with the fill's alpha instead
-    const parsed = g.stops.map(({ offset, color }) => [offset, ...this.colourOf(color)] as const);
-    const peak = Math.max(...parsed.map((p) => p[2]));
-    if (peak <= 0) return null;
-    const stops = parsed.map(([offset, rgb, alpha]) => ({
-      offset,
-      color: `rgba(${rgb >> 16}, ${(rgb >> 8) & 255}, ${rgb & 255}, ${Math.round((alpha / peak) * 32) / 32})`,
-    }));
-    const ratio = type === 'radial' ? Math.round((r0 / Math.max(1e-6, r1)) * 64) / 64 : 0;
-    const key = `${type}${ratio}|${stops.map((st) => `${st.offset}:${st.color}`).join('|')}`;
-    let baked = this.gradients.get(key);
-    if (baked) {
-      baked.frame = this.frameNo;
-    } else {
-      const size = GRADIENT_SIZE;
-      const fill =
-        type === 'linear'
-          ? new FillGradient({ type: 'linear', start: { x: 0, y: 0 }, end: { x: size, y: 0 }, colorStops: stops, textureSpace: 'global', textureSize: size })
-          : new FillGradient({ type: 'radial', center: { x: size / 2, y: size / 2 }, innerRadius: (ratio * size) / 2, outerCenter: { x: size / 2, y: size / 2 }, outerRadius: size / 2, colorStops: stops, textureSpace: 'global', textureSize: size });
-      fill.buildGradient();
-      baked = { fill, frame: this.frameNo };
-      this.gradients.set(key, baked);
-    }
-    // Same baked texture, own placement: maps texture pixels to this gradient's position
-    const use = Object.create(baked.fill) as FillGradient;
-    const m = new Matrix();
+  private gradientQuad(g: Gradient, corners: number[], m: Matrix): void {
+    if (!g || !g.stops?.length) return;
+    const baked = this.bake(g);
+    if (!baked) return;
+    const { type, x0, y0, x1, y1, r1 } = g.geometry;
+    const uv: number[] = [];
     if (type === 'linear') {
       const dx = x1 - x0;
       const dy = y1 - y0;
-      m.scale(Math.hypot(dx, dy) / GRADIENT_SIZE, 1);
-      m.rotate(Math.atan2(dy, dx));
-      m.translate(x0, y0);
+      const len2 = dx * dx + dy * dy || 1;
+      const scale = (LINEAR_SIZE - 1) / LINEAR_SIZE;
+      for (let i = 0; i < 8; i += 2) {
+        const t = ((corners[i] - x0) * dx + (corners[i + 1] - y0) * dy) / len2;
+        uv.push(0.5 / LINEAR_SIZE + t * scale, 0.5);
+      }
     } else {
-      m.scale((r1 * 2) / GRADIENT_SIZE, (r1 * 2) / GRADIENT_SIZE);
-      m.translate(x0 - r1, y0 - r1);
+      for (let i = 0; i < 8; i += 2) {
+        uv.push(0.5 + (corners[i] - x0) / (2 * r1), 0.5 + (corners[i + 1] - y0) / (2 * r1));
+      }
     }
-    use.transform = m;
-    return { fill: use, alpha: peak };
+    const p = transformed(corners, m);
+    const a = baked.peak * this.s.globalAlpha;
+    this.batchFor(baked.source).push(
+      p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7],
+      uv[0], uv[1], uv[2], uv[3], uv[4], uv[5], uv[6], uv[7],
+      1, 1, 1, a,
+    );
+  }
+
+  /**
+   * The gradient's colours as a texture, shared by all gradients with the same colours.
+   * Fading ones bake at full strength and fade by alpha, so they share one texture.
+   */
+  private bake(g: Gradient): { source: TextureSource; peak: number } | null {
+    const parsed = g.stops.map(({ offset, color }) => ({ offset, c: this.colourOf(color) }));
+    let peak = 0;
+    for (const p of parsed) peak = Math.max(peak, p.c[3]);
+    if (peak <= 0) return null;
+    const { type, r0, r1 } = g.geometry;
+    const ratio = type === 'radial' ? Math.round((r0 / Math.max(1e-6, r1)) * 64) / 64 : 0;
+    const stops = parsed.map(({ offset, c }) => ({
+      offset,
+      color: `rgba(${Math.round(c[0] * 255)}, ${Math.round(c[1] * 255)}, ${Math.round(c[2] * 255)}, ${Math.round((c[3] / peak) * 32) / 32})`,
+    }));
+    let key = `${type}${ratio}`;
+    for (const st of stops) key += `|${st.offset}:${st.color}`;
+    let baked = this.gradients.get(key);
+    if (!baked) {
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d')!;
+      let gradient: CanvasGradient;
+      if (type === 'linear') {
+        canvas.width = LINEAR_SIZE;
+        canvas.height = 1;
+        gradient = ctx.createLinearGradient(0.5, 0, LINEAR_SIZE - 0.5, 0);
+      } else {
+        canvas.width = RADIAL_SIZE;
+        canvas.height = RADIAL_SIZE;
+        const c = RADIAL_SIZE / 2;
+        gradient = ctx.createRadialGradient(c, c, ratio * c, c, c, c);
+      }
+      for (const st of stops) gradient.addColorStop(Math.min(1, Math.max(0, st.offset)), st.color);
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const source = new CanvasSource({ resource: canvas, scaleMode: 'linear', addressMode: 'clamp-to-edge' });
+      baked = { source, frame: this.frameNo };
+      this.gradients.set(key, baked);
+    }
+    baked.frame = this.frameNo;
+    return { source: baked.source, peak };
   }
 
   // --- Images ----------------------------------------------------------------------------
 
-  drawImage(image: CanvasImageSource | ScreenCopy, ...args: number[]): void {
+  drawImage(image: CanvasImageSource | ScreenCopy | PackedImage, ...args: number[]): void {
     let sx = 0;
     let sy = 0;
     let sw: number;
@@ -499,66 +944,49 @@ export class PixiContext implements GpuContext {
       dw = args.length >= 4 ? args[2] : iw;
       dh = args.length >= 4 ? args[3] : ih;
     }
-    this.image(image, sx, sy, sw, sh, dx, dy, dw, dh, 0xffffff);
+    this.image(image, sx, sy, sw, sh, dx, dy, dw, dh, 1, 1, 1);
   }
 
   drawCopy(copy: ScreenCopy, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number): void {
-    this.image(copy, sx, sy, sw, sh, dx, dy, dw, dh, 0xffffff);
+    this.image(copy, sx, sy, sw, sh, dx, dy, dw, dh, 1, 1, 1);
   }
 
   drawTinted(image: ScreenCopy | HTMLCanvasElement, tint: number, dx: number, dy: number, dw: number, dh: number): void {
-    this.image(image, 0, 0, image.width, image.height, dx, dy, dw, dh, tint);
+    this.image(image, 0, 0, image.width, image.height, dx, dy, dw, dh, ((tint >> 16) & 255) / 255, ((tint >> 8) & 255) / 255, (tint & 255) / 255);
   }
 
   private image(
-    image: CanvasImageSource | ScreenCopy,
+    image: CanvasImageSource | ScreenCopy | PackedImage,
     sx: number, sy: number, sw: number, sh: number,
     dx: number, dy: number, dw: number, dh: number,
-    tint: number,
+    r: number, g: number, b: number,
   ): void {
+    const a = this.s.globalAlpha;
+    if (a <= 0 || sw === 0 || sh === 0) return;
     const source = this.sourceOf(image);
-    if (!source || this.s.globalAlpha <= 0) return;
+    if (!source) return;
     // Clip the source rectangle to the image, shrinking the destination with it
-    const W = source.width;
-    const H = source.height;
+    const iw = (image as { width: number }).width;
+    const ih = (image as { height: number }).height;
     const kx = dw / sw;
     const ky = dh / sh;
     if (sx < 0) { dx -= sx * kx; sw += sx; sx = 0; }
     if (sy < 0) { dy -= sy * ky; sh += sy; sy = 0; }
-    if (sx + sw > W) sw = W - sx;
-    if (sy + sh > H) sh = H - sy;
+    if (sx + sw > iw) sw = iw - sx;
+    if (sy + sh > ih) sh = ih - sy;
     if (sw <= 0 || sh <= 0) return;
-
-    const { sprite } = this.nextSprite();
-    const texture = this.frameOf(source, sx, sy, sw, sh);
-    if (sprite.texture !== texture) sprite.texture = texture;
-    this.place(sprite, dx, dy, kx, ky, tint);
+    // Packed sprites sit somewhere on a shared page
+    if (image instanceof PackedImage) {
+      sx += image.x;
+      sy += image.y;
+    }
+    const W = source.width;
+    const H = source.height;
+    this.rectQuad(source, dx, dy, sw * kx, sh * ky, sx / W, sy / H, (sx + sw) / W, (sy + sh) / H, r, g, b, a);
   }
 
-  /**
-   * A texture for part of an image, kept for reuse: the same parts get drawn every frame
-   * (whole sprites, and the road sprite's rows), so this mostly hits
-   */
-  private frameOf(source: TextureSource, sx: number, sy: number, sw: number, sh: number): Texture {
-    let frames = this.frames.get(source);
-    if (!frames) {
-      frames = new Map();
-      this.frames.set(source, frames);
-    }
-    const key = `${sx},${sy},${sw},${sh}`;
-    let texture = frames.get(key);
-    if (!texture) {
-      if (frames.size > MAX_FRAMES_PER_IMAGE) {
-        for (const t of frames.values()) t.destroy(false);
-        frames.clear();
-      }
-      texture = new Texture({ source, frame: new Rectangle(sx, sy, sw, sh) });
-      frames.set(key, texture);
-    }
-    return texture;
-  }
-
-  private sourceOf(image: CanvasImageSource | ScreenCopy): TextureSource | null {
+  private sourceOf(image: CanvasImageSource | ScreenCopy | PackedImage): TextureSource | null {
+    if (image instanceof PackedImage) return image.source;
     if (image instanceof ScreenCopy) return image.texture.source;
     let source = this.sources.get(image);
     if (image instanceof HTMLCanvasElement) {
@@ -587,28 +1015,75 @@ export class PixiContext implements GpuContext {
     return null;
   }
 
-  private nextSprite(): { sprite: Sprite } {
-    this.beginFrame();
-    this.run = null; // shapes after this go in a new run, on top
-    let slot = this.spritePool[this.spritesUsed];
-    if (!slot) {
-      slot = { sprite: new Sprite() };
-      this.spritePool.push(slot);
-    }
-    this.spritesUsed += 1;
-    this.items.push(slot.sprite);
-    return slot;
-  }
+  /**
+   * Copies the sprite canvases found in `atlas` (up to PACK_MAX_W x PACK_MAX_H) onto a few big pages,
+   * so scenery, cars and pickups mostly share a texture and draw in long batches. Each
+   * packed canvas in `atlas` is swapped for a stand-in with the same width and height
+   * (drawImage on this context understands it), which lets the originals be freed.
+   * Only for images drawn through this context, never into a real 2D canvas.
+   */
+  packImages(atlas: object, skip: ReadonlySet<unknown> = new Set()): void {
+    const found: HTMLCanvasElement[] = [];
+    const seen = new Set<unknown>();
+    const collect = (value: unknown, depth: number): void => {
+      if (!value || typeof value !== 'object' || seen.has(value) || depth > 6 || skip.has(value)) return;
+      seen.add(value);
+      if (value instanceof HTMLCanvasElement) {
+        if (value.width > 0 && value.height > 0 && value.width <= PACK_MAX_W && value.height <= PACK_MAX_H) found.push(value);
+        return;
+      }
+      for (const child of Object.values(value)) collect(child, depth + 1);
+    };
+    collect(atlas, 0);
+    found.sort((a, b) => b.height - a.height || b.width - a.width);
 
-  /** Sprite at (x, y) scaled by (kx, ky), through the current transform */
-  private place(sprite: Sprite, x: number, y: number, kx: number, ky: number, tint: number): void {
-    const m = this.s.matrix;
-    const t = this.tmp;
-    t.set(m.a * kx, m.b * kx, m.c * ky, m.d * ky, m.a * x + m.c * y + m.tx, m.b * x + m.d * y + m.ty);
-    sprite.setFromMatrix(t);
-    sprite.alpha = this.s.globalAlpha;
-    sprite.tint = tint;
-    sprite.blendMode = BLENDS[this.s.globalCompositeOperation] ?? 'normal';
+    const placed = new Map<HTMLCanvasElement, PackedImage>();
+    type Page = { canvas: HTMLCanvasElement; g: CanvasRenderingContext2D; packer: ShelfPacker; source: CanvasSource };
+    let page: Page | null = null;
+    const pages: Page[] = [];
+    for (const canvas of found) {
+      // 1px gap so neighbours never bleed in
+      let at = page?.packer.add(canvas.width + 1, canvas.height + 1) ?? null;
+      if (!at) {
+        const pageCanvas = document.createElement('canvas');
+        pageCanvas.width = SPRITE_PAGE;
+        pageCanvas.height = SPRITE_PAGE;
+        const g = pageCanvas.getContext('2d')!;
+        const fresh: Page = {
+          canvas: pageCanvas,
+          g,
+          packer: new ShelfPacker(SPRITE_PAGE),
+          source: new CanvasSource({ resource: pageCanvas, scaleMode: 'nearest' }),
+        };
+        pages.push(fresh);
+        page = fresh;
+        at = fresh.packer.add(canvas.width + 1, canvas.height + 1)!;
+      }
+      const current: Page = page!;
+      current.g.drawImage(canvas, at.x, at.y);
+      placed.set(canvas, new PackedImage(canvas.width, canvas.height, current.source, at.x, at.y));
+    }
+    for (const p of pages) {
+      // Upload now (loading screen) rather than on first sight mid-race
+      p.source.update();
+      this.renderer.texture.initSource(p.source);
+      this.spritePages.push(p.canvas);
+    }
+
+    // Swap the originals for their stand-ins
+    const swapped = new Set<unknown>();
+    const swap = (value: unknown, depth: number): void => {
+      if (!value || typeof value !== 'object' || swapped.has(value) || depth > 6 || value instanceof HTMLCanvasElement) return;
+      swapped.add(value);
+      const obj = value as Record<string, unknown>;
+      for (const key of Object.keys(obj)) {
+        const child = obj[key];
+        const stand = child instanceof HTMLCanvasElement ? placed.get(child) : undefined;
+        if (stand) obj[key] = stand;
+        else swap(child, depth + 1);
+      }
+    };
+    swap(atlas, 0);
   }
 
   // --- Text ------------------------------------------------------------------------------
@@ -618,50 +1093,95 @@ export class PixiContext implements GpuContext {
     return this.measure.measureText(text);
   }
 
-  /** Text is drawn white once into a small texture and tinted to the fill colour */
+  /** Text from a glyph atlas: one tinted quad per character, nothing uploaded per string */
   fillText(text: string, x: number, y: number, maxWidth?: number): void {
-    if (!text || typeof this.s.fillStyle !== 'string') return;
-    const [color, alpha] = this.colourOf(this.s.fillStyle);
-    if (alpha * this.s.globalAlpha <= 0) return;
-    const entry = this.textOf(text);
-    const squash = maxWidth !== undefined && entry.width > maxWidth ? maxWidth / entry.width : 1;
-    const { sprite } = this.nextSprite();
-    sprite.texture = entry.texture;
-    // Anchor: scale around the text's own x so maxWidth squashes it in place
-    this.place(sprite, x - entry.ox * squash, y - entry.oy, squash, 1, color);
-    sprite.alpha = alpha * this.s.globalAlpha;
+    if (!text) return;
+    const c = this.solid(this.s.fillStyle);
+    if (!c) return;
+    const { font, textBaseline, textAlign } = this.s;
+    const fontKey = `${font}|${textBaseline}`;
+    let glyphs = this.glyphs.get(fontKey);
+    if (!glyphs) {
+      glyphs = new Map();
+      this.glyphs.set(fontKey, glyphs);
+    }
+    let width = 0;
+    for (const ch of text) {
+      let glyph = glyphs.get(ch);
+      if (glyph === undefined) {
+        glyph = this.makeGlyph(ch, font, textBaseline);
+        glyphs.set(ch, glyph);
+      }
+      width += glyph ? glyph.advance : this.advanceOf(ch, font);
+    }
+    const squash = maxWidth !== undefined && width > maxWidth ? maxWidth / width : 1;
+    let pen =
+      textAlign === 'center' ? x - (width * squash) / 2 : textAlign === 'right' || textAlign === 'end' ? x - width * squash : x;
+    for (const ch of text) {
+      const glyph = glyphs.get(ch);
+      if (!glyph) {
+        pen += this.advanceOf(ch, font) * squash;
+        continue;
+      }
+      const src = glyph.page.source;
+      const W = src.width;
+      const H = src.height;
+      this.rectQuad(
+        src,
+        pen - glyph.ox * squash, y - glyph.oy, glyph.w * squash, glyph.h,
+        glyph.x / W, glyph.y / H, (glyph.x + glyph.w) / W, (glyph.y + glyph.h) / H,
+        c[0], c[1], c[2], c[3],
+      );
+      pen += glyph.advance * squash;
+    }
   }
 
-  private textOf(text: string): TextEntry {
-    const { font, textAlign, textBaseline } = this.s;
-    const key = `${font}|${textAlign}|${textBaseline}|${text}`;
-    const hit = this.texts.get(key);
-    if (hit) {
-      // Most recently used last, for eviction
-      this.texts.delete(key);
-      this.texts.set(key, hit);
-      return hit;
-    }
+  private advanceOf(ch: string, font: string): number {
     this.measure.font = font;
-    const width = this.measure.measureText(text).width;
-    const px = Number(/(\d+(?:\.\d+)?)px/.exec(font)?.[1] ?? 16);
-    const pad = 4;
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.ceil(width) + pad * 2;
-    canvas.height = Math.ceil(px * 2.8) + pad * 2;
-    const g = canvas.getContext('2d')!;
-    const ox =
-      textAlign === 'center' ? pad + width / 2 : textAlign === 'right' || textAlign === 'end' ? pad + width : pad;
-    const oy = pad + Math.ceil(px * 1.4);
+    return this.measure.measureText(ch).width;
+  }
+
+  /** Draws a character white into the glyph atlas (null for blank ones like spaces) */
+  private makeGlyph(ch: string, font: string, baseline: CanvasTextBaseline): Glyph | null {
+    const m = this.measure;
+    m.font = font;
+    m.textAlign = 'left';
+    m.textBaseline = baseline;
+    const metrics = m.measureText(ch);
+    const left = Math.ceil(metrics.actualBoundingBoxLeft);
+    const right = Math.ceil(metrics.actualBoundingBoxRight);
+    const ascent = Math.ceil(metrics.actualBoundingBoxAscent);
+    const descent = Math.ceil(metrics.actualBoundingBoxDescent);
+    if (left + right <= 0 || ascent + descent <= 0) return null;
+    const pad = 2;
+    const w = left + right + pad * 2;
+    const h = ascent + descent + pad * 2;
+    let page = this.glyphPages[this.glyphPages.length - 1];
+    let at = page?.packer.add(w + 1, h + 1) ?? null;
+    if (!at) {
+      const canvas = document.createElement('canvas');
+      canvas.width = GLYPH_PAGE;
+      canvas.height = GLYPH_PAGE;
+      const g = canvas.getContext('2d')!;
+      page = {
+        canvas,
+        g,
+        source: new CanvasSource({ resource: canvas, scaleMode: 'linear' }),
+        packer: new ShelfPacker(GLYPH_PAGE),
+        dirty: true,
+      };
+      this.glyphPages.push(page);
+      at = page.packer.add(w + 1, h + 1);
+      if (!at) return null; // bigger than a page
+    }
+    const g = page.g;
     g.font = font;
-    g.textAlign = textAlign;
-    g.textBaseline = textBaseline;
+    g.textAlign = 'left';
+    g.textBaseline = baseline;
     g.fillStyle = '#fff';
-    g.fillText(text, ox, oy);
-    const texture = new Texture({ source: new CanvasSource({ resource: canvas }) });
-    const entry = { texture, ox, oy, width };
-    this.texts.set(key, entry);
-    return entry;
+    g.fillText(ch, at.x + pad + left, at.y + pad + ascent);
+    page.dirty = true;
+    return { page, x: at.x, y: at.y, w, h, ox: pad + left, oy: pad + ascent, advance: metrics.width };
   }
 
   // --- Screen copies (GPU-side effects) --------------------------------------------------
@@ -683,12 +1203,16 @@ export class PixiContext implements GpuContext {
     this.renderItems(rt);
     const copy = new ScreenCopy(rt);
     // The copy now stands in for everything drawn so far
-    const { sprite } = this.nextSprite();
-    sprite.texture = rt;
-    sprite.setFromMatrix(this.tmp.identity());
-    sprite.alpha = 1;
-    sprite.tint = 0xffffff;
-    sprite.blendMode = 'normal';
+    const saved = this.s.matrix.clone();
+    const op = this.s.globalCompositeOperation;
+    const alpha = this.s.globalAlpha;
+    this.s.matrix.identity();
+    this.s.globalCompositeOperation = 'source-over';
+    this.s.globalAlpha = 1;
+    this.rectQuad(rt.source, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0, 0, 1, 1, 1, 1, 1, 1);
+    this.s.matrix.copyFrom(saved);
+    this.s.globalCompositeOperation = op;
+    this.s.globalAlpha = alpha;
     return copy;
   }
 
@@ -701,32 +1225,47 @@ export class PixiContext implements GpuContext {
   }
 
   private renderItems(target?: RenderTexture): void {
+    for (const page of this.glyphPages) {
+      if (page.dirty) {
+        page.dirty = false;
+        page.source.update();
+      }
+    }
+    for (let i = 0; i < this.batchesUsed; i++) this.batchPool[i].upload();
+    this.drawCalls += this.items.length;
     if (this.items.length) this.stage.addChild(...this.items);
     this.renderer.render({ container: this.stage, target, clear: true });
     this.stage.removeChildren();
     this.items = [];
     this.run = null;
+    this.batch = null;
   }
 
   /** Sends the frame to the GPU and recycles everything for the next one */
   private present(): void {
     this.presentQueued = false;
+    this.drawCalls = 0;
     this.renderItems();
     this.graphicsUsed = 0;
-    this.spritesUsed = 0;
+    this.batchesUsed = 0;
     this.copiesUsed = 0;
     this.frameNo += 1;
-    // Free gradients not used for a couple of frames, and the oldest text
+    // Free gradient colours not used for a couple of seconds
     for (const [key, entry] of this.gradients) {
       if (this.frameNo - entry.frame > 120) {
-        entry.fill.destroy();
+        entry.source.destroy();
         this.gradients.delete(key);
       }
     }
-    while (this.texts.size > MAX_TEXT_ENTRIES) {
-      const [key, entry] = this.texts.entries().next().value as [string, TextEntry];
-      entry.texture.destroy(true);
-      this.texts.delete(key);
-    }
   }
+}
+
+/** Corners (x, y pairs) through a matrix */
+function transformed(p: number[], m: Matrix): number[] {
+  const out = new Array<number>(p.length);
+  for (let i = 0; i < p.length; i += 2) {
+    out[i] = m.a * p[i] + m.c * p[i + 1] + m.tx;
+    out[i + 1] = m.b * p[i] + m.d * p[i + 1] + m.ty;
+  }
+  return out;
 }

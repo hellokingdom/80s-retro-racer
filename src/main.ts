@@ -89,6 +89,9 @@ async function bootstrap(): Promise<void> {
   loading.setProgress(0.15);
   await nextFrame();
   const sprites = buildSpriteAtlas();
+  // Most sprites onto a few shared GPU pages so they draw in long batches (mountains and
+  // hills stay separate: they're also copied into offscreen canvases, which need real ones)
+  ctx.packImages(sprites, new Set([sprites.mountains, sprites.hills]));
   loading.setProgress(0.7);
   await nextFrame();
   // The hand-made course, used when no song was picked; song courses replace it per race
@@ -406,6 +409,9 @@ async function bootstrap(): Promise<void> {
     onToggleResolution: () => {
       resolution = resolution === 'high' ? 'low' : 'high';
       applyResolution();
+      // Your choice from now on: automatic quality stops
+      autoQuality.manual = true;
+      showHint(resolution === 'high' ? 'HIGH RESOLUTION' : 'LOW RESOLUTION');
     },
     onToggleSceneryBounce: () => {
       state.sceneryBounce = !state.sceneryBounce;
@@ -467,6 +473,38 @@ async function bootstrap(): Promise<void> {
   if (touchRoot) bindTouchControls(touchRoot, input);
   setUpFullscreen(document.getElementById('fullscreen-button'), () => coarsePointer.matches);
 
+  /**
+   * Automatic quality: if the frame rate stays below AUTO_LOW_FPS for a while, switch to
+   * low resolution; after a long stretch at full speed, try high again. If high drops again
+   * soon after, stay low for the rest of the session. Pressing R turns this off.
+   */
+  const AUTO_LOW_FPS = 50;
+  const AUTO_DROP_AFTER = 1500;
+  const AUTO_RETRY_AFTER = 20000;
+  const autoQuality = { manual: false, slowSince: 0, fastSince: 0, droppedAt: 0, raisedAt: -Infinity, stayLow: false };
+  const updateAutoQuality = (now: number): void => {
+    const q = autoQuality;
+    // Only judge while the race is on screen (menus and the loading screen don't count)
+    if (q.manual || document.hidden || state.phase === 'connect') return;
+    const slow = state.fps < AUTO_LOW_FPS;
+    q.slowSince = slow ? q.slowSince || now : 0;
+    q.fastSince = slow ? 0 : q.fastSince || now;
+    if (resolution === 'high' && q.slowSince && now - q.slowSince >= AUTO_DROP_AFTER) {
+      resolution = 'low';
+      applyResolution();
+      q.droppedAt = now;
+      q.fastSince = 0;
+      // Went back up and it was still too slow: leave it low
+      if (now - q.raisedAt < AUTO_RETRY_AFTER) q.stayLow = true;
+      showHint('LOW RESOLUTION FOR SMOOTHER FRAMES (R TO CHANGE)');
+    } else if (resolution === 'low' && !q.stayLow && q.droppedAt && q.fastSince && now - q.fastSince >= AUTO_RETRY_AFTER) {
+      resolution = 'high';
+      applyResolution();
+      q.raisedAt = now;
+      q.slowSince = 0;
+    }
+  };
+
   let lastTimestamp = performance.now();
   let accumulator = 0;
   let fpsFrameCount = 0;
@@ -483,6 +521,7 @@ async function bootstrap(): Promise<void> {
       state.fps = Math.round((fpsFrameCount * 1000) / fpsElapsed);
       fpsFrameCount = 0;
       fpsLastSample = now;
+      updateAutoQuality(now);
     }
 
     // (Browsing the music list with the arrows shouldn't take over from the demo driver)

@@ -579,34 +579,40 @@ function drawRoadStripe(
   const width = ROAD_WAVE_WIDTH * (downbeat ? 1.15 : 1)
 
   // Red copy nearest, blue farthest: each a bright near edge fading off along the road
-  const channels: Array<[number, number, number, number]> = [
-    [cr, 0, 0, -split],
-    [0, cg, 0, 0],
-    [0, 0, cb, split],
-  ]
-  for (const [r, g, b, dz] of channels) {
+  for (let ch = 0; ch < 3; ch++) {
+    const dz = (ch - 1) * split
     for (let k = 0; k < ROAD_WAVE_STEPS; k++) {
-      const t = 1 - k / ROAD_WAVE_STEPS
-      const alpha = strength * Math.pow(t, 1.3) * (k === 0 ? 1.4 : 1)
+      const alpha = strength * ROAD_WAVE_FALLOFF[k]
       if (alpha < 0.01) continue
-      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${Math.min(1, alpha).toFixed(3)})`
+      setFill(ctx, ch === 0 ? cr : 0, ch === 1 ? cg : 0, ch === 2 ? cb : 0, Math.min(1, alpha))
       const z0 = depth + dz + (k / ROAD_WAVE_STEPS) * length
       const z1 = depth + dz + ((k + 1) / ROAD_WAVE_STEPS) * length
       fillRoadBand(ctx, roadAt, z0, z1, width)
     }
   }
   // Soft wide glow over the verges, and a white-hot edge where the copies meet
-  ctx.fillStyle = `rgba(${cr}, ${cg}, ${cb}, ${Math.min(1, strength * 0.25).toFixed(3)})`
+  setFill(ctx, cr, cg, cb, Math.min(1, strength * 0.25))
   fillRoadBand(ctx, roadAt, depth, depth + length * 0.6, width * 1.35)
-  ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(1, strength * (0.85 + 0.5 * hit)).toFixed(3)})`
+  setFill(ctx, 255, 255, 255, Math.min(1, strength * (0.85 + 0.5 * hit)))
   fillRoadBand(ctx, roadAt, depth, depth + length / ROAD_WAVE_STEPS / 2, width)
+}
+
+/** Stripe brightness along its length, step by step (bright near edge, fading off) */
+const ROAD_WAVE_FALLOFF = Array.from({ length: 8 }, (_, k) => Math.pow(1 - k / 8, 1.3) * (k === 0 ? 1.4 : 1))
+
+/** Solid fill from numbers: the GPU context takes them as they are, a 2D canvas gets a string */
+function setFill(ctx: DrawContext, r: number, g: number, b: number, a: number): void {
+  const gpu = ctx as Partial<GpuContext>
+  if (gpu.fillRGBA) gpu.fillRGBA(r, g, b, a)
+  else ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${a.toFixed(3)})`
 }
 
 /** Where the road is on screen at a depth ahead of the camera (from this frame's projection) */
 function sampleRoad(
   roadAt: (n: number) => RoadSegment | undefined,
   z: number,
-): { x: number; y: number; w: number; clip: number } | null {
+  out: RoadSample = { x: 0, y: 0, w: 0, clip: 0 },
+): RoadSample | null {
   for (let n = 0; n < DRAW_DISTANCE; n++) {
     const seg = roadAt(n)
     if (!seg) return null
@@ -615,18 +621,25 @@ function sampleRoad(
     if (z < z1 || z >= z2 || z2 <= z1) continue
     if (z1 <= CAMERA_DEPTH) return null
     const t = (z - z1) / (z2 - z1)
-    return {
-      x: lerp(seg.p1.screen.x, seg.p2.screen.x, t),
-      y: lerp(seg.p1.screen.y, seg.p2.screen.y, t),
-      // Widen over both roads where the road has split in two
-      w:
-        lerp(seg.p1.screen.w, seg.p2.screen.w, t) *
-        (1 + forkOffset(seg) / ROAD_WAVE_WIDTH),
-      clip: seg.clip,
-    }
+    out.x = lerp(seg.p1.screen.x, seg.p2.screen.x, t)
+    out.y = lerp(seg.p1.screen.y, seg.p2.screen.y, t)
+    // Widen over both roads where the road has split in two
+    out.w = lerp(seg.p1.screen.w, seg.p2.screen.w, t) * (1 + forkOffset(seg) / ROAD_WAVE_WIDTH)
+    out.clip = seg.clip
+    return out
   }
   return null
 }
+
+interface RoadSample {
+  x: number
+  y: number
+  w: number
+  clip: number
+}
+/** Reused by fillRoadBand, which samples the road twice per band, hundreds of times a frame */
+const bandNear: RoadSample = { x: 0, y: 0, w: 0, clip: 0 }
+const bandFar: RoadSample = { x: 0, y: 0, w: 0, clip: 0 }
 
 /** Fills the strip of road between two depths ahead, `width` road half-widths each side of centre */
 function fillRoadBand(
@@ -640,14 +653,19 @@ function fillRoadBand(
   // part of a band that reaches under the car
   zNear = Math.max(zNear, ROAD_WAVE_NEAREST)
   if (zFar <= zNear) return
-  const a = sampleRoad(roadAt, zNear)
-  const b = sampleRoad(roadAt, zFar)
+  const a = sampleRoad(roadAt, zNear, bandNear)
+  const b = sampleRoad(roadAt, zFar, bandFar)
   if (!a || !b) return
   // Hidden behind a hill crest
   if (b.y >= b.clip && a.y >= a.clip) return
   const ay = Math.min(a.y, a.clip)
   const by = Math.min(b.y, b.clip)
   if (ay - by < 0.5) return
+  const gpu = ctx as Partial<GpuContext>
+  if (gpu.fillQuad) {
+    gpu.fillQuad(a.x - a.w * width, ay, a.x + a.w * width, ay, b.x + b.w * width, by, b.x - b.w * width, by)
+    return
+  }
   ctx.beginPath()
   ctx.moveTo(a.x - a.w * width, ay)
   ctx.lineTo(a.x + a.w * width, ay)
@@ -1272,6 +1290,8 @@ function renderBackdrop(
 
 /** Offscreen canvas the sun is drawn on, so its bands can be cut out as real gaps */
 let sunCanvas: HTMLCanvasElement | null = null
+/** What the sun canvas last showed */
+let sunKey = ''
 const SUN_CANVAS = 200
 
 /**
@@ -1293,9 +1313,17 @@ function drawSun(
     sunCanvas.width = SUN_CANVAS
     sunCanvas.height = SUN_CANVAS
   }
+  const c = SUN_CANVAS / 2
+  // Redraw (and re-upload) only when it looks different: the bands scroll in whole pixels
+  const scrollPx = hyper > 0 ? Math.floor((time * 22) % 10) : 0
+  const key = `${atmosphere.sunTop}|${atmosphere.sunMid}|${atmosphere.sunBottom}|${r}|${hyper > 0 ? hyper.toFixed(2) : 0}|${scrollPx}`
+  if (key === sunKey) {
+    ctx.drawImage(sunCanvas, x - c, y - c)
+    return
+  }
+  sunKey = key
   const g = sunCanvas.getContext('2d')
   if (!g) return
-  const c = SUN_CANVAS / 2
   g.clearRect(0, 0, SUN_CANVAS, SUN_CANVAS)
 
   const grad = g.createLinearGradient(c, c - r, c, c + r)
@@ -1310,7 +1338,7 @@ function drawSun(
   g.globalCompositeOperation = 'destination-out'
   g.fillStyle = '#000'
   if (hyper > 0) {
-    const scroll = (time * 22) % 10
+    const scroll = scrollPx
     for (let band = -1; band < 9; band++) {
       const by = c - r * 0.15 + band * 10 + scroll
       const t = (by - (c - r * 0.15)) / (r * 1.15)
