@@ -433,6 +433,12 @@ export interface GameState {
   beatPhase: number;
   /** True when the steady beat clock is driving the pulses (not raw mic beats) */
   beatSynced: boolean;
+  /** Seconds per beat when there's a steady beat (0 when there isn't) */
+  beatPeriod: number;
+  /** Beat stripes fixed on the road (course distance in world units), nearest first */
+  roadBeats: Array<{ at: number; beat: number }>;
+  /** Last beat number a stripe was laid for */
+  roadBeatLast: number;
   /** 1 on the first beat of each 4-beat bar, decaying; drives the bigger super-mode hits */
   barPulse: number;
   barCount: number;

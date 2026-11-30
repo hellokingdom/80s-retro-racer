@@ -51,6 +51,7 @@ import { MusicSelect } from './spotify/musicSelect';
 import { SpotifyNowPlaying } from './spotify/nowPlaying';
 import { FINISH_ROUTES, forkOffset, isOffRoad, isOnPathTo, nextRouteId } from './engine/route';
 import { checkTrafficCollisions, updateCrash } from './engine/collision';
+import { resetRoadBeats, updateRoadBeats } from './engine/roadBeats';
 import type { Impact } from './engine/collision';
 import { START_LINE_SEGMENT } from './engine/course';
 import { InputController } from './engine/input';
@@ -118,6 +119,9 @@ async function bootstrap(): Promise<void> {
     driftCharge: 0,
     boostTimer: 0,
     boostDuration: 0,
+    beatPeriod: 0,
+    roadBeats: [],
+    roadBeatLast: -Infinity,
     crash: null,
     ghostTimer: 0,
     bumpCooldown: 0,
@@ -472,12 +476,15 @@ async function bootstrap(): Promise<void> {
     state.barPulse *= Math.exp(-rawDt * BAR_PULSE_DECAY);
     if (clock.active) {
       state.beatPhase = tick.phase;
+      state.beatPeriod = clock.period;
     } else if (usingFallback) {
       state.beatPhase = fallbackPhase;
+      state.beatPeriod = 60 / FALLBACK_BPM;
       state.beatSynced = true; // a steady beat, so the road wave can time itself to it
       state.beatLabel = `${FALLBACK_BPM} AUTO`;
     } else {
       state.beatPhase = 0;
+      state.beatPeriod = 0;
     }
     if (beat) {
       state.beatPulse = 1;
@@ -540,6 +547,7 @@ function resetToGrid(state: GameState): void {
   state.boostTimer = 0;
   state.crash = null;
   state.ghostTimer = 0;
+  resetRoadBeats(state);
   state.bumpCooldown = 0;
   state.shake = 0;
   state.particles.length = 0;
@@ -819,6 +827,7 @@ function stepSimulation(
   // --- 7. Traffic: drive it on, then check for hits (fast ones roll you over) ---
   if (state.phase === 'racing' || state.phase === 'finished') updateTraffic(state, track, dt);
   spawnImpactEffects(state, checkTrafficCollisions(state, track));
+  updateRoadBeats(state, track);
 
   // --- 7b. Music pickups: fill the groove meter, which drives the boost tiers ---
   collectPickups(state, track);

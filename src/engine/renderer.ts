@@ -1,4 +1,6 @@
 import { crashAirTime } from './collision'
+import { ROAD_BEAT_AHEAD } from './roadBeats'
+import { progressOf } from './traffic'
 import { yawToFrameIndex } from '../assets/carSprite'
 import type {
   GameState,
@@ -242,8 +244,8 @@ export function renderFrame(
   // Farthest first so nearer scenery covers distant scenery, across both strands
   entries.sort((a, b) => b.n - a.n)
 
-  // Super mode: a neon wave rolls down the road towards you and lands on the beat
-  renderRoadWave(ctx, state, chosen)
+  // Super mode: beat stripes painted on the road, one per beat
+  renderRoadWave(ctx, track, state, chosen)
 
   // Traffic cars grouped by the segment they're on, so they sort in with the scenery
   const carsBySeg = new Map<RoadSegment, TrafficCar[]>()
@@ -551,38 +553,36 @@ function renderVhsGlitch(
 }
 
 /**
- * Super-mode road wave: one glowing band lying on the road at a time. It rolls down the
- * road, lands under the car on the beat, then slides on past the car and fades; the next
- * one only fades in once it has gone. It's placed in world space and drawn through the
- * road's own projection, so it follows bends, hills and forks and grows as it comes closer.
+ * Super-mode beat stripes: glowing bands painted across the road, one per beat, fixed in
+ * place on the track (see roadBeats.ts for where they go). You drive over them, crossing one
+ * on each beat at a steady speed. They're drawn through the road's own projection, so they
+ * follow bends, hills and forks.
  *
- * Motion is even on screen: its distance ahead is PLAYER_Z / s, with s (its share of the way
- * from the horizon down to the car on screen) easing from ROAD_WAVE_SPAWN_S up to 1.
- * Colour: the beat colour split into separate red, green and blue copies at slightly
- * different depths, adding back to the beat colour where they overlap and fringing at the
- * edges. Bar downbeats get a bigger, brighter wave.
- * With raw mic beats (no beat clock) each wave starts on the beat instead of landing on it.
+ * Colour: the beat colour split into separate red, green and blue copies a little apart
+ * along the road, adding back to the beat colour where they overlap and fringing at the
+ * edges. Bar downbeats get a wider, brighter stripe. Every stripe flares on each beat.
  */
 function renderRoadWave(
   ctx: CanvasRenderingContext2D,
+  track: Track,
   state: GameState,
   roadAt: (n: number) => RoadSegment | undefined,
 ): void {
   const boost = superBoost(state)
-  if (boost <= 0) return
-  if (!state.beatSynced && state.beatPulse < 0.02) return
-  const progress = state.beatSynced
-    ? state.beatPhase
-    : (1 - state.beatPulse) * (1 + ROAD_WAVE_OVERRUN)
+  if (boost <= 0 || state.roadBeats.length === 0) return
+  const camera = progressOf(track, state.routeId, state.position)
+  const flare = 1 + ROAD_STRIPE_FLARE * state.beatPulse
 
   ctx.globalCompositeOperation = 'lighter'
   ctx.globalAlpha = ROAD_WAVE_OPACITY
-  // The wave heading for the next beat, and (beat clock only) the last one still sliding
-  // under the car and off the screen
-  drawRoadWave(ctx, roadAt, progress, state.beatIndex + 1, boost)
-  if (state.beatSynced)
-    drawRoadWave(ctx, roadAt, 1 + progress, state.beatIndex, boost)
-
+  // Farthest first, so nearer stripes add on top
+  for (let i = state.roadBeats.length - 1; i >= 0; i--) {
+    const stripe = state.roadBeats[i]
+    const depth = stripe.at - camera
+    // Fade in over the far end of the road so stripes don't pop in at the horizon
+    const fade = clamp((ROAD_BEAT_AHEAD - depth) / (ROAD_BEAT_AHEAD * 0.3), 0, 1)
+    drawRoadStripe(ctx, roadAt, depth, stripe.beat, boost * fade * flare)
+  }
   ctx.globalAlpha = 1
   ctx.globalCompositeOperation = 'source-over'
 }
@@ -591,37 +591,26 @@ function renderRoadWave(
 const roadWaveColour = (beat: number): [number, number, number] =>
   beat % 2 === 0 ? [255, 42, 133] : [44, 246, 255]
 
-/** One wave at `p`: 0 spawned at the horizon, 1 at the car (on its beat), then on off the screen */
-function drawRoadWave(
+/** One stripe whose front edge is `depth` ahead of the camera (world units) */
+function drawRoadStripe(
   ctx: CanvasRenderingContext2D,
   roadAt: (n: number) => RoadSegment | undefined,
-  p: number,
+  depth: number,
   beat: number,
   boost: number,
 ): void {
-  if (p <= 0 || p >= 1 + ROAD_WAVE_OVERRUN) return
   const downbeat = ((beat % 4) + 4) % 4 === 0
   const accent = downbeat ? 1.5 : 1
-  // Fades in from the horizon, peaks at the car, and stays at full strength while it slides
-  // under the car and off the bottom of the screen
-  const fadeIn = Math.pow(clamp(p, 0, 1), 1.3)
-  const strength = ROAD_WAVE_BRIGHTNESS * boost * accent * fadeIn
+  const strength = ROAD_WAVE_BRIGHTNESS * boost * accent
   if (strength < 0.01) return
 
-  // Screen share s: eased in, then carried on at the same speed past the car
-  const ease = 1.6
-  const s =
-    p <= 1
-      ? lerp(ROAD_WAVE_SPAWN_S, 1, Math.pow(p, ease))
-      : 1 + (1 - ROAD_WAVE_SPAWN_S) * ease * (p - 1)
-  const lead = PLAYER_Z / s
-  // Length along the road grows with distance so the band keeps a steady look on screen
-  const length = lead * ROAD_WAVE_LENGTH
-  const split = length * ROAD_WAVE_SPLIT * accent * (0.5 + 0.5 * Math.min(1, p))
+  // Fixed size on the road, so perspective shrinks distant stripes like real markings
+  const length = ROAD_STRIPE_LENGTH * (downbeat ? 1.3 : 1)
+  const split = length * ROAD_WAVE_SPLIT * accent
   const [cr, cg, cb] = roadWaveColour(beat)
   const width = ROAD_WAVE_WIDTH * (downbeat ? 1.15 : 1)
 
-  // Red copy leads, blue trails: each a bright front edge with a fading tail behind it
+  // Red copy nearest, blue farthest: each a bright near edge fading off along the road
   const channels: Array<[number, number, number, number]> = [
     [cr, 0, 0, -split],
     [0, cg, 0, 0],
@@ -633,16 +622,16 @@ function drawRoadWave(
       const alpha = strength * Math.pow(t, 1.3) * (k === 0 ? 1.4 : 1)
       if (alpha < 0.01) continue
       ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${Math.min(1, alpha).toFixed(3)})`
-      const z0 = lead + dz + (k / ROAD_WAVE_STEPS) * length
-      const z1 = lead + dz + ((k + 1) / ROAD_WAVE_STEPS) * length
+      const z0 = depth + dz + (k / ROAD_WAVE_STEPS) * length
+      const z1 = depth + dz + ((k + 1) / ROAD_WAVE_STEPS) * length
       fillRoadBand(ctx, roadAt, z0, z1, width)
     }
   }
-  // Soft wide glow over the verges, and a white-hot front line where the copies meet
+  // Soft wide glow over the verges, and a white-hot edge where the copies meet
   ctx.fillStyle = `rgba(${cr}, ${cg}, ${cb}, ${Math.min(1, strength * 0.25).toFixed(3)})`
-  fillRoadBand(ctx, roadAt, lead, lead + length * 0.6, width * 1.35)
+  fillRoadBand(ctx, roadAt, depth, depth + length * 0.6, width * 1.35)
   ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(1, strength * 0.85).toFixed(3)})`
-  fillRoadBand(ctx, roadAt, lead, lead + length / ROAD_WAVE_STEPS / 2, width)
+  fillRoadBand(ctx, roadAt, depth, depth + length / ROAD_WAVE_STEPS / 2, width)
 }
 
 /** Where the road is on screen at a depth ahead of the camera (from this frame's projection) */
@@ -1128,24 +1117,18 @@ const SUPER_BEAT_BOOST = 0.7
 /** Once-a-bar sky flash strength in super mode */
 const SUPER_BAR_FLASH = 0.3
 /**
- * Road wave: where it spawns (share of the way from horizon to car on screen), how far past
- * the car it slides (in beats), its length as a share of its distance ahead, how far the red
- * and blue copies sit from the green one (share of its length), its width in road half-widths,
- * and how many steps its fading tail is drawn in
+ * Beat stripes: length along the road (world units), how far the red and blue copies sit
+ * from the green one (share of the length), width in road half-widths, how many steps the
+ * fading glow is drawn in, and how much every stripe flares on each beat
  */
-const ROAD_WAVE_SPAWN_S = 0.04
-/**
- * How far past the car (in beats) a wave carries on: long enough for its tail, which trails
- * behind the bright front, to slide under the car and off the bottom of the screen
- */
-const ROAD_WAVE_OVERRUN = 0.55
-const ROAD_WAVE_LENGTH = 0.6
+const ROAD_STRIPE_LENGTH = SEGMENT_LENGTH * 3
 const ROAD_WAVE_SPLIT = 0.16
 const ROAD_WAVE_WIDTH = 1.15
 const ROAD_WAVE_STEPS = 8
-/** Road wave peak brightness (additive) */
+const ROAD_STRIPE_FLARE = 0.8
+/** Stripe peak brightness (additive) */
 const ROAD_WAVE_BRIGHTNESS = 0.8
-/** Opacity of the whole road wave, applied on top of its brightness */
+/** Opacity of the stripes, applied on top of their brightness */
 const ROAD_WAVE_OPACITY = 0.5
 const ROAD_WAVE_NEAREST = SEGMENT_LENGTH * 2
 
