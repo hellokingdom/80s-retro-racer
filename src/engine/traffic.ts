@@ -25,8 +25,16 @@ const pick = <T>(items: readonly T[]): T => items[Math.floor(Math.random() * ite
 const randomChoice = (): ForkChoice => (Math.random() < 0.5 ? 'left' : 'right');
 
 /** Distance from the start line along the course (world units), whichever road it's on. */
-function progressOf(track: Track, route: RouteId, z: number): number {
+export function progressOf(track: Track, route: RouteId, z: number): number {
   return track.offset[route] * SEGMENT_LENGTH + z;
+}
+
+/** A car's position across its road, in road half-widths (following its side of a fork) */
+export function trafficCarX(track: Track, car: TrafficCar): number {
+  const seg = track.routes[car.route].segments[Math.floor(car.z / SEGMENT_LENGTH)];
+  if (!seg) return car.lane;
+  const side = car.choices[track.depth[car.route]] === 'left' ? -1 : 1;
+  return car.lane + side * forkOffset(seg);
 }
 
 /** Moves a car onto the next road(s) along its own fork choices once it runs off the end. */
@@ -70,7 +78,7 @@ export function spawnTraffic(track: Track): TrafficCar[] {
  * True if the car is on the road you're driving: your route (only heading your way once a
  * fork has split into two roads), or the side of the fork ahead that you're leaning to.
  */
-function onYourRoad(state: GameState, track: Track, car: TrafficCar): boolean {
+export function onYourRoad(state: GameState, track: Track, car: TrafficCar): boolean {
   if (car.route === state.routeId) {
     if (!track.children[car.route]) return true;
     const seg = track.routes[car.route].segments[Math.floor(car.z / SEGMENT_LENGTH)];

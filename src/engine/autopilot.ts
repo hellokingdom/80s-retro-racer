@@ -11,6 +11,9 @@ import {
 import { clamp, lerp } from './projection';
 import { forkOffset, segmentAt } from './route';
 import { nextPickup } from './pickups';
+import { AVOID_AHEAD, CAR_HALF_WIDTH } from './collision';
+import { onYourRoad, progressOf, trafficCarX } from './traffic';
+import { PLAYER_Z } from './constants';
 
 export interface AutopilotCommand {
   /** Steering input in [-1, 1] */
@@ -79,6 +82,10 @@ export function computeAutopilot(state: GameState, track: Track): AutopilotComma
   const pickup = nextPickup(state, track, 2, PICKUP_LOOK_AHEAD);
   if (pickup) targetX = lerp(targetX, pickup.x, PICKUP_PULL);
 
+  // Steer around traffic on the way: the nearest car ahead that's in the way moves the line
+  // to whichever side of it is closer and still on the road
+  targetX = avoidTraffic(state, track, targetX);
+
   // At the fork, drive down the centre of the chosen road
   const forkWeight = clamp(current.fork * 6, 0, 1);
   if (forkWeight > 0) {
@@ -121,4 +128,35 @@ export function computeAutopilot(state: GameState, track: Track): AutopilotComma
   const targetSpeed = boosting ? MAX_SPEED * 1.12 : MAX_SPEED * (0.97 - cornerDrag);
 
   return { steer: clamp(steer, -1, 1), drift: wantsDrift, targetSpeed };
+}
+
+/** Clear gap kept from a car when passing it (road half-widths, centre to centre) */
+const PASS_CLEARANCE = CAR_HALF_WIDTH * 2 + 0.16;
+/** How soon before reaching a car the autopilot starts moving round it */
+const AVOID_SECONDS = 1.4;
+
+function avoidTraffic(state: GameState, track: Track, targetX: number): number {
+  const playerZ = progressOf(track, state.routeId, state.position + PLAYER_Z);
+  let nearest = Infinity;
+  let blockerX = 0;
+  for (const car of state.traffic) {
+    if (car.route !== state.routeId || !onYourRoad(state, track, car)) continue;
+    const gap = progressOf(track, car.route, car.z) - playerZ;
+    // Only cars we'll catch within AVOID_SECONDS
+    if (gap < -SEGMENT_LENGTH || gap > AVOID_AHEAD || car.speed >= state.speed) continue;
+    if (gap / (state.speed - car.speed) > AVOID_SECONDS) continue;
+    const x = trafficCarX(track, car);
+    if (Math.abs(x - targetX) >= PASS_CLEARANCE || gap >= nearest) continue;
+    nearest = gap;
+    blockerX = x;
+  }
+  if (nearest === Infinity) return targetX;
+  // Stay on the road the blocker is on (either half of a fork)
+  const route = track.routes[state.routeId];
+  const seg = route.segments[Math.floor(state.position / SEGMENT_LENGTH) % route.segments.length];
+  const centre = Math.sign(blockerX) * forkOffset(seg);
+  const sides = [blockerX - PASS_CLEARANCE, blockerX + PASS_CLEARANCE].filter((x) => Math.abs(x - centre) <= 0.9);
+  if (sides.length === 0) return targetX;
+  sides.sort((a, b) => Math.abs(a - state.playerX) - Math.abs(b - state.playerX));
+  return sides[0];
 }

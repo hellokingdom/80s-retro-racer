@@ -1,3 +1,4 @@
+import { crashAirTime } from './collision'
 import { yawToFrameIndex } from '../assets/carSprite'
 import type {
   GameState,
@@ -1625,7 +1626,37 @@ function renderPlayerCar(
   const carDrawH = car.height * CAR_HEIGHT_SCALE
   const carY = Math.round(SCREEN_HEIGHT - carDrawH + 8 + bounce + slopeOffset)
 
+  // Rolling over: spin the car about its middle (from behind, a barrel roll is a turn in
+  // the screen plane) while it hops up and comes back down, with its shadow left on the road
+  if (state.crash) {
+    const c = state.crash
+    const air = crashAirTime(c)
+    const p = clamp(c.time / air, 0, 1)
+    const landed = c.time - air
+    const eased = 1 - Math.pow(1 - p, 1.6)
+    let angle = c.dir * c.rolls * Math.PI * 2 * eased
+    // A wobble as it lands back on its wheels
+    if (landed > 0) angle = c.dir * Math.sin(landed * 22) * 0.09 * Math.exp(-landed * 5)
+    const hop = Math.sin(Math.PI * p) * (70 + 45 * c.rolls)
+    const midX = carX + carDrawW / 2 + c.dir * eased * 40
+    const midY = carY + carDrawH * 0.62
+    ctx.fillStyle = `rgba(6, 3, 14, ${(0.5 * (1 - (hop / 160) * 0.6)).toFixed(3)})`
+    ctx.beginPath()
+    ctx.ellipse(midX, carY + carDrawH - 18, carDrawW * 0.34 * (1 - hop / 400), 12, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.save()
+    ctx.translate(midX, midY - hop)
+    ctx.rotate(angle)
+    ctx.drawImage(car, -carDrawW / 2, -carDrawH * 0.62, carDrawW, carDrawH)
+    ctx.restore()
+    return
+  }
+
+  // Ghosting after a crash: the car blinks and traffic passes through it
+  const ghost = state.ghostTimer > 0 && Math.floor(state.ghostTimer * 12) % 2 === 0
+  if (ghost) ctx.globalAlpha = 0.35
   ctx.drawImage(car, carX, carY, carDrawW, carDrawH)
+  ctx.globalAlpha = 1
 
   // Super mode: a light beam runs back from each rear tyre towards the camera (widening
   // with perspective), and the tyres glow. Pink left, cyan right; fades out as it ends.

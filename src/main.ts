@@ -49,7 +49,9 @@ import { fetchTempo } from './spotify/tempo';
 import { hasAllScopes } from './spotify/auth';
 import { MusicSelect } from './spotify/musicSelect';
 import { SpotifyNowPlaying } from './spotify/nowPlaying';
-import { FINISH_ROUTES, isOffRoad, isOnPathTo, nextRouteId } from './engine/route';
+import { FINISH_ROUTES, forkOffset, isOffRoad, isOnPathTo, nextRouteId } from './engine/route';
+import { checkTrafficCollisions, updateCrash } from './engine/collision';
+import type { Impact } from './engine/collision';
 import { START_LINE_SEGMENT } from './engine/course';
 import { InputController } from './engine/input';
 import { clamp } from './engine/projection';
@@ -116,6 +118,10 @@ async function bootstrap(): Promise<void> {
     driftCharge: 0,
     boostTimer: 0,
     boostDuration: 0,
+    crash: null,
+    ghostTimer: 0,
+    bumpCooldown: 0,
+    shake: 0,
     isBraking: false,
     traffic: [],
     score: 0,
@@ -498,7 +504,18 @@ async function bootstrap(): Promise<void> {
     music.hintAge += rawDt;
     state.select = state.phase === 'select' ? musicSelect.view() : null;
 
-    renderFrame(ctx, track, state, sprites);
+    // Screen shake after a hit: jolt the whole frame (zoomed in a touch so no edge shows)
+    if (state.shake > 0) {
+      const amount = state.shake * state.shake * 9;
+      ctx.save();
+      ctx.translate(SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2);
+      ctx.scale(1.025, 1.025);
+      ctx.translate(-SCREEN_WIDTH / 2 + (Math.random() - 0.5) * 2 * amount, -SCREEN_HEIGHT / 2 + (Math.random() - 0.5) * 2 * amount);
+      renderFrame(ctx, track, state, sprites);
+      ctx.restore();
+    } else {
+      renderFrame(ctx, track, state, sprites);
+    }
     syncFooterKeys();
     requestAnimationFrame(frame);
   };
@@ -521,6 +538,10 @@ function resetToGrid(state: GameState): void {
   state.visualYawVel = 0;
   state.driftCharge = 0;
   state.boostTimer = 0;
+  state.crash = null;
+  state.ghostTimer = 0;
+  state.bumpCooldown = 0;
+  state.shake = 0;
   state.particles.length = 0;
   state.skidMarks.length = 0;
   state.phase = 'countdown';
@@ -608,8 +629,12 @@ function stepSimulation(
   let wantsGas = false;
   let wantsBrake = false;
   let autopilotTargetSpeed = MAX_SPEED;
+  // Rolling over after a crash: no controls until the car is back on its wheels
+  const crashed = updateCrash(state, dt, forkOffset(currentSegment));
 
-  if (state.autopilot) {
+  if (crashed) {
+    // Hands off
+  } else if (state.autopilot) {
     const command = computeAutopilot(state, track);
     wantsGas = true;
     rawSteer = command.steer;
@@ -681,6 +706,8 @@ function stepSimulation(
   } else if (state.phase === 'finished') {
     // Roll to a stop on the run-off
     state.speed = Math.max(0, state.speed - MAX_SPEED * 0.6 * dt);
+  } else if (crashed) {
+    // updateCrash scrubs the speed off
   } else if (state.autopilot) {
     state.speed += (autopilotTargetSpeed - state.speed) * Math.min(1, dt * 2.2);
   } else if (boosting) {
@@ -754,7 +781,10 @@ function stepSimulation(
     activeSpeedFactor * activeSpeedFactor * currentSegment.curve * CENTRIFUGAL_FORCE * centrifugalMult;
 
   const responseRate = state.driftDir !== 0 ? 5.2 : 10.5;
-  state.lateralVelocity += (targetLatVel - centrifugal - state.lateralVelocity) * Math.min(1, dt * responseRate);
+  // While crashed the car just slides where the impact threw it
+  if (!crashed) {
+    state.lateralVelocity += (targetLatVel - centrifugal - state.lateralVelocity) * Math.min(1, dt * responseRate);
+  }
 
   const xLimit = 2.0 + FORK_SEPARATION * currentSegment.fork;
   state.playerX = clamp(state.playerX + state.lateralVelocity * dt, -xLimit, xLimit);
@@ -786,8 +816,9 @@ function stepSimulation(
   state.mountainOffset += curveScroll * 1.1;
   state.hillOffset += curveScroll * 2.2;
 
-  // --- 7. Traffic (pass-through for now: no collisions) ---
+  // --- 7. Traffic: drive it on, then check for hits (fast ones roll you over) ---
   if (state.phase === 'racing' || state.phase === 'finished') updateTraffic(state, track, dt);
+  spawnImpactEffects(state, checkTrafficCollisions(state, track));
 
   // --- 7b. Music pickups: fill the groove meter, which drives the boost tiers ---
   collectPickups(state, track);
@@ -795,6 +826,44 @@ function stepSimulation(
 
   // --- 8. Update Drift Smoke, Sparks, Off-Road Dust & Skid Marks ---
   updateDriftEffects(state, sprites, dt, offRoad, activeSpeedFactor);
+}
+
+/** Sparks and smoke where the car hit: a big burst for a crash, a few sparks for a bump. */
+function spawnImpactEffects(state: GameState, impact: Impact): void {
+  if (!impact) return;
+  const x = SCREEN_WIDTH / 2;
+  const y = SCREEN_HEIGHT - 95;
+  const sparks = impact === 'crash' ? 34 : 10;
+  for (let i = 0; i < sparks; i++) {
+    const a = -Math.PI * Math.random();
+    const v = (impact === 'crash' ? 260 : 160) + Math.random() * 260;
+    state.particles.push({
+      x: x + (Math.random() - 0.5) * 120,
+      y: y + (Math.random() - 0.5) * 30,
+      vx: Math.cos(a) * v,
+      vy: Math.sin(a) * v,
+      size: 4 + Math.random() * 4,
+      life: 0,
+      maxLife: 0.25 + Math.random() * 0.3,
+      kind: 'spark',
+      color: Math.random() < 0.5 ? '#ffe96b' : Math.random() < 0.5 ? '#ff9a2e' : '#ffffff',
+    });
+  }
+  if (impact === 'crash') {
+    for (let i = 0; i < 16; i++) {
+      state.particles.push({
+        x: x + (Math.random() - 0.5) * 160,
+        y: y + (Math.random() - 0.5) * 40,
+        vx: (Math.random() - 0.5) * 160,
+        vy: -30 - Math.random() * 80,
+        size: 12 + Math.random() * 14,
+        life: 0,
+        maxLife: 0.6 + Math.random() * 0.6,
+        kind: 'smoke',
+        color: Math.random() < 0.5 ? '#e8e4f7' : '#8d86a8',
+      });
+    }
+  }
 }
 
 /** Streaks emitted per tyre per second in super mode */

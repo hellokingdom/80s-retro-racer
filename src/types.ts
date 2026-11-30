@@ -233,7 +233,17 @@ export interface SkidMark {
   alpha: number;
 }
 
-/** A white sports car driving the course (no collisions yet: you pass through it) */
+/** A rollover in progress */
+export interface CrashState {
+  /** Seconds since the impact */
+  time: number;
+  /** Which way the car rolls on screen (-1 left, +1 right): away from the car it hit */
+  dir: -1 | 1;
+  /** Full turns it makes in the air (bigger impacts roll more) */
+  rolls: number;
+}
+
+/** A traffic car driving the course (you can hit it: see collision.ts) */
 export interface TrafficCar {
   route: RouteId;
   /** Distance along its route (world Z units) */
@@ -346,6 +356,14 @@ export interface GameState {
   boostTimer: number;
   /** Length of the current mini-turbo when it started (for the HUD bar) */
   boostDuration: number;
+  /** Rolling over after a fast crash into traffic (null when driving normally) */
+  crash: CrashState | null;
+  /** Seconds left after a crash during which traffic can't hit you (the car blinks) */
+  ghostTimer: number;
+  /** Seconds until another bump can register (stops one touch counting every frame) */
+  bumpCooldown: number;
+  /** Screen shake strength 0..1, decays each frame */
+  shake: number;
   /** Whether brake lights should illuminate */
   isBraking: boolean;
   /** Traffic cars on the course */
