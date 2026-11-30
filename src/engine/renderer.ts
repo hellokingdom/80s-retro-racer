@@ -2129,7 +2129,9 @@ function renderMusicSelect(
   ctx.font = mono(11)
   ctx.fillStyle = 'rgba(243, 234, 255, 0.75)'
   ctx.fillText(
-    '◀ ▶ SONG    ▲ ▼ LIST    ENTER  PLAY & RACE    BACKSPACE  SKIP',
+    state.touchControls
+      ? '◀ ▶ SONG    ▲ ▼ LIST    PLAY  PLAY & RACE    SKIP  NO MUSIC'
+      : '◀ ▶ SONG    ▲ ▼ LIST    ENTER  PLAY & RACE    BACKSPACE  SKIP',
     cx,
     py + ph - 22,
   )
@@ -2189,7 +2191,7 @@ function renderMusicCard(
   // No song yet: a small pill telling you what's going on
   if (m.status !== 'playing' && m.status !== 'paused') {
     const label: Record<string, string> = {
-      'signed-out': '♫ N  CONNECT SPOTIFY',
+      'signed-out': state.touchControls ? '♫  CONNECT SPOTIFY' : '♫ N  CONNECT SPOTIFY',
       connecting: '♫ SPOTIFY: CONNECTING…',
       'nothing-playing': '♫ SPOTIFY: NOTHING PLAYING',
       error: '♫ SPOTIFY: CAN’T REACH',
@@ -2373,7 +2375,7 @@ function renderRaceOverlay(
       y + 150,
     )
     ctx.fillStyle = 'rgba(243, 234, 255, 0.7)'
-    ctx.fillText('ENTER TO RACE AGAIN', SCREEN_WIDTH / 2, y + 174)
+    ctx.fillText(state.touchControls ? 'TAP ↻ TO RACE AGAIN' : 'ENTER TO RACE AGAIN', SCREEN_WIDTH / 2, y + 174)
   }
 
   ctx.textAlign = 'left'
@@ -2482,7 +2484,7 @@ function renderHud(
       ctx.fillStyle = '#ffe96b'
       ctx.textAlign = 'center'
       ctx.fillText(
-        'HOLD ↑/W GAS  •  SPACE DRIFT',
+        state.touchControls ? 'HOLD GAS  •  DRIFT IN BENDS' : 'HOLD ↑/W GAS  •  SPACE DRIFT',
         SCREEN_WIDTH / 2,
         SCREEN_HEIGHT / 2 - 18,
       )

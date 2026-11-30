@@ -1,0 +1,10 @@
+{
+  "name": "Beat Racer",
+  "short_name": "Beat Racer",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "portrait",
+  "background_color": "#080510",
+  "theme_color": "#080510"
+}

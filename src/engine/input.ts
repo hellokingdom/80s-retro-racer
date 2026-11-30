@@ -44,6 +44,22 @@ export class InputController {
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(event.code)) {
       event.preventDefault();
     }
+    if (event.code === 'Backspace' || event.code === 'Escape') event.preventDefault();
+    this.keyDown(event.code, event.shiftKey, event.repeat);
+  };
+
+  /** On-screen touch buttons: press and release a key by its code, like the keyboard does */
+  press(code: string): void {
+    this.keyDown(code, false, this.pressed.has(code));
+  }
+
+  release(code: string): void {
+    this.pressed.delete(code);
+    this.syncState();
+  }
+
+  private keyDown(code: string, shift: boolean, repeat: boolean): void {
+    const event = { code, shiftKey: shift, repeat };
 
     const menu: Record<string, 'left' | 'right' | 'up' | 'down'> = {
       ArrowLeft: 'left',
@@ -56,9 +72,8 @@ export class InputController {
       KeyS: 'down',
     };
     if (menu[event.code]) this.callbacks.onMenu?.(menu[event.code]);
-    if (event.code === 'Backspace' || event.code === 'Escape') {
-      event.preventDefault();
-      if (!event.repeat) this.callbacks.onBack?.();
+    if ((event.code === 'Backspace' || event.code === 'Escape') && !event.repeat) {
+      this.callbacks.onBack?.();
     }
 
     if (!event.repeat) {
@@ -87,7 +102,7 @@ export class InputController {
 
     this.pressed.add(event.code);
     this.syncState();
-  };
+  }
 
   private handleKeyUp = (event: KeyboardEvent): void => {
     this.pressed.delete(event.code);

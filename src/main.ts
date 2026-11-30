@@ -47,6 +47,8 @@ import { MicBeat } from './engine/beat';
 import { BeatClock } from './engine/beatClock';
 import { fetchTempo } from './spotify/tempo';
 import { hasAllScopes } from './spotify/auth';
+import { createConnectScreen } from './spotify/connectScreen';
+import { bindTouchControls, setUpFullscreen } from './touchControls';
 import { MusicSelect } from './spotify/musicSelect';
 import { SpotifyNowPlaying } from './spotify/nowPlaying';
 import { FINISH_ROUTES, forkOffset, isOffRoad, isOnPathTo, nextRouteId } from './engine/route';
@@ -185,7 +187,9 @@ async function bootstrap(): Promise<void> {
     micLevel: 0,
     micGate: 0,
     autopilot: true,
+    touchControls: false,
   };
+  const coarsePointer = matchMedia('(pointer: coarse)');
 
   state.traffic = spawnTraffic(track);
   const mic = new MicBeat();
@@ -287,16 +291,87 @@ async function bootstrap(): Promise<void> {
     state.phase = 'countdown';
     state.phaseTime = 0;
   };
-  if (spotify.signedIn) toGrid(true);
-  // Coming back from Spotify sign-in, the session only exists once the redirect has been
-  // exchanged for tokens, so open SELECT MUSIC then rather than needing a reload
-  void spotifyReady.then(() => {
-    if (spotify.signedIn && state.phase !== 'select') toGrid(true);
-  }).catch(() => {});
   const showHint = (text: string): void => {
     state.music.hint = text;
     state.music.hintAge = 0;
   };
+
+  /** Sends you to Spotify sign-in (or says why it can't); `report` shows the reason */
+  const connectSpotify = (report: (text: string) => void): void => {
+    if (spotify.status === 'not-configured') {
+      report('ADD VITE_SPOTIFY_CLIENT_ID TO .env.local');
+    } else if (location.hostname === 'localhost') {
+      // Spotify only accepts 127.0.0.1 (not "localhost") as a local redirect address
+      report(`OPEN http://127.0.0.1:${location.port}/ FOR SPOTIFY`);
+    } else if (spotify.signedIn) {
+      // Signed in before music select existed: ask for the extra permissions
+      report('RECONNECTING FOR MUSIC SELECT…');
+      void spotify.reconnect();
+    } else {
+      report('CONNECTING TO SPOTIFY…');
+      void spotify.connect();
+    }
+  };
+
+  /** Race the hand-made course without changing the music */
+  const raceWithoutSong = (): void => {
+    if (track !== defaultTrack) {
+      track = defaultTrack;
+      state.traffic = spawnTraffic(track);
+    }
+    songRace = null;
+    state.phase = 'countdown';
+    state.phaseTime = 0;
+  };
+
+  const connectScreen = bezel
+    ? createConnectScreen(bezel, {
+        onConnect: () => connectSpotify(connectScreen!.setNote),
+        onSkip: () => skipConnect(),
+      })
+    : null;
+  const skipConnect = (): void => {
+    connectScreen?.hide();
+    if (state.phase === 'connect') raceWithoutSong();
+  };
+  /** Ready for SELECT MUSIC: signed in with every permission it needs */
+  const spotifyReadyToPick = (): boolean => spotify.signedIn && hasAllScopes();
+
+  /**
+   * The first screen: SELECT MUSIC if Spotify is ready, otherwise CONNECT SPOTIFY. Run at
+   * start-up and again once a sign-in redirect is sorted (`recheck`), which only changes
+   * things while the connect screen is still up.
+   */
+  const openStartScreen = (recheck: boolean): void => {
+    if (recheck && state.phase !== 'connect') return;
+    if (spotifyReadyToPick()) {
+      connectScreen?.hide();
+      toGrid(true);
+      return;
+    }
+    if (!connectScreen) return;
+    resetToGrid(state);
+    state.phase = 'connect';
+    connectScreen.setConnectEnabled(spotify.status !== 'not-configured');
+    connectScreen.setNote(
+      spotify.status === 'not-configured'
+        ? 'SPOTIFY ISN’T SET UP: ADD VITE_SPOTIFY_CLIENT_ID TO .env.local'
+        : spotify.signedIn
+          ? 'SIGN IN AGAIN TO LET THE GAME PICK SONGS'
+          : '',
+    );
+    connectScreen.show();
+  };
+  // Coming back from Spotify sign-in, the session only exists once the redirect has been
+  // exchanged for tokens, so check again then rather than needing a reload
+  if (new URLSearchParams(location.search).has('code')) {
+    state.phase = 'connect';
+    connectScreen?.setNote('SIGNING IN…');
+    connectScreen?.show();
+  } else {
+    openStartScreen(false);
+  }
+  void spotifyReady.then(() => openStartScreen(true)).catch(() => {});
 
   const guide = bezel ? createGuide(bezel) : null;
   document.getElementById('guide-button')?.addEventListener('click', (e) => {
@@ -304,9 +379,13 @@ async function bootstrap(): Promise<void> {
     (e.currentTarget as HTMLElement).blur(); // so Space / Enter keep driving and restarting
   });
 
-  // Footer keys that are switches show filled while their option is on
-  const footerKeys = new Map<string, { el: Element; on: boolean }>();
-  document.querySelectorAll('[data-key]').forEach((el) => footerKeys.set(el.getAttribute('data-key')!, { el, on: false }));
+  // Footer keys (and touch buttons) that are switches show filled while their option is on
+  const footerKeys = new Map<string, { els: Element[]; on: boolean }>();
+  document.querySelectorAll('[data-key]').forEach((el) => {
+    const key = el.getAttribute('data-key')!;
+    if (!footerKeys.has(key)) footerKeys.set(key, { els: [], on: false });
+    footerKeys.get(key)!.els.push(el);
+  });
   const syncFooterKeys = (): void => {
     const now: Record<string, boolean> = {
       autopilot: state.autopilot,
@@ -317,7 +396,7 @@ async function bootstrap(): Promise<void> {
     for (const [key, entry] of footerKeys) {
       if (key in now && entry.on !== now[key]) {
         entry.on = now[key];
-        entry.el.classList.toggle('on', entry.on);
+        for (const el of entry.els) el.classList.toggle('on', entry.on);
       }
     }
   };
@@ -357,25 +436,19 @@ async function bootstrap(): Promise<void> {
       if (shift) {
         spotify.disconnect();
         showHint('SPOTIFY DISCONNECTED');
-      } else if (spotify.status === 'not-configured') {
-        showHint('ADD VITE_SPOTIFY_CLIENT_ID TO .env.local');
-      } else if (spotify.signedIn && !hasAllScopes()) {
-        // Signed in before music select existed: ask for the extra permissions
-        showHint('RECONNECTING FOR MUSIC SELECT…');
-        void spotify.reconnect();
-      } else if (spotify.status === 'signed-out') {
-        // Spotify only accepts 127.0.0.1 (not "localhost") as a local redirect address
-        if (location.hostname === 'localhost') {
-          showHint(`OPEN http://127.0.0.1:${location.port}/ FOR SPOTIFY`);
-        } else {
-          showHint('CONNECTING TO SPOTIFY…');
-          void spotify.connect();
-        }
+      } else if (state.phase === 'connect') {
+        connectSpotify((text) => connectScreen?.setNote(text));
+      } else if (spotify.status === 'not-configured' || spotify.status === 'signed-out' || !hasAllScopes()) {
+        connectSpotify(showHint);
       } else {
         state.music.visible = !state.music.visible;
       }
     },
     onRestart: () => {
+      if (state.phase === 'connect') {
+        connectSpotify((text) => connectScreen?.setNote(text));
+        return;
+      }
       if (state.phase === 'select') {
         void confirmMusic();
         return;
@@ -391,18 +464,14 @@ async function bootstrap(): Promise<void> {
     },
     onBack: () => {
       guide?.hide();
-      // Race the hand-made course without changing the music
-      if (state.phase === 'select') {
-        if (track !== defaultTrack) {
-          track = defaultTrack;
-          state.traffic = spawnTraffic(track);
-        }
-        songRace = null;
-        state.phase = 'countdown';
-        state.phaseTime = 0;
-      }
+      if (state.phase === 'connect') skipConnect();
+      else if (state.phase === 'select') raceWithoutSong();
     },
   });
+
+  const touchRoot = document.querySelector<HTMLElement>('.touch-controls');
+  if (touchRoot) bindTouchControls(touchRoot, input);
+  setUpFullscreen(document.getElementById('fullscreen-button'), () => coarsePointer.matches);
 
   let lastTimestamp = performance.now();
   let accumulator = 0;
@@ -423,7 +492,7 @@ async function bootstrap(): Promise<void> {
     }
 
     // (Browsing the music list with the arrows shouldn't take over from the demo driver)
-    if (state.autopilot && state.phase !== 'select' && input.hasDrivingInput()) {
+    if (state.autopilot && state.phase !== 'select' && state.phase !== 'connect' && input.hasDrivingInput()) {
       state.autopilot = false;
     }
 
@@ -529,6 +598,8 @@ async function bootstrap(): Promise<void> {
       renderFrame(ctx, track, state, sprites);
     }
     syncFooterKeys();
+    state.touchControls = coarsePointer.matches;
+    if (touchRoot && touchRoot.dataset.phase !== state.phase) touchRoot.dataset.phase = state.phase;
     requestAnimationFrame(frame);
   };
 
@@ -570,7 +641,7 @@ function resetToGrid(state: GameState): void {
  * reachable until the forks are decided). It eases towards that and never goes back.
  */
 function updateSky(state: GameState, track: Track, dt: number): void {
-  if (state.phase === 'select' || state.phase === 'countdown') {
+  if (state.phase === 'connect' || state.phase === 'select' || state.phase === 'countdown') {
     state.skyProgress = 0;
     return;
   }
@@ -714,7 +785,7 @@ function stepSimulation(
   const boosting = state.boostTimer > 0;
   const topSpeed = boosting ? BOOST_MAX_SPEED : MAX_SPEED;
 
-  if (state.phase === 'countdown' || state.phase === 'select') {
+  if (state.phase === 'countdown' || state.phase === 'select' || state.phase === 'connect') {
     state.speed = 0;
   } else if (state.phase === 'finished') {
     // Roll to a stop on the run-off

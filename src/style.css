@@ -185,3 +185,403 @@ body {
   color: var(--bg);
   box-shadow: 0 0 8px rgba(44, 246, 255, 0.6);
 }
+
+/* CONNECT SPOTIFY screen, over the game screen before music select. Sized off the
+   screen's width (cqw) so it fits the small screen on a phone too. */
+.crt-bezel {
+  container-type: inline-size;
+}
+
+.connect {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2.2cqw;
+  padding: 3cqw;
+  text-align: center;
+  background:
+    linear-gradient(to bottom, rgba(255, 42, 133, 0.12), transparent 40%),
+    rgba(8, 5, 16, 0.88);
+}
+
+.connect[hidden] {
+  display: none;
+}
+
+.connect-title {
+  color: var(--neon-pink);
+  font-size: 6.5cqw;
+  letter-spacing: 0.2em;
+  text-shadow: 0 0 1.5cqw rgba(255, 42, 133, 0.8);
+}
+
+.connect-text {
+  color: var(--neon-cyan);
+  font-size: 2.2cqw;
+  letter-spacing: 0.12em;
+}
+
+.connect-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2cqw;
+}
+
+.connect-button {
+  font: inherit;
+  font-size: 2.4cqw;
+  letter-spacing: 0.1em;
+  padding: 1.4cqw 2.6cqw;
+  color: var(--neon-cyan);
+  background: rgba(44, 246, 255, 0.08);
+  border: 2px solid rgba(44, 246, 255, 0.6);
+  border-radius: 6px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.connect-button:hover,
+.connect-button:focus-visible {
+  background: rgba(44, 246, 255, 0.22);
+}
+
+.connect-primary {
+  color: #0b0614;
+  background: #1ed760;
+  border-color: #1ed760;
+  box-shadow: 0 0 2cqw rgba(30, 215, 96, 0.55);
+}
+
+.connect-primary:hover,
+.connect-primary:focus-visible {
+  background: #4ae487;
+}
+
+.connect-button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.connect-note {
+  min-height: 1.2em;
+  color: #ffe96b;
+  font-size: 1.9cqw;
+  letter-spacing: 0.08em;
+}
+
+.connect-keys {
+  color: rgba(243, 234, 255, 0.55);
+  font-size: 1.6cqw;
+  letter-spacing: 0.1em;
+}
+
+/* Touch controls: hidden on desktop, shown on phones and tablets below */
+.touch-controls {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  html,
+  body {
+    overscroll-behavior: none;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Full screen: no keyboard hints, the game fills the viewport (dvh skips the URL bar) */
+  .controls-bar,
+  .connect-keys {
+    display: none;
+  }
+
+  .arcade-shell {
+    height: 100dvh;
+    justify-content: flex-start;
+    gap: 0;
+    padding:
+      max(env(safe-area-inset-top), 0.75rem)
+      max(env(safe-area-inset-right), 0.75rem)
+      max(env(safe-area-inset-bottom), 0.75rem)
+      max(env(safe-area-inset-left), 0.75rem);
+  }
+
+  /* A chunky CRT: thick bezel, rounded glass, inset from the edges */
+  .crt-bezel {
+    flex: none;
+    width: min(92vw, calc((100dvh - 17rem) * 16 / 9));
+    margin-top: 3dvh;
+    border-width: 10px;
+    border-color: #221836;
+    border-radius: 22px;
+    box-shadow:
+      0 0 0 2px #0c0817,
+      0 0 0 4px rgba(44, 246, 255, 0.3),
+      0 0 34px rgba(255, 42, 133, 0.28),
+      0 18px 40px rgba(0, 0, 0, 0.8);
+  }
+
+  #game-canvas {
+    border-radius: 12px;
+  }
+
+  .crt-scanlines {
+    border-radius: 12px;
+    box-shadow:
+      inset 0 0 30px rgba(0, 0, 0, 0.6),
+      inset 0 0 4px rgba(0, 0, 0, 0.9);
+  }
+
+  .connect {
+    border-radius: 12px;
+  }
+
+  .connect-text {
+    font-size: 3cqw;
+  }
+
+  .connect-button {
+    font-size: 3.4cqw;
+    padding: 2.2cqw 3.6cqw;
+  }
+
+  .connect-note {
+    font-size: 2.8cqw;
+  }
+
+  .touch-controls {
+    flex: 1;
+    width: 100%;
+    max-width: 560px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto 1fr;
+    align-items: end;
+    gap: 1rem;
+    padding-top: 1.25rem;
+    touch-action: none;
+  }
+
+  .touch-utility {
+    grid-column: 1 / -1;
+    align-self: start;
+    display: flex;
+    justify-content: center;
+    gap: 0.6rem;
+  }
+
+  .touch-controls button {
+    font: inherit;
+    color: var(--neon-cyan);
+    background: rgba(44, 246, 255, 0.08);
+    border: 2px solid rgba(44, 246, 255, 0.55);
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .touch-controls button[hidden] {
+    display: none;
+  }
+
+  .touch-small {
+    min-width: 3rem;
+    height: 2.4rem;
+    padding: 0 0.7rem;
+    border-radius: 1.2rem;
+    font-size: 0.8rem;
+    letter-spacing: 0.08em;
+  }
+
+  /* Switch buttons (autopilot) fill while on, like the footer keys */
+  .touch-small.on {
+    color: var(--bg);
+    background: var(--neon-cyan);
+    box-shadow: 0 0 10px rgba(44, 246, 255, 0.6);
+  }
+
+  .touch-pad {
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .touch-steer {
+    grid-template-columns: 1fr 1fr;
+    justify-self: start;
+  }
+
+  .touch-pedals {
+    justify-self: end;
+    grid-template-columns: auto auto;
+    grid-template-areas:
+      'drift gas'
+      'brake gas';
+  }
+
+  .touch-button {
+    width: 4.75rem;
+    height: 4.75rem;
+    border-radius: 50%;
+    font-size: 1.5rem;
+    font-weight: bold;
+    box-shadow: 0 0 14px rgba(44, 246, 255, 0.18);
+    transition: transform 60ms ease, background 60ms ease;
+  }
+
+  .touch-steer .touch-button {
+    width: 5.25rem;
+    height: 6.5rem;
+    border-radius: 1.4rem;
+    font-size: 1.9rem;
+  }
+
+  .touch-drift,
+  .touch-play {
+    grid-area: drift;
+    font-size: 0.85rem;
+    color: #ffe96b;
+    border-color: rgba(255, 233, 107, 0.6);
+  }
+
+  .touch-brake {
+    grid-area: brake;
+    font-size: 0.85rem;
+    color: var(--neon-pink);
+    border-color: rgba(255, 42, 133, 0.65);
+  }
+
+  .touch-gas {
+    grid-area: gas;
+    height: 100%;
+    min-height: 10.25rem;
+    border-radius: 2.4rem;
+    font-size: 1rem;
+    color: #5cff9d;
+    border-color: rgba(92, 255, 157, 0.65);
+  }
+
+  .touch-button.held {
+    transform: scale(0.94);
+    background: rgba(44, 246, 255, 0.3);
+    box-shadow: 0 0 22px rgba(44, 246, 255, 0.55);
+  }
+
+  /* Buttons change with the screen: driving controls in a race, list controls on SELECT
+     MUSIC. On the CONNECT screen only its own buttons are live. */
+  .touch-controls .touch-menu,
+  .touch-controls[data-phase='select'] .touch-race {
+    display: none;
+  }
+
+  .touch-controls[data-phase='select'] .touch-menu {
+    display: inline;
+  }
+
+  .touch-controls[data-phase='select'] button.touch-menu {
+    display: block;
+  }
+
+  .touch-controls[data-phase='connect'] {
+    opacity: 0.25;
+    pointer-events: none;
+  }
+
+  /* Phone on its side: the screen as big as fits, controls overlaid on it at the edges */
+  @media (orientation: landscape) {
+    .arcade-shell {
+      justify-content: center;
+    }
+
+    .crt-bezel {
+      width: min(100%, calc((100dvh - 1.5rem) * 16 / 9));
+      margin-top: 0;
+    }
+
+    .touch-controls {
+      position: fixed;
+      inset: 0;
+      max-width: none;
+      padding:
+        max(env(safe-area-inset-top), 0.75rem)
+        max(env(safe-area-inset-right), 1rem)
+        max(env(safe-area-inset-bottom), 1rem)
+        max(env(safe-area-inset-left), 1rem);
+      pointer-events: none;
+    }
+
+    .touch-controls > * {
+      pointer-events: auto;
+      opacity: 0.6;
+    }
+
+    .touch-utility {
+      justify-content: flex-end;
+    }
+
+    .touch-button {
+      width: 4rem;
+      height: 4rem;
+      background: rgba(8, 5, 16, 0.35);
+    }
+
+    .touch-steer .touch-button {
+      width: 4.5rem;
+      height: 5.25rem;
+    }
+
+    .touch-gas {
+      min-height: 8.75rem;
+    }
+  }
+}
+
+@media (pointer: coarse) {
+  .touch-controls[data-phase='connect'] > * {
+    pointer-events: none;
+  }
+}
+
+/* Portrait phone: screen centred in the space above the controls, controls at the bottom */
+@media (pointer: coarse) and (orientation: portrait) {
+  .arcade-shell {
+    justify-content: space-between;
+  }
+
+  .crt-bezel {
+    margin-block: auto;
+  }
+
+  .touch-controls {
+    flex: none;
+    gap: 1.25rem;
+  }
+}
+
+/* Phone on its side: small buttons stacked in the left margin, clear of the HUD */
+@media (pointer: coarse) and (orientation: landscape) {
+  .touch-utility {
+    position: fixed;
+    top: max(env(safe-area-inset-top), 0.75rem);
+    left: max(env(safe-area-inset-left), 0.5rem);
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+
+  .touch-pad {
+    grid-row: 2;
+  }
+
+  .touch-small {
+    min-width: 2.6rem;
+    height: 2.1rem;
+    padding: 0 0.4rem;
+    font-size: 0.65rem;
+  }
+}

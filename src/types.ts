@@ -409,10 +409,12 @@ export interface GameState {
   /** Smoothed frames per second */
   fps: number;
   /**
-   * Race flow: music select (when Spotify is connected), grid countdown, racing, then
-   * finished (results, then back to the grid)
+   * Race flow: connect Spotify (when not signed in), music select (when Spotify is
+   * connected), grid countdown, racing, then finished (results, then back to the grid)
    */
-  phase: 'select' | 'countdown' | 'racing' | 'finished';
+  phase: 'connect' | 'select' | 'countdown' | 'racing' | 'finished';
+  /** Playing with the on-screen touch controls: on-screen hints name those, not keys */
+  touchControls: boolean;
   /** Seconds spent in the current phase */
   phaseTime: number;
   /** Race clock (seconds since GO) */

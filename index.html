@@ -2,7 +2,14 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#080510" />
+    <!-- Added to the home screen, the game opens full screen (iPhone Safari can't do it from a page) -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Beat Racer" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <title>BEAT RACER — 80s Pseudo-3D Arcade Racer</title>
   </head>
   <body>
@@ -26,6 +33,30 @@
         <span data-key="bounce"><kbd>K</kbd> Scenery bounce</span>
         <button type="button" id="guide-button" class="footer-button" data-key="guide"><kbd>G</kbd> Biomes &amp; forks</button>
       </footer>
+      <!-- Phones and tablets only (see style.css). data-code = the key each button presses -->
+      <div class="touch-controls" data-phase="countdown">
+        <div class="touch-utility">
+          <button type="button" class="touch-small" data-code="KeyP" data-key="autopilot" aria-label="Autopilot">AUTO</button>
+          <button type="button" class="touch-small" data-code="KeyN" aria-label="Spotify">♫</button>
+          <button type="button" class="touch-small touch-race" data-code="Enter" aria-label="Restart">↻</button>
+          <button type="button" class="touch-small touch-menu" data-code="Escape" aria-label="Skip music">SKIP</button>
+          <button type="button" class="touch-small" id="fullscreen-button" aria-label="Full screen">⛶</button>
+        </div>
+        <div class="touch-pad touch-steer">
+          <button type="button" class="touch-button" data-code="ArrowLeft" data-hold aria-label="Steer left">◀</button>
+          <button type="button" class="touch-button" data-code="ArrowRight" data-hold aria-label="Steer right">▶</button>
+        </div>
+        <div class="touch-pad touch-pedals">
+          <button type="button" class="touch-button touch-drift touch-race" data-code="Space" data-hold aria-label="Drift">DRIFT</button>
+          <button type="button" class="touch-button touch-play touch-menu" data-code="Enter" aria-label="Play and race">PLAY</button>
+          <button type="button" class="touch-button touch-brake" data-code="ArrowDown" data-hold aria-label="Brake">
+            <span class="touch-race">BRAKE</span><span class="touch-menu">▼</span>
+          </button>
+          <button type="button" class="touch-button touch-gas" data-code="ArrowUp" data-hold aria-label="Gas">
+            <span class="touch-race">GAS</span><span class="touch-menu">▲</span>
+          </button>
+        </div>
+      </div>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
