@@ -571,15 +571,19 @@ function renderRoadWave(
   const boost = superBoost(state)
   if (boost <= 0) return
   if (!state.beatSynced && state.beatPulse < 0.02) return
-  const progress = state.beatSynced ? state.beatPhase : 1 - state.beatPulse
+  const progress = state.beatSynced
+    ? state.beatPhase
+    : (1 - state.beatPulse) * (1 + ROAD_WAVE_OVERRUN)
 
   ctx.globalCompositeOperation = 'lighter'
-  // The wave heading for the next beat, and (beat clock only) the last one finishing its slide
-  // past the car. The new one stays invisible until the last one has gone, so only one shows.
+  ctx.globalAlpha = ROAD_WAVE_OPACITY
+  // The wave heading for the next beat, and (beat clock only) the last one still sliding
+  // under the car and off the screen
   drawRoadWave(ctx, roadAt, progress, state.beatIndex + 1, boost)
   if (state.beatSynced)
     drawRoadWave(ctx, roadAt, 1 + progress, state.beatIndex, boost)
 
+  ctx.globalAlpha = 1
   ctx.globalCompositeOperation = 'source-over'
 }
 
@@ -587,7 +591,7 @@ function renderRoadWave(
 const roadWaveColour = (beat: number): [number, number, number] =>
   beat % 2 === 0 ? [255, 42, 133] : [44, 246, 255]
 
-/** One wave at `p`: 0 spawned at the horizon, 1 at the car (on its beat), up to 1.3 past it */
+/** One wave at `p`: 0 spawned at the horizon, 1 at the car (on its beat), then on off the screen */
 function drawRoadWave(
   ctx: CanvasRenderingContext2D,
   roadAt: (n: number) => RoadSegment | undefined,
@@ -598,14 +602,10 @@ function drawRoadWave(
   if (p <= 0 || p >= 1 + ROAD_WAVE_OVERRUN) return
   const downbeat = ((beat % 4) + 4) % 4 === 0
   const accent = downbeat ? 1.5 : 1
-  // Invisible while the previous wave is still sliding past the car, then fades in and
-  // peaks at the car, then fades out quickly past it
-  const fadeIn = Math.pow(
-    clamp((p - ROAD_WAVE_OVERRUN) / (1 - ROAD_WAVE_OVERRUN), 0, 1),
-    1.3,
-  )
-  const fadeOut = p > 1 ? 1 - (p - 1) / ROAD_WAVE_OVERRUN : 1
-  const strength = ROAD_WAVE_BRIGHTNESS * boost * accent * fadeIn * fadeOut
+  // Fades in from the horizon, peaks at the car, and stays at full strength while it slides
+  // under the car and off the bottom of the screen
+  const fadeIn = Math.pow(clamp(p, 0, 1), 1.3)
+  const strength = ROAD_WAVE_BRIGHTNESS * boost * accent * fadeIn
   if (strength < 0.01) return
 
   // Screen share s: eased in, then carried on at the same speed past the car
@@ -1134,13 +1134,19 @@ const SUPER_BAR_FLASH = 0.3
  * and how many steps its fading tail is drawn in
  */
 const ROAD_WAVE_SPAWN_S = 0.04
-const ROAD_WAVE_OVERRUN = 0.01
+/**
+ * How far past the car (in beats) a wave carries on: long enough for its tail, which trails
+ * behind the bright front, to slide under the car and off the bottom of the screen
+ */
+const ROAD_WAVE_OVERRUN = 0.55
 const ROAD_WAVE_LENGTH = 0.6
 const ROAD_WAVE_SPLIT = 0.16
 const ROAD_WAVE_WIDTH = 1.15
 const ROAD_WAVE_STEPS = 8
 /** Road wave peak brightness (additive) */
 const ROAD_WAVE_BRIGHTNESS = 0.8
+/** Opacity of the whole road wave, applied on top of its brightness */
+const ROAD_WAVE_OPACITY = 0.5
 const ROAD_WAVE_NEAREST = SEGMENT_LENGTH * 2
 
 /**

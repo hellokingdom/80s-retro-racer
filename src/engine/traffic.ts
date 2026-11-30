@@ -3,10 +3,13 @@ import { MAX_SPEED, SEGMENT_LENGTH } from './constants';
 import { choicesTo, forkOffset, isOnPathTo, nextRouteId, sideOf } from './route';
 
 /** Cars kept on the road around the player at once */
-const TRAFFIC_COUNT = 7;
-/** Traffic speed range, as a share of the player's top speed */
-const MIN_SPEED = 0.45;
-const MAX_SPEED_SHARE = 0.72;
+const TRAFFIC_COUNT = 10;
+/**
+ * Traffic speed range, as a share of the player's top speed. Close to your pace, so you
+ * reel cars in slowly and have time to pick a way past.
+ */
+const MIN_SPEED = 0.7;
+const MAX_SPEED_SHARE = 0.86;
 /** The three lane centres (the road has two dashed dividers) */
 const LANES = [-2 / 3, 0, 2 / 3];
 /** Cars this far behind (segments) are moved ahead again... */

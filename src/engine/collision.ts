@@ -18,10 +18,13 @@ import { isHyper } from './score';
 export const CAR_HALF_WIDTH = 0.105;
 /** Car length in world units (about 1.4 segments) */
 export const CAR_LENGTH = 280;
-/** Closing speed at which a hit becomes a rollover (~95 km/h difference) */
-export const CRASH_SPEED = MAX_SPEED * 0.33;
-/** Closing speed for a double roll */
-const BIG_CRASH_SPEED = MAX_SPEED * 0.55;
+/**
+ * Closing speed at which a hit becomes a rollover (~58 km/h difference). Traffic runs at
+ * 70-86% of top speed, so flat out into a slower car rolls you; a faster one is a bounce.
+ */
+export const CRASH_SPEED = MAX_SPEED * 0.2;
+/** Closing speed for a double roll (e.g. boosting into a slow car) */
+const BIG_CRASH_SPEED = MAX_SPEED * 0.36;
 
 /** Seconds per roll in the air, plus the hop either side of it */
 const ROLL_TIME = 0.42;
