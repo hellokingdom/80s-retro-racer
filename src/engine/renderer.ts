@@ -582,10 +582,10 @@ function renderRoadWave(
     const depth = stripe.at - camera
     // Fade in over the far end of the road so stripes don't pop in at the horizon
     const fade = clamp((ROAD_BEAT_AHEAD - depth) / (ROAD_BEAT_AHEAD * 0.3), 0, 1)
-    // Just driven over: flashes white-hot and widens, then settles
+    // Just driven over: its white edge flashes briefly
     const hit =
       stripe.crossedAge >= 0 ? Math.max(0, 1 - stripe.crossedAge / ROAD_STRIPE_HIT_TIME) : 0
-    drawRoadStripe(ctx, roadAt, depth, stripe.beat, boost * fade * flare * (1 + 1.6 * hit), hit)
+    drawRoadStripe(ctx, roadAt, depth, stripe.beat, boost * fade * flare, hit)
   }
   ctx.globalAlpha = 1
   ctx.globalCompositeOperation = 'source-over'
@@ -613,7 +613,7 @@ function drawRoadStripe(
   const length = ROAD_STRIPE_LENGTH * (downbeat ? 1.3 : 1)
   const split = length * ROAD_WAVE_SPLIT * accent
   const [cr, cg, cb] = roadWaveColour(beat)
-  const width = ROAD_WAVE_WIDTH * (downbeat ? 1.15 : 1) * (1 + 0.25 * hit)
+  const width = ROAD_WAVE_WIDTH * (downbeat ? 1.15 : 1)
 
   // Red copy nearest, blue farthest: each a bright near edge fading off along the road
   const channels: Array<[number, number, number, number]> = [
@@ -635,8 +635,8 @@ function drawRoadStripe(
   // Soft wide glow over the verges, and a white-hot edge where the copies meet
   ctx.fillStyle = `rgba(${cr}, ${cg}, ${cb}, ${Math.min(1, strength * 0.25).toFixed(3)})`
   fillRoadBand(ctx, roadAt, depth, depth + length * 0.6, width * 1.35)
-  ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(1, strength * (0.85 + hit)).toFixed(3)})`
-  fillRoadBand(ctx, roadAt, depth, depth + (length / ROAD_WAVE_STEPS / 2) * (1 + 3 * hit), width)
+  ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(1, strength * (0.85 + 0.5 * hit)).toFixed(3)})`
+  fillRoadBand(ctx, roadAt, depth, depth + length / ROAD_WAVE_STEPS / 2, width)
 }
 
 /** Where the road is on screen at a depth ahead of the camera (from this frame's projection) */
@@ -979,31 +979,34 @@ function renderPickupFlash(
   ctx.stroke()
 }
 
+const PERFECT_FONT = 'bold 30px ui-monospace, Menlo, Consolas, monospace'
+const PERFECT_POINTS_FONT = 'bold 16px ui-monospace, Menlo, Consolas, monospace'
+
 /** PERFECT pop-up over the car for a stripe crossed on the beat, with the run of them */
 function renderPerfect(ctx: CanvasRenderingContext2D, state: GameState): void {
   const age = state.perfectAge
   if (age >= PERFECT_SHOW_TIME) return
   const t = age / PERFECT_SHOW_TIME
-  // Pops in big, settles, drifts up and fades
-  const pop = age < 0.08 ? 1.5 - (age / 0.08) * 0.5 : 1
+  // Drifts up and fades. Fixed fonts and a drop shadow instead of outlined text: changing
+  // the font size every frame and stroking thick outlines were slow
   const x = SCREEN_WIDTH / 2
-  const y = SCREEN_HEIGHT - 205 - t * 26
+  const y = Math.round(SCREEN_HEIGHT - 205 - t * 26)
   ctx.save()
   ctx.globalAlpha = t < 0.6 ? 1 : 1 - (t - 0.6) / 0.4
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.font = `bold ${Math.round(30 * pop)}px ui-monospace, Menlo, Consolas, monospace`
+  ctx.font = PERFECT_FONT
   const label = state.perfectStreak > 1 ? `PERFECT x${state.perfectStreak}` : 'PERFECT'
-  ctx.lineWidth = 5
-  ctx.strokeStyle = '#1a0630'
-  ctx.strokeText(label, x, y)
-  ctx.fillStyle = Math.floor(age * 16) % 2 === 0 ? '#ffe96b' : '#ffffff'
+  ctx.fillStyle = '#1a0630'
+  ctx.fillText(label, x + 2, y + 2)
+  ctx.fillStyle = '#ffe96b'
   ctx.fillText(label, x, y)
-  ctx.font = 'bold 16px ui-monospace, Menlo, Consolas, monospace'
-  ctx.lineWidth = 4
-  ctx.strokeText(`+${state.perfectPoints}`, x, y + 26)
+  ctx.font = PERFECT_POINTS_FONT
+  const points = `+${state.perfectPoints}`
+  ctx.fillStyle = '#1a0630'
+  ctx.fillText(points, x + 2, y + 28)
   ctx.fillStyle = '#2cf6ff'
-  ctx.fillText(`+${state.perfectPoints}`, x, y + 26)
+  ctx.fillText(points, x, y + 26)
   ctx.restore()
 }
 

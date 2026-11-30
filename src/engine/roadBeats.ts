@@ -80,14 +80,13 @@ function crossStripe(state: GameState, beat: number): void {
   if (state.crash) return;
   const downbeat = ((beat % 4) + 4) % 4 === 0;
 
-  // The car bumps over it; bar downbeats also nudge the screen
+  // The car bumps over it
   state.stripeBumpAge = 0;
   state.stripeBumpSize = downbeat ? 1 : 0.6;
-  if (downbeat) state.shake = Math.max(state.shake, 0.16);
 
-  // Sparks thrown out to both sides from under the car, in the stripe's colour
+  // A few sparks thrown out to both sides from under the car, in the stripe's colour
   const colour = stripeColour(beat);
-  const count = downbeat ? 30 : 20;
+  const count = downbeat ? 10 : 6;
   for (let i = 0; i < count; i++) {
     const side = i % 2 === 0 ? -1 : 1;
     const speed = 260 + Math.random() * 380;
