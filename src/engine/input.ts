@@ -2,6 +2,7 @@ import type { InputState } from '../types';
 
 export interface InputCallbacks {
   onToggleAutopilot?: () => void;
+  /** C: the CRT monitor effect on / off */
   onToggleScanlines?: () => void;
   onToggleResolution?: () => void;
   onToggleMap?: () => void;

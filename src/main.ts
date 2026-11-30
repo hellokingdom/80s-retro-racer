@@ -81,6 +81,11 @@ async function bootstrap(): Promise<void> {
   const applyResolution = (): void => {
     ctx.setResolution(RESOLUTION_SCALES[resolution]);
   };
+  // With the CRT effect on, the canvas renders at the screen's own pixels: keep it told
+  const syncDisplaySize = (): void => ctx.setDisplaySize(canvas.clientWidth, window.devicePixelRatio || 1);
+  syncDisplaySize();
+  new ResizeObserver(syncDisplaySize).observe(canvas);
+  matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener('change', syncDisplaySize);
 
   // Loading screen while the sprites and course are built (each step gets a frame to paint first)
   const loading = startLoadingScreen(ctx);
@@ -386,7 +391,7 @@ async function bootstrap(): Promise<void> {
   const syncFooterKeys = (): void => {
     const now: Record<string, boolean> = {
       autopilot: state.autopilot,
-      scanlines: !bezel?.classList.contains('no-scanlines'),
+      crt: ctx.crtEnabled,
       bounce: state.sceneryBounce,
       guide: guide?.isOpen() ?? false,
     };
@@ -404,7 +409,10 @@ async function bootstrap(): Promise<void> {
       state.autopilot = !state.autopilot;
     },
     onToggleScanlines: () => {
-      bezel?.classList.toggle('no-scanlines');
+      ctx.setCrt(!ctx.crtEnabled);
+      // Your choice from now on: automatic quality stops
+      autoQuality.manual = true;
+      showHint(ctx.crtEnabled ? 'CRT EFFECT ON' : 'CRT EFFECT OFF');
     },
     onToggleResolution: () => {
       resolution = resolution === 'high' ? 'low' : 'high';
@@ -474,14 +482,28 @@ async function bootstrap(): Promise<void> {
   setUpFullscreen(document.getElementById('fullscreen-button'), () => coarsePointer.matches);
 
   /**
-   * Automatic quality: if the frame rate stays below AUTO_LOW_FPS for a while, switch to
-   * low resolution; after a long stretch at full speed, try high again. If high drops again
-   * soon after, stay low for the rest of the session. Pressing R turns this off.
+   * Automatic quality, in steps: CRT effect on at full resolution, then CRT off, then low
+   * resolution. If the frame rate stays below AUTO_LOW_FPS for a while, step down; after a
+   * long stretch at full speed, try a step up. If a step up is too slow again soon after,
+   * stay at the lower step for the rest of the session. Pressing C or R turns this off.
    */
   const AUTO_LOW_FPS = 50;
   const AUTO_DROP_AFTER = 1500;
   const AUTO_RETRY_AFTER = 20000;
-  const autoQuality = { manual: false, slowSince: 0, fastSince: 0, droppedAt: 0, raisedAt: -Infinity, stayLow: false };
+  const QUALITY_STEPS = [
+    { crt: true, resolution: 'high', hint: '' },
+    { crt: false, resolution: 'high', hint: 'CRT EFFECT OFF FOR SMOOTHER FRAMES (C TO CHANGE)' },
+    { crt: false, resolution: 'low', hint: 'LOW RESOLUTION FOR SMOOTHER FRAMES (R TO CHANGE)' },
+  ] as const;
+  const autoQuality = { manual: false, step: 0, best: 0, slowSince: 0, fastSince: 0, raisedAt: -Infinity };
+  const setQualityStep = (step: number): void => {
+    autoQuality.step = step;
+    const q = QUALITY_STEPS[step];
+    ctx.setCrt(q.crt);
+    resolution = q.resolution;
+    applyResolution();
+    if (q.hint) showHint(q.hint);
+  };
   const updateAutoQuality = (now: number): void => {
     const q = autoQuality;
     // Only judge while the race is on screen (menus and the loading screen don't count)
@@ -489,19 +511,17 @@ async function bootstrap(): Promise<void> {
     const slow = state.fps < AUTO_LOW_FPS;
     q.slowSince = slow ? q.slowSince || now : 0;
     q.fastSince = slow ? 0 : q.fastSince || now;
-    if (resolution === 'high' && q.slowSince && now - q.slowSince >= AUTO_DROP_AFTER) {
-      resolution = 'low';
-      applyResolution();
-      q.droppedAt = now;
+    if (q.step < QUALITY_STEPS.length - 1 && q.slowSince && now - q.slowSince >= AUTO_DROP_AFTER) {
+      // Just stepped up and it was still too slow: this is as good as it gets
+      if (now - q.raisedAt < AUTO_RETRY_AFTER) q.best = q.step + 1;
+      setQualityStep(q.step + 1);
+      q.slowSince = 0;
       q.fastSince = 0;
-      // Went back up and it was still too slow: leave it low
-      if (now - q.raisedAt < AUTO_RETRY_AFTER) q.stayLow = true;
-      showHint('LOW RESOLUTION FOR SMOOTHER FRAMES (R TO CHANGE)');
-    } else if (resolution === 'low' && !q.stayLow && q.droppedAt && q.fastSince && now - q.fastSince >= AUTO_RETRY_AFTER) {
-      resolution = 'high';
-      applyResolution();
+    } else if (q.step > q.best && q.fastSince && now - q.fastSince >= AUTO_RETRY_AFTER) {
+      setQualityStep(q.step - 1);
       q.raisedAt = now;
       q.slowSince = 0;
+      q.fastSince = 0;
     }
   };
 

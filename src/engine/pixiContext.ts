@@ -14,6 +14,7 @@ import {
   RenderTexture,
   Shader,
   Texture,
+  UniformGroup,
 } from 'pixi.js';
 import type { BLEND_MODES, Renderer, TextureSource } from 'pixi.js';
 import { SCREEN_HEIGHT, SCREEN_WIDTH } from './constants';
@@ -172,6 +173,151 @@ ${Array.from({ length: 8 }, (_, i) => `  else if (vTex < ${i}.5) t = texture(uTe
   else t = vec4(1.0);
   finalColor = t * vColor;
 }`;
+
+const CRT_VERTEX = /* glsl */ `
+in vec2 aPosition;
+in vec2 aUV;
+out vec2 vUV;
+uniform mat3 uProjectionMatrix;
+uniform mat3 uWorldTransformMatrix;
+uniform mat3 uTransformMatrix;
+void main(void) {
+  mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
+  gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
+  vUV = aUV;
+}`;
+
+/**
+ * Arcade monitor look, applied to the finished frame on its way to the screen:
+ * - curved glass: the picture bulges, with rounded black corners
+ * - colour fringing: red and blue land slightly apart towards the edges
+ * - halation: bright areas glow a little into their surroundings
+ * - scanlines: each row of game pixels is a beam, dark between rows, thicker when bright
+ * - aperture grille: fine red / green / blue stripes, like the phosphors on the glass
+ * - vignette: the edges of the tube are a bit darker
+ * Scanlines and the grille need enough screen pixels per game pixel to show, so they fade
+ * out on small screens (uScan and uMask are set from the real screen size).
+ */
+const CRT_FRAGMENT = /* glsl */ `
+in vec2 vUV;
+uniform sampler2D uScene;
+uniform vec2 uSrcSize;
+uniform float uCurve;
+uniform float uScan;
+uniform float uMask;
+uniform float uFringe;
+uniform float uGlow;
+uniform float uSharp;
+out vec4 finalColor;
+
+// Sharp bilinear: game pixels stay crisp squares, only their edges blend (over about one
+// screen pixel), so the curved picture doesn't go jagged or blurry
+vec3 scene(vec2 uv) {
+  vec2 p = uv * uSrcSize;
+  vec2 i = floor(p);
+  vec2 f = clamp((p - i - 0.5) * uSharp + 0.5, 0.0, 1.0);
+  return texture(uScene, (i + f) / uSrcSize).rgb;
+}
+
+void main(void) {
+  // Curved glass: push points out more the further they are from the centre
+  vec2 c = vUV - 0.5;
+  vec2 uv = 0.5 + c * (1.0 + dot(c, c) * uCurve) * (1.0 - uCurve * 0.18);
+  // Rounded corners and a soft edge where the picture meets the bezel
+  vec2 edge = smoothstep(0.0, 0.006, uv) * smoothstep(0.0, 0.006, 1.0 - uv);
+  float inside = edge.x * edge.y;
+  if (inside <= 0.0) {
+    finalColor = vec4(0.0, 0.0, 0.0, 1.0);
+    return;
+  }
+
+  // Colour fringing, stronger towards the edges
+  vec2 fringe = (uv - 0.5) * uFringe / uSrcSize.x;
+  vec3 col = vec3(scene(uv + fringe).r, scene(uv).g, scene(uv - fringe).b);
+
+  // Halation: a small blurred copy, mostly of the bright parts, added back on
+  vec2 px = 1.5 / uSrcSize;
+  vec3 halo = scene(uv + vec2(px.x, 0.0)) + scene(uv - vec2(px.x, 0.0)) +
+              scene(uv + vec2(0.0, px.y)) + scene(uv - vec2(0.0, px.y)) +
+              scene(uv + px) + scene(uv - px) +
+              scene(uv + vec2(px.x, -px.y)) + scene(uv + vec2(-px.x, px.y));
+  halo *= 0.125;
+  col += halo * halo * uGlow;
+
+  // Scanlines: dark between rows of game pixels; bright rows spread wider
+  float row = fract(uv.y * uSrcSize.y);
+  float gap = 0.5 + 0.5 * cos(6.2831853 * row);
+  float luma = dot(col, vec3(0.299, 0.587, 0.114));
+  col *= 1.0 - uScan * gap * (1.0 - 0.45 * clamp(luma, 0.0, 1.0));
+
+  // Aperture grille: every 3 screen pixels, one each of red, green and blue
+  float stripe = mod(floor(gl_FragCoord.x), 3.0);
+  vec3 mask = vec3(stripe < 0.5 ? 1.0 : 1.0 - uMask,
+                   stripe > 0.5 && stripe < 1.5 ? 1.0 : 1.0 - uMask,
+                   stripe > 1.5 ? 1.0 : 1.0 - uMask);
+  col *= mask;
+
+  // Make up the light the scanlines and grille take away
+  col *= 1.0 + uScan * 0.55 + uMask * 0.45;
+
+  // Vignette
+  float v = 16.0 * uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y);
+  col *= mix(0.72, 1.0, pow(clamp(v, 0.0, 1.0), 0.35));
+
+  finalColor = vec4(col * inside, 1.0);
+}`;
+
+/** The CRT pass: a full-screen quad reading the finished frame */
+class CrtPass {
+  readonly stage = new Container();
+  readonly uniforms = new UniformGroup({
+    uSrcSize: { value: new Float32Array([SCREEN_WIDTH, SCREEN_HEIGHT]), type: 'vec2<f32>' },
+    uCurve: { value: 0.11, type: 'f32' },
+    uScan: { value: 0.4, type: 'f32' },
+    uMask: { value: 0.2, type: 'f32' },
+    uFringe: { value: 1.4, type: 'f32' },
+    uGlow: { value: 0.32, type: 'f32' },
+    uSharp: { value: 2, type: 'f32' },
+  });
+  private readonly shader: Shader;
+
+  constructor() {
+    const geometry = new Geometry({
+      attributes: {
+        aPosition: [0, 0, SCREEN_WIDTH, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0, SCREEN_HEIGHT],
+        aUV: [0, 0, 1, 0, 1, 1, 0, 1],
+      },
+      indexBuffer: [0, 1, 2, 0, 2, 3],
+    });
+    this.shader = new Shader({
+      glProgram: new GlProgram({ vertex: CRT_VERTEX, fragment: CRT_FRAGMENT, name: 'crt' }),
+      resources: { uScene: Texture.WHITE.source, crt: this.uniforms },
+    });
+    this.stage.addChild(new Mesh({ geometry, shader: this.shader }));
+  }
+
+  /**
+   * `scene` is the finished frame. `outScale` is screen pixels per game pixel (logical),
+   * which decides how much scanline and grille detail the screen can actually show.
+   */
+  prepare(scene: TextureSource, outScale: number): void {
+    const u = this.uniforms.uniforms;
+    u.uSrcSize[0] = scene.pixelWidth;
+    u.uSrcSize[1] = scene.pixelHeight;
+    const pxPerRow = (SCREEN_HEIGHT * outScale) / scene.pixelHeight;
+    u.uScan = 0.4 * smoothstep(1.6, 3.0, pxPerRow);
+    u.uMask = 0.2 * smoothstep(1.8, 3.2, outScale);
+    // Edge blend about one screen pixel wide (never softer than half a game pixel)
+    u.uSharp = Math.max(2, pxPerRow);
+    this.uniforms.update();
+    if (this.shader.resources.uScene !== scene) this.shader.resources.uScene = scene;
+  }
+}
+
+function smoothstep(a: number, b: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
 
 /** fillStyle set from numbers (see fillRGBA), so hot loops don't build colour strings */
 class NumericFill {
@@ -428,12 +574,22 @@ export class PixiContext implements GpuContext {
   private readonly spritePages: HTMLCanvasElement[] = [];
   private readonly measure = document.createElement('canvas').getContext('2d')!;
   private frameNo = 0;
+  /** Game resolution (1 = 960x540, 0.5 = 480x270): what the game itself is drawn at */
+  private gameRes = 1;
+  /** CRT pass on, and the screen's real pixels per game pixel it outputs at */
+  private crtOn = true;
+  private outScale = 1;
+  private crt: CrtPass | null = null;
+  /** The finished frame, before the CRT pass */
+  private sceneRT: RenderTexture | null = null;
   private screenCopies: RenderTexture[] = [];
   private copiesUsed = 0;
   /** Draw calls in the last frame (quad batches + shape runs), for profiling */
   drawCalls = 0;
 
-  private constructor(private readonly renderer: Renderer) {}
+  private constructor(private readonly renderer: Renderer, resolution: number) {
+    this.gameRes = resolution;
+  }
 
   static async create(canvas: HTMLCanvasElement, resolution = 1): Promise<PixiContext> {
     const renderer = await autoDetectRenderer({
@@ -447,19 +603,55 @@ export class PixiContext implements GpuContext {
       preference: 'webgl', // the quad shader is GLSL only
       powerPreference: 'high-performance',
     });
-    return new PixiContext(renderer);
+    return new PixiContext(renderer, resolution);
   }
 
-  /** Backing-store scale (1 = 960x540) */
+  /** Game resolution (1 = 960x540, 0.5 = 480x270) */
   setResolution(resolution: number): void {
-    if (resolution === this.renderer.resolution) return;
-    this.renderer.resize(SCREEN_WIDTH, SCREEN_HEIGHT, resolution);
-    for (const rt of this.screenCopies) rt.destroy(true);
-    this.screenCopies = [];
+    if (resolution === this.gameRes) return;
+    this.gameRes = resolution;
+    this.dropTargets();
+    this.resizeOutput();
   }
 
   get resolution(): number {
-    return this.renderer.resolution;
+    return this.gameRes;
+  }
+
+  /** The arcade monitor effect (see CRT_FRAGMENT) */
+  get crtEnabled(): boolean {
+    return this.crtOn;
+  }
+
+  setCrt(on: boolean): void {
+    if (on === this.crtOn) return;
+    this.crtOn = on;
+    this.resizeOutput();
+  }
+
+  /**
+   * Size of the canvas on the page (CSS pixels) and the device pixel ratio. With the CRT
+   * effect on, the canvas renders at the screen's real pixels (up to 3x the game) so the
+   * scanlines and grille are sharp; the game itself still draws at its own resolution.
+   */
+  setDisplaySize(cssWidth: number, dpr: number): void {
+    const scale = Math.min(3, Math.max(1, (cssWidth * dpr) / SCREEN_WIDTH));
+    if (Math.abs(scale - this.outScale) < 0.01) return;
+    this.outScale = scale;
+    this.resizeOutput();
+  }
+
+  private resizeOutput(): void {
+    const res = this.crtOn ? this.outScale : this.gameRes;
+    if (Math.abs(this.renderer.resolution - res) > 1e-6) this.renderer.resize(SCREEN_WIDTH, SCREEN_HEIGHT, res);
+  }
+
+  /** Render textures are sized for the game resolution: make new ones after it changes */
+  private dropTargets(): void {
+    for (const rt of this.screenCopies) rt.destroy(true);
+    this.screenCopies = [];
+    this.sceneRT?.destroy(true);
+    this.sceneRT = null;
   }
 
   // --- State -----------------------------------------------------------------------------
@@ -1195,7 +1387,7 @@ export class PixiContext implements GpuContext {
       rt = RenderTexture.create({
         width: SCREEN_WIDTH,
         height: SCREEN_HEIGHT,
-        resolution: this.renderer.resolution,
+        resolution: this.gameRes,
         scaleMode: 'nearest',
       });
       this.screenCopies[index] = rt;
@@ -1245,7 +1437,22 @@ export class PixiContext implements GpuContext {
   private present(): void {
     this.presentQueued = false;
     this.drawCalls = 0;
-    this.renderItems();
+    if (this.crtOn) {
+      // Draw the frame at game resolution, then through the CRT pass at screen resolution
+      this.sceneRT ??= RenderTexture.create({
+        width: SCREEN_WIDTH,
+        height: SCREEN_HEIGHT,
+        resolution: this.gameRes,
+        scaleMode: 'linear',
+      });
+      this.renderItems(this.sceneRT);
+      this.crt ??= new CrtPass();
+      this.crt.prepare(this.sceneRT.source, this.outScale);
+      this.renderer.render({ container: this.crt.stage, clear: true });
+      this.drawCalls += 1;
+    } else {
+      this.renderItems();
+    }
     this.graphicsUsed = 0;
     this.batchesUsed = 0;
     this.copiesUsed = 0;

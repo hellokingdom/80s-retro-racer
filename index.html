@@ -16,7 +16,6 @@
     <main class="arcade-shell">
       <div class="crt-bezel">
         <canvas id="game-canvas" width="960" height="540" aria-label="80s Arcade Racer"></canvas>
-        <div class="crt-scanlines" aria-hidden="true"></div>
       </div>
       <footer class="controls-bar">
         <span><kbd>↑</kbd>/<kbd>W</kbd> Gas</span>
@@ -24,7 +23,7 @@
         <span><kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd> Steer</span>
         <span><kbd>Space</kbd>/<kbd>Shift</kbd> Drift</span>
         <span data-key="autopilot"><kbd>P</kbd> Autopilot</span>
-        <span data-key="scanlines"><kbd>C</kbd> Scanlines</span>
+        <span data-key="crt"><kbd>C</kbd> CRT effect</span>
         <span><kbd>R</kbd> Resolution</span>
         <span><kbd>Enter</kbd> Restart</span>
         <span><kbd>B</kbd> Beat sync (mic)</span>
@@ -38,6 +37,7 @@
         <div class="touch-utility">
           <button type="button" class="touch-small" data-code="KeyP" data-key="autopilot" aria-label="Autopilot">AUTO</button>
           <button type="button" class="touch-small" data-code="KeyN" aria-label="Spotify">♫</button>
+          <button type="button" class="touch-small" data-code="KeyC" data-key="crt" aria-label="CRT effect">CRT</button>
           <button type="button" class="touch-small touch-race" data-code="Enter" aria-label="Restart">↻</button>
           <button type="button" class="touch-small touch-menu" data-code="Escape" aria-label="Skip music">SKIP</button>
           <button type="button" class="touch-small" id="fullscreen-button" aria-label="Full screen">⛶</button>
