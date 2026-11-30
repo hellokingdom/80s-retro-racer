@@ -1,5 +1,5 @@
 import { crashAirTime } from './collision'
-import { ROAD_BEAT_AHEAD } from './roadBeats'
+import { PERFECT_SHOW_TIME, ROAD_BEAT_AHEAD, STRIPE_BUMP_TIME } from './roadBeats'
 import { progressOf } from './traffic'
 import { yawToFrameIndex } from '../assets/carSprite'
 import type {
@@ -274,6 +274,7 @@ export function renderFrame(
   renderParticles(ctx, state, 'back')
   renderPlayerCar(ctx, state, sprites, slope)
   renderPickupFlash(ctx, state)
+  renderPerfect(ctx, state)
   renderParticles(ctx, state, 'front')
   renderLightStreaks(ctx, state)
 
@@ -581,7 +582,10 @@ function renderRoadWave(
     const depth = stripe.at - camera
     // Fade in over the far end of the road so stripes don't pop in at the horizon
     const fade = clamp((ROAD_BEAT_AHEAD - depth) / (ROAD_BEAT_AHEAD * 0.3), 0, 1)
-    drawRoadStripe(ctx, roadAt, depth, stripe.beat, boost * fade * flare)
+    // Just driven over: flashes white-hot and widens, then settles
+    const hit =
+      stripe.crossedAge >= 0 ? Math.max(0, 1 - stripe.crossedAge / ROAD_STRIPE_HIT_TIME) : 0
+    drawRoadStripe(ctx, roadAt, depth, stripe.beat, boost * fade * flare * (1 + 1.6 * hit), hit)
   }
   ctx.globalAlpha = 1
   ctx.globalCompositeOperation = 'source-over'
@@ -598,6 +602,7 @@ function drawRoadStripe(
   depth: number,
   beat: number,
   boost: number,
+  hit = 0,
 ): void {
   const downbeat = ((beat % 4) + 4) % 4 === 0
   const accent = downbeat ? 1.5 : 1
@@ -608,7 +613,7 @@ function drawRoadStripe(
   const length = ROAD_STRIPE_LENGTH * (downbeat ? 1.3 : 1)
   const split = length * ROAD_WAVE_SPLIT * accent
   const [cr, cg, cb] = roadWaveColour(beat)
-  const width = ROAD_WAVE_WIDTH * (downbeat ? 1.15 : 1)
+  const width = ROAD_WAVE_WIDTH * (downbeat ? 1.15 : 1) * (1 + 0.25 * hit)
 
   // Red copy nearest, blue farthest: each a bright near edge fading off along the road
   const channels: Array<[number, number, number, number]> = [
@@ -630,8 +635,8 @@ function drawRoadStripe(
   // Soft wide glow over the verges, and a white-hot edge where the copies meet
   ctx.fillStyle = `rgba(${cr}, ${cg}, ${cb}, ${Math.min(1, strength * 0.25).toFixed(3)})`
   fillRoadBand(ctx, roadAt, depth, depth + length * 0.6, width * 1.35)
-  ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(1, strength * 0.85).toFixed(3)})`
-  fillRoadBand(ctx, roadAt, depth, depth + length / ROAD_WAVE_STEPS / 2, width)
+  ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(1, strength * (0.85 + hit)).toFixed(3)})`
+  fillRoadBand(ctx, roadAt, depth, depth + (length / ROAD_WAVE_STEPS / 2) * (1 + 3 * hit), width)
 }
 
 /** Where the road is on screen at a depth ahead of the camera (from this frame's projection) */
@@ -974,6 +979,34 @@ function renderPickupFlash(
   ctx.stroke()
 }
 
+/** PERFECT pop-up over the car for a stripe crossed on the beat, with the run of them */
+function renderPerfect(ctx: CanvasRenderingContext2D, state: GameState): void {
+  const age = state.perfectAge
+  if (age >= PERFECT_SHOW_TIME) return
+  const t = age / PERFECT_SHOW_TIME
+  // Pops in big, settles, drifts up and fades
+  const pop = age < 0.08 ? 1.5 - (age / 0.08) * 0.5 : 1
+  const x = SCREEN_WIDTH / 2
+  const y = SCREEN_HEIGHT - 205 - t * 26
+  ctx.save()
+  ctx.globalAlpha = t < 0.6 ? 1 : 1 - (t - 0.6) / 0.4
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.font = `bold ${Math.round(30 * pop)}px ui-monospace, Menlo, Consolas, monospace`
+  const label = state.perfectStreak > 1 ? `PERFECT x${state.perfectStreak}` : 'PERFECT'
+  ctx.lineWidth = 5
+  ctx.strokeStyle = '#1a0630'
+  ctx.strokeText(label, x, y)
+  ctx.fillStyle = Math.floor(age * 16) % 2 === 0 ? '#ffe96b' : '#ffffff'
+  ctx.fillText(label, x, y)
+  ctx.font = 'bold 16px ui-monospace, Menlo, Consolas, monospace'
+  ctx.lineWidth = 4
+  ctx.strokeText(`+${state.perfectPoints}`, x, y + 26)
+  ctx.fillStyle = '#2cf6ff'
+  ctx.fillText(`+${state.perfectPoints}`, x, y + 26)
+  ctx.restore()
+}
+
 /** Asphalt strip inside the edge lines, as a fraction of the road half-width */
 const ASPHALT_RATIO = 0.94
 
@@ -1126,6 +1159,8 @@ const ROAD_WAVE_SPLIT = 0.16
 const ROAD_WAVE_WIDTH = 1.15
 const ROAD_WAVE_STEPS = 8
 const ROAD_STRIPE_FLARE = 0.8
+/** How long a stripe flashes after you drive over it (seconds) */
+const ROAD_STRIPE_HIT_TIME = 0.35
 /** Stripe peak brightness (additive) */
 const ROAD_WAVE_BRIGHTNESS = 0.8
 /** Opacity of the stripes, applied on top of their brightness */
@@ -1608,12 +1643,18 @@ function renderPlayerCar(
   const bounce =
     speedRatio > 0.02 ? Math.sin(state.time * 46) * bounceAmp * speedRatio : 0
   const slopeOffset = clamp(-slope * 10, -6, 6)
+  // Bump over a beat stripe: the car dips onto its springs and rebounds
+  const bumpT = state.stripeBumpAge / STRIPE_BUMP_TIME
+  const stripeBump =
+    bumpT < 1
+      ? Math.cos(bumpT * Math.PI * 3) * (1 - bumpT) * (1 - bumpT) * 7 * state.stripeBumpSize
+      : 0
 
   const driftScreenShift = state.visualYaw * 30
   const carDrawW = car.width * CAR_WIDTH_SCALE
   const carX = Math.round(SCREEN_WIDTH / 2 - carDrawW / 2 + driftScreenShift)
   const carDrawH = car.height * CAR_HEIGHT_SCALE
-  const carY = Math.round(SCREEN_HEIGHT - carDrawH + 8 + bounce + slopeOffset)
+  const carY = Math.round(SCREEN_HEIGHT - carDrawH + 8 + bounce + slopeOffset + stripeBump)
 
   // Rolling over: spin the car about its middle (from behind, a barrel roll is a turn in
   // the screen plane) while it hops up and comes back down, with its shadow left on the road

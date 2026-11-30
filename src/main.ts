@@ -122,6 +122,11 @@ async function bootstrap(): Promise<void> {
     beatPeriod: 0,
     roadBeats: [],
     roadBeatLast: -Infinity,
+    stripeBumpAge: Infinity,
+    stripeBumpSize: 0,
+    perfectAge: Infinity,
+    perfectPoints: 0,
+    perfectStreak: 0,
     crash: null,
     ghostTimer: 0,
     bumpCooldown: 0,
@@ -827,7 +832,7 @@ function stepSimulation(
   // --- 7. Traffic: drive it on, then check for hits (fast ones roll you over) ---
   if (state.phase === 'racing' || state.phase === 'finished') updateTraffic(state, track, dt);
   spawnImpactEffects(state, checkTrafficCollisions(state, track));
-  updateRoadBeats(state, track);
+  updateRoadBeats(state, track, dt);
 
   // --- 7b. Music pickups: fill the groove meter, which drives the boost tiers ---
   collectPickups(state, track);

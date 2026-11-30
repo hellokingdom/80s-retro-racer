@@ -435,8 +435,18 @@ export interface GameState {
   beatSynced: boolean;
   /** Seconds per beat when there's a steady beat (0 when there isn't) */
   beatPeriod: number;
-  /** Beat stripes fixed on the road (course distance in world units), nearest first */
-  roadBeats: Array<{ at: number; beat: number }>;
+  /**
+   * Beat stripes fixed on the road (course distance in world units), nearest first.
+   * `crossedAge` is seconds since the car drove over it (-1 until then).
+   */
+  roadBeats: Array<{ at: number; beat: number; crossedAge: number }>;
+  /** Seconds since the car last drove over a stripe, and how hard it bumped (1 on a downbeat) */
+  stripeBumpAge: number;
+  stripeBumpSize: number;
+  /** Seconds since the last PERFECT (on-beat) stripe, its points, and the run of them */
+  perfectAge: number;
+  perfectPoints: number;
+  perfectStreak: number;
   /** Last beat number a stripe was laid for */
   roadBeatLast: number;
   /** 1 on the first beat of each 4-beat bar, decaying; drives the bigger super-mode hits */

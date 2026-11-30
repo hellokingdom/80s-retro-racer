@@ -56,6 +56,22 @@ export function collectPickup(state: GameState, kind: CollectibleKind): void {
   state.lastPickupAge = 0;
   state.lastPickupKind = kind;
   state.pickupCount += 1;
+  addGroove(state, groove);
+}
+
+/** Groove for crossing a beat stripe right on the beat */
+export const PERFECT_GROOVE = 4;
+
+/** Scores crossing a beat stripe on the beat; returns the points it was worth. */
+export function scorePerfectBeat(state: GameState): number {
+  const points = PERFECT_GROOVE * POINTS_PER_GROOVE * tierMultiplier(state);
+  state.score += points;
+  addGroove(state, PERFECT_GROOVE);
+  return points;
+}
+
+/** Fills the groove meter, moving up a tier when it's full (HYPER doesn't need groove). */
+function addGroove(state: GameState, groove: number): void {
   if (isHyper(state)) return;
   state.groove += groove;
   if (state.groove >= grooveNeeded(state)) {
