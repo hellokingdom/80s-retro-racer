@@ -59,6 +59,7 @@ import { START_LINE_SEGMENT } from './engine/course';
 import { InputController } from './engine/input';
 import { clamp } from './engine/projection';
 import { renderFrame } from './engine/renderer';
+import { PixiContext } from './engine/pixiContext';
 import { EXPECTED_SEGMENTS_PER_SECOND, generateCourse } from './engine/courseGen';
 import { buildDemoTrack, buildTrack, moveFinishLine } from './engine/track';
 import type { GameState, InputState, SpriteAtlas, Track } from './types';
@@ -73,20 +74,13 @@ async function bootstrap(): Promise<void> {
   const RESOLUTION_SCALES = { high: 1, low: 0.5 } as const;
   let resolution: keyof typeof RESOLUTION_SCALES = 'high';
 
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('Could not initialize 2D context');
-  }
+  // Drawn on the GPU with PixiJS, through a Canvas-2D-style context (see pixiContext.ts)
+  const ctx = await PixiContext.create(canvas, RESOLUTION_SCALES[resolution]);
 
   /** Resize the backing store; the game keeps drawing in 960x540 logical units. */
   const applyResolution = (): void => {
-    const scale = RESOLUTION_SCALES[resolution];
-    canvas.width = Math.round(SCREEN_WIDTH * scale);
-    canvas.height = Math.round(SCREEN_HEIGHT * scale);
-    ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    ctx.imageSmoothingEnabled = false;
+    ctx.setResolution(RESOLUTION_SCALES[resolution]);
   };
-  applyResolution();
 
   // Loading screen while the sprites and course are built (each step gets a frame to paint first)
   const loading = startLoadingScreen(ctx);

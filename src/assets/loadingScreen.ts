@@ -1,3 +1,5 @@
+import { canvasChanged } from '../engine/pixiContext';
+import type { DrawContext } from '../engine/pixiContext';
 /**
  * Loading screen: BEAT RACER title over a pixel-art Miami beach at sunset. A red sports car
  * sits side-on at an angle (bonnet towards you), a woman reclines on the bonnet and a man
@@ -16,6 +18,8 @@ const SUN = { x: 236, y: 72, r: 30 };
 
 type Pt = [number, number];
 type G = CanvasRenderingContext2D;
+/** The game screen (drawn on the GPU) */
+type Screen = DrawContext;
 
 // ---------------------------------------------------------------------------
 // Pixel toolkit
@@ -628,7 +632,7 @@ let scene: HTMLCanvasElement | null = null;
 let frameCanvas: [HTMLCanvasElement, G] | null = null;
 
 /** Draws one frame of the loading screen over the whole 960x540 game screen */
-export function drawLoadingScreen(ctx: G, progress: number, time: number, fade = 1): void {
+export function drawLoadingScreen(ctx: Screen, progress: number, time: number, fade = 1): void {
   scene ??= drawScene();
   frameCanvas ??= makeCanvas(W, H);
   const [fc, g] = frameCanvas;
@@ -689,6 +693,7 @@ export function drawLoadingScreen(ctx: G, progress: number, time: number, fade =
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, 960, 540);
   ctx.globalAlpha = Math.max(0, Math.min(1, fade));
+  canvasChanged(fc);
   ctx.drawImage(fc, 0, 0, 960, 540);
   ctx.restore();
 }
@@ -701,7 +706,7 @@ const FADE_OUT = 0.45;
  * Shows the loading screen until `finish` is called and the minimum time has passed, then
  * fades it out. `setProgress` moves the bar (it eases towards the value).
  */
-export function startLoadingScreen(ctx: G): { setProgress: (p: number) => void; finish: () => Promise<void> } {
+export function startLoadingScreen(ctx: Screen): { setProgress: (p: number) => void; finish: () => Promise<void> } {
   const start = performance.now();
   let target = 0;
   let shown = 0;

@@ -11,5 +11,8 @@
   "devDependencies": {
     "typescript": "^5.7.3",
     "vite": "^6.1.0"
+  },
+  "dependencies": {
+    "pixi.js": "^8.23.0"
   }
 }

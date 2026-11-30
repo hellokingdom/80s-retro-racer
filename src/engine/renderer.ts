@@ -1,4 +1,6 @@
 import { crashAirTime } from './collision'
+import { canvasChanged } from './pixiContext'
+import type { DrawContext, GpuContext } from './pixiContext'
 import { PERFECT_SHOW_TIME, ROAD_BEAT_AHEAD, STRIPE_BUMP_TIME } from './roadBeats'
 import { progressOf } from './traffic'
 import { yawToFrameIndex } from '../assets/carSprite'
@@ -64,7 +66,7 @@ import { clamp, lerp, projectPoint } from './projection'
  * 6. Retro arcade HUD with speed, gear, race clock, drift/turbo gauge, FPS, minimap
  */
 export function renderFrame(
-  ctx: CanvasRenderingContext2D,
+  ctx: GpuContext,
   track: Track,
   state: GameState,
   sprites: SpriteAtlas,
@@ -440,7 +442,7 @@ const smoothstep = (t: number): number => {
  * every beat and brightens on the first beat of a bar.
  */
 function renderLaserFan(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   state: GameState,
   originX: number,
   horizonY: number,
@@ -468,51 +470,24 @@ function renderLaserFan(
   ctx.globalCompositeOperation = 'source-over'
 }
 
-/** Offscreen copies used by the VHS colour split */
-let vhsLayers:
-  | [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement]
-  | null = null
-
 /**
  * Hyper mode: colour split on each beat. The picture splits into red / green / blue copies
  * pushed apart sideways (they add back up to the normal picture when aligned). Run on the
  * backdrop only (sky, sun, mountains, hills), before the road and scenery are drawn over it.
+ * One GPU copy of the screen, drawn three times tinted to one channel each.
  */
 function renderVhsColourSplit(
-  ctx: CanvasRenderingContext2D,
+  ctx: GpuContext,
   state: GameState,
 ): void {
   const hit = state.beatPulse * hyperBoost(state)
   const split = HYPER_VHS_SPLIT * hit
   if (hit < 0.08 || split < 0.5) return
-  const canvas = ctx.canvas
-  if (
-    !vhsLayers ||
-    vhsLayers[0].width !== canvas.width ||
-    vhsLayers[0].height !== canvas.height
-  ) {
-    vhsLayers = [0, 1, 2].map(() => {
-      const c = document.createElement('canvas')
-      c.width = canvas.width
-      c.height = canvas.height
-      return c
-    }) as [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement]
-  }
-  const colours = ['#ff0000', '#00ff00', '#0000ff']
-  vhsLayers.forEach((layer, i) => {
-    const g = layer.getContext('2d')
-    if (!g) return
-    g.globalCompositeOperation = 'source-over'
-    g.drawImage(canvas, 0, 0)
-    g.globalCompositeOperation = 'multiply'
-    g.fillStyle = colours[i]
-    g.fillRect(0, 0, layer.width, layer.height)
-  })
-  const [r, gLayer, b] = vhsLayers
-  ctx.drawImage(r, -split, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+  const copy = ctx.copyScreen()
+  ctx.drawTinted(copy, 0xff0000, -split, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
   ctx.globalCompositeOperation = 'lighter'
-  ctx.drawImage(gLayer, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
-  ctx.drawImage(b, split, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+  ctx.drawTinted(copy, 0x00ff00, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+  ctx.drawTinted(copy, 0x0000ff, split, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
   ctx.globalCompositeOperation = 'source-over'
 }
 
@@ -521,35 +496,23 @@ function renderVhsColourSplit(
  * horizon) slide sideways like a worn tape. Only runs on the strong part of a beat.
  */
 function renderVhsGlitch(
-  ctx: CanvasRenderingContext2D,
+  ctx: GpuContext,
   state: GameState,
   horizonY: number,
 ): void {
   const hit = state.beatPulse * hyperBoost(state)
   if (hit < 0.08) return
-  const canvas = ctx.canvas
-  const scale = canvas.width / SCREEN_WIDTH // backing pixels per screen unit
   const tear = HYPER_VHS_TEAR * hit * hit
-  if (tear >= 1) {
-    for (let i = 0; i < HYPER_VHS_TEAR_BANDS; i++) {
-      const y =
-        Math.floor(
-          hash01(state.beatCount * 7 + i) * Math.max(1, horizonY - 30),
-        ) + 10
-      const h = 4 + Math.floor(hash01(state.beatCount * 11 + i * 3) * 16)
-      const dx = (hash01(state.beatCount * 5 + i * 9) * 2 - 1) * tear
-      ctx.drawImage(
-        canvas,
-        0,
-        y * scale,
-        canvas.width,
-        h * scale,
-        dx,
-        y,
-        SCREEN_WIDTH,
-        h,
-      )
-    }
+  if (tear < 1) return
+  const copy = ctx.copyScreen()
+  for (let i = 0; i < HYPER_VHS_TEAR_BANDS; i++) {
+    const y =
+      Math.floor(
+        hash01(state.beatCount * 7 + i) * Math.max(1, horizonY - 30),
+      ) + 10
+    const h = 4 + Math.floor(hash01(state.beatCount * 11 + i * 3) * 16)
+    const dx = (hash01(state.beatCount * 5 + i * 9) * 2 - 1) * tear
+    ctx.drawCopy(copy, 0, y, SCREEN_WIDTH, h, dx, y, SCREEN_WIDTH, h)
   }
 }
 
@@ -564,7 +527,7 @@ function renderVhsGlitch(
  * edges. Bar downbeats get a wider, brighter stripe. Every stripe flares on each beat.
  */
 function renderRoadWave(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   track: Track,
   state: GameState,
   roadAt: (n: number) => RoadSegment | undefined,
@@ -597,7 +560,7 @@ const roadWaveColour = (beat: number): [number, number, number] =>
 
 /** One stripe whose front edge is `depth` ahead of the camera (world units) */
 function drawRoadStripe(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   roadAt: (n: number) => RoadSegment | undefined,
   depth: number,
   beat: number,
@@ -667,7 +630,7 @@ function sampleRoad(
 
 /** Fills the strip of road between two depths ahead, `width` road half-widths each side of centre */
 function fillRoadBand(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   roadAt: (n: number) => RoadSegment | undefined,
   zNear: number,
   zFar: number,
@@ -699,7 +662,7 @@ function fillRoadBand(
  * that distance. On the split part of the fork each car follows its own branch's road.
  */
 function renderTraffic(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   track: Track,
   seg: RoadSegment,
   cars: TrafficCar[],
@@ -800,7 +763,7 @@ const STATIC_PROPS: ReadonlySet<string> = new Set([
 ])
 
 function renderSegmentSprites(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   seg: RoadSegment,
   sprites: SpriteAtlas,
   state: GameState,
@@ -906,7 +869,7 @@ const PICKUP_BEAT_GROW = 0.3
 
 /** Music pickups still to collect on a segment, floating over the road and pulsing on the beat */
 function renderSegmentPickups(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   seg: RoadSegment,
   sprites: SpriteAtlas,
   state: GameState,
@@ -952,7 +915,7 @@ function renderSegmentPickups(
 
 /** A quick ring of light over the car when it grabs a pickup */
 function renderPickupFlash(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   state: GameState,
 ): void {
   const age = state.lastPickupAge
@@ -983,7 +946,7 @@ const PERFECT_FONT = 'bold 30px ui-monospace, Menlo, Consolas, monospace'
 const PERFECT_POINTS_FONT = 'bold 16px ui-monospace, Menlo, Consolas, monospace'
 
 /** PERFECT pop-up over the car for a stripe crossed on the beat, with the run of them */
-function renderPerfect(ctx: CanvasRenderingContext2D, state: GameState): void {
+function renderPerfect(ctx: DrawContext, state: GameState): void {
   const age = state.perfectAge
   if (age >= PERFECT_SHOW_TIME) return
   const t = age / PERFECT_SHOW_TIME
@@ -1019,7 +982,7 @@ const FOAM_LIGHT = '#f2fdff'
 const FOAM_DARK = '#c7f0f7'
 
 function renderRoadSegmentFromSprite(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   seg: RoadSegment,
   clipY: number,
   sprites: SpriteAtlas,
@@ -1198,7 +1161,7 @@ const BEAT_GLITCH_SHIFT = 34
 const BEAT_GLITCH_BANDS = 7
 
 function renderBackdrop(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   sprites: SpriteAtlas,
   state: GameState,
   horizonShift: number,
@@ -1317,7 +1280,7 @@ const SUN_CANVAS = 200
  * follow the round edge. In hyper mode the gaps slide down and widen as they go.
  */
 function drawSun(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   atmosphere: Atmosphere,
   x: number,
   y: number,
@@ -1362,6 +1325,7 @@ function drawSun(
   }
   g.globalCompositeOperation = 'source-over'
 
+  canvasChanged(sunCanvas)
   ctx.drawImage(sunCanvas, x - c, y - c)
 }
 
@@ -1404,7 +1368,7 @@ const buildStars = (): Star[] =>
  * horizon, drift slowly with the road's curves, and a few bright ones sparkle.
  */
 function renderStars(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   state: GameState,
   visibility: number,
   horizonY: number,
@@ -1443,7 +1407,7 @@ function renderStars(
  * the horizon.
  */
 function renderMoon(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   moon: HTMLCanvasElement,
   state: GameState,
   sunAltitude: number,
@@ -1526,7 +1490,7 @@ const hash01 = (n: number): number => {
  * add back up to the original image.
  */
 function drawWrappedLayer(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   layer: HTMLCanvasElement,
   offset: number,
   baseY: number,
@@ -1584,7 +1548,7 @@ function drawWrappedLayer(
 }
 
 function renderSkidMarks(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   state: GameState,
 ): void {
   if (state.skidMarks.length < 2) return
@@ -1606,7 +1570,7 @@ function renderSkidMarks(
 }
 
 function renderParticles(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   state: GameState,
   layer: 'back' | 'front',
 ): void {
@@ -1626,7 +1590,7 @@ function renderParticles(
 }
 
 function renderPlayerCar(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   state: GameState,
   sprites: SpriteAtlas,
   slope: number,
@@ -1834,7 +1798,7 @@ const STREAK_COLOURS = ['255, 42, 133', '44, 246, 255']
 
 /** Fills a tapered quad from (x1,y1) width w1 to (x2,y2) width w2 */
 function taper(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   x1: number,
   y1: number,
   w1: number,
@@ -1862,7 +1826,7 @@ function taper(
  * gets bigger the further it has travelled, which is what sells the depth.
  */
 function renderLightStreaks(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   state: GameState,
 ): void {
   if (state.lightStreaks.length === 0) return
@@ -1888,7 +1852,7 @@ function renderLightStreaks(
 const TIER_COLOURS = ['#2cf6ff', '#ffe96b', '#ff2a85', '#b46bff']
 
 /** Score, groove meter and boost tier, +points popup and the tier-up banner. */
-function renderScore(ctx: CanvasRenderingContext2D, state: GameState): void {
+function renderScore(ctx: DrawContext, state: GameState): void {
   const x = 16
   const y = 52
   const tier = Math.min(state.boostTier, HYPER_TIER)
@@ -1997,7 +1961,7 @@ const SELECT_CARD = [
  * covers from your top tracks or a playlist, with each song's BPM.
  */
 function renderMusicSelect(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   view: SelectView,
   state: GameState,
 ): void {
@@ -2145,7 +2109,7 @@ function renderMusicSelect(
 
 /** Shortens text with an ellipsis to fit a pixel width (uses the current font) */
 function fitText(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   text: string,
   maxW: number,
 ): string {
@@ -2164,7 +2128,7 @@ const COVER_SCALE = 3
  * bar, in a neon frame that kicks with the music beat. Also shows short hints after N.
  */
 function renderMusicCard(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   state: GameState,
 ): void {
   const m = state.music
@@ -2269,7 +2233,7 @@ function renderMusicCard(
 }
 
 function renderBeatBadge(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   state: GameState,
 ): void {
   const labels: Record<GameState['micStatus'], [string, string]> = {
@@ -2322,7 +2286,7 @@ export function formatRaceTime(seconds: number): string {
 
 /** Big arcade countdown ("3 2 1 GO!") and the finish results card. */
 function renderRaceOverlay(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   state: GameState,
 ): void {
   ctx.textAlign = 'center'
@@ -2386,7 +2350,7 @@ function renderRaceOverlay(
 }
 
 function renderHud(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   state: GameState,
   zoneName: string,
 ): void {

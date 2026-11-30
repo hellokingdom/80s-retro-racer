@@ -1,3 +1,4 @@
+import type { DrawContext } from './pixiContext';
 import type { GameState, RouteId, Track } from '../types';
 import { SCREEN_WIDTH, SEGMENT_LENGTH } from './constants';
 import { ALL_ROUTES, FINISH_ROUTES, ROUTE_COLOURS, ROUTE_NAMES, isOnPathTo, sideOf } from './route';
@@ -125,7 +126,7 @@ const FULL = { x: 200, y: 84, w: 560, h: 360 };
  * (shown on the starting grid and with the M key).
  */
 export function drawCourseMap(
-  ctx: CanvasRenderingContext2D,
+  ctx: DrawContext,
   map: CourseMap,
   state: GameState,
   mode: 'mini' | 'full',
