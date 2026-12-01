@@ -392,6 +392,7 @@ async function bootstrap(): Promise<void> {
     const now: Record<string, boolean> = {
       autopilot: state.autopilot,
       crt: ctx.crtEnabled,
+      bloom: ctx.bloomEnabled,
       bounce: state.sceneryBounce,
       guide: guide?.isOpen() ?? false,
     };
@@ -407,6 +408,11 @@ async function bootstrap(): Promise<void> {
     onToggleGuide: () => guide?.toggle(),
     onToggleAutopilot: () => {
       state.autopilot = !state.autopilot;
+    },
+    onToggleBloom: () => {
+      ctx.setBloom(!ctx.bloomEnabled);
+      autoQuality.manual = true;
+      showHint(ctx.bloomEnabled ? 'BLOOM ON' : 'BLOOM OFF');
     },
     onToggleScanlines: () => {
       ctx.setCrt(!ctx.crtEnabled);
@@ -482,23 +488,25 @@ async function bootstrap(): Promise<void> {
   setUpFullscreen(document.getElementById('fullscreen-button'), () => coarsePointer.matches);
 
   /**
-   * Automatic quality, in steps: CRT effect on at full resolution, then CRT off, then low
-   * resolution. If the frame rate stays below AUTO_LOW_FPS for a while, step down; after a
+   * Automatic quality, in steps: bloom and CRT effect on at full resolution, then bloom
+   * off, then CRT off, then low resolution. If the frame rate stays below AUTO_LOW_FPS for a while, step down; after a
    * long stretch at full speed, try a step up. If a step up is too slow again soon after,
-   * stay at the lower step for the rest of the session. Pressing C or R turns this off.
+   * stay at the lower step for the rest of the session. Pressing L, C or R turns this off.
    */
   const AUTO_LOW_FPS = 50;
   const AUTO_DROP_AFTER = 1500;
   const AUTO_RETRY_AFTER = 20000;
   const QUALITY_STEPS = [
-    { crt: true, resolution: 'high', hint: '' },
-    { crt: false, resolution: 'high', hint: 'CRT EFFECT OFF FOR SMOOTHER FRAMES (C TO CHANGE)' },
-    { crt: false, resolution: 'low', hint: 'LOW RESOLUTION FOR SMOOTHER FRAMES (R TO CHANGE)' },
+    { bloom: true, crt: true, resolution: 'high', hint: '' },
+    { bloom: false, crt: true, resolution: 'high', hint: 'BLOOM OFF FOR SMOOTHER FRAMES (L TO CHANGE)' },
+    { bloom: false, crt: false, resolution: 'high', hint: 'CRT EFFECT OFF FOR SMOOTHER FRAMES (C TO CHANGE)' },
+    { bloom: false, crt: false, resolution: 'low', hint: 'LOW RESOLUTION FOR SMOOTHER FRAMES (R TO CHANGE)' },
   ] as const;
   const autoQuality = { manual: false, step: 0, best: 0, slowSince: 0, fastSince: 0, raisedAt: -Infinity };
   const setQualityStep = (step: number): void => {
     autoQuality.step = step;
     const q = QUALITY_STEPS[step];
+    ctx.setBloom(q.bloom);
     ctx.setCrt(q.crt);
     resolution = q.resolution;
     applyResolution();

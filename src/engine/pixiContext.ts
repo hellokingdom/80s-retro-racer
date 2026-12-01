@@ -74,6 +74,11 @@ export interface GpuContext extends DrawContext {
   drawCopy(copy: ScreenCopy, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number): void;
   /** Solid fill from 0-255 channels and 0-1 alpha, without building a colour string */
   fillRGBA(r: number, g: number, b: number, a: number): void;
+  /**
+   * Whether additive ('lighter') drawing from now on is a light source that blooms. On by
+   * default; turn it off for additive drawing that's just colour mixing.
+   */
+  setEmissive(on: boolean): void;
   /** Fills a convex four-cornered shape with the current fill, without building a path */
   fillQuad(x0: number, y0: number, x1: number, y1: number, x2: number, y2: number, x3: number, y3: number): void;
   /** Draws an image multiplied by a colour (e.g. 0xff0000 keeps only its red channel) */
@@ -208,6 +213,9 @@ uniform float uMask;
 uniform float uFringe;
 uniform float uGlow;
 uniform float uSharp;
+uniform float uVignette;
+uniform sampler2D uBloom;
+uniform float uBloomStrength;
 out vec4 finalColor;
 
 // Sharp bilinear: game pixels stay crisp squares, only their edges blend (over about one
@@ -260,14 +268,139 @@ void main(void) {
   // Make up the light the scanlines and grille take away
   col *= 1.0 + uScan * 0.55 + uMask * 0.45;
 
+  // Bloom: light from the bright and glowing parts spilling across the glass (over the
+  // scanlines, so it softens them like a real tube)
+  col += texture(uBloom, uv).rgb * uBloomStrength;
+
   // Vignette
   float v = 16.0 * uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y);
-  col *= mix(0.72, 1.0, pow(clamp(v, 0.0, 1.0), 0.35));
+  col *= mix(1.0 - 0.28 * uVignette, 1.0, pow(clamp(v, 0.0, 1.0), 0.35));
 
   finalColor = vec4(col * inside, 1.0);
 }`;
 
-/** The CRT pass: a full-screen quad reading the finished frame */
+/**
+ * Bloom, part 1: what glows, at a quarter of the game's resolution. The glowing things are
+ * the ones the game draws additively (neon glows, light streaks, beat stripes, laser fans,
+ * tail lights), passed in as uEmissive, plus anything very bright in the frame itself
+ * (the sun, headlights, white-hot highlights).
+ */
+const BLOOM_BRIGHT_FRAGMENT = /* glsl */ `
+in vec2 vUV;
+uniform sampler2D uScene;
+uniform sampler2D uEmissive;
+uniform vec2 uSceneTexel;
+uniform float uThreshold;
+out vec4 finalColor;
+void main(void) {
+  // Four filtered taps: the average of a 4x4 block of game pixels
+  vec3 s = texture(uScene, vUV + vec2(-1.0, -1.0) * uSceneTexel).rgb +
+           texture(uScene, vUV + vec2( 1.0, -1.0) * uSceneTexel).rgb +
+           texture(uScene, vUV + vec2(-1.0,  1.0) * uSceneTexel).rgb +
+           texture(uScene, vUV + vec2( 1.0,  1.0) * uSceneTexel).rgb;
+  s *= 0.25;
+  // Only near-white light sources (white building fronts and the day sky stay put)
+  float luma = dot(s, vec3(0.299, 0.587, 0.114));
+  s *= smoothstep(uThreshold, 1.0, luma) * 0.6;
+  finalColor = vec4(texture(uEmissive, vUV).rgb + s, 1.0);
+}`;
+
+/** Bloom, part 2: a 9-tap Gaussian blur along uDir (5 filtered samples) */
+const BLOOM_BLUR_FRAGMENT = /* glsl */ `
+in vec2 vUV;
+uniform sampler2D uSrc;
+uniform vec2 uDir;
+out vec4 finalColor;
+void main(void) {
+  vec3 c = texture(uSrc, vUV).rgb * 0.2270270270;
+  c += (texture(uSrc, vUV + uDir * 1.3846153846).rgb + texture(uSrc, vUV - uDir * 1.3846153846).rgb) * 0.3162162162;
+  c += (texture(uSrc, vUV + uDir * 3.2307692308).rgb + texture(uSrc, vUV - uDir * 3.2307692308).rgb) * 0.0702702703;
+  finalColor = vec4(c, 1.0);
+}`;
+
+/** Full-screen quad in game units (960x540), uv 0..1 */
+function screenQuad(): Geometry {
+  return new Geometry({
+    attributes: {
+      aPosition: [0, 0, SCREEN_WIDTH, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 0, SCREEN_HEIGHT],
+      aUV: [0, 0, 1, 0, 1, 1, 0, 1],
+    },
+    indexBuffer: [0, 1, 2, 0, 2, 3],
+  });
+}
+
+/** One full-screen shader pass with its own textures and uniforms */
+class ScreenPass {
+  readonly stage = new Container();
+  readonly shader: Shader;
+  constructor(name: string, fragment: string, resources: Record<string, unknown>) {
+    this.shader = new Shader({ glProgram: new GlProgram({ vertex: CRT_VERTEX, fragment, name }), resources });
+    this.stage.addChild(new Mesh({ geometry: screenQuad(), shader: this.shader }));
+  }
+}
+
+/**
+ * Bloom: the glowing parts of the frame, blurred wide at quarter resolution (two rounds of
+ * horizontal + vertical blur, about 30 game pixels of spread), then added back in the
+ * final pass. Five small passes, plus re-drawing the additive layers into `emissive`.
+ */
+class BloomPass {
+  /** Additive layers re-drawn on black, at quarter resolution */
+  readonly emissive: RenderTexture;
+  private readonly a: RenderTexture;
+  private readonly b: RenderTexture;
+  private readonly brightU = new UniformGroup({
+    uSceneTexel: { value: new Float32Array([1 / SCREEN_WIDTH, 1 / SCREEN_HEIGHT]), type: 'vec2<f32>' },
+    uThreshold: { value: 0.9, type: 'f32' },
+  });
+  private readonly hU = new UniformGroup({ uDir: { value: new Float32Array([0, 0]), type: 'vec2<f32>' } });
+  private readonly vU = new UniformGroup({ uDir: { value: new Float32Array([0, 0]), type: 'vec2<f32>' } });
+  private readonly bright: ScreenPass;
+  private readonly blurH: ScreenPass;
+  private readonly blurV: ScreenPass;
+
+  constructor(gameRes: number) {
+    const make = (): RenderTexture =>
+      RenderTexture.create({ width: SCREEN_WIDTH, height: SCREEN_HEIGHT, resolution: gameRes / 4, scaleMode: 'linear' });
+    this.emissive = make();
+    this.a = make();
+    this.b = make();
+    this.bright = new ScreenPass('bloom-bright', BLOOM_BRIGHT_FRAGMENT, {
+      uScene: Texture.WHITE.source,
+      uEmissive: this.emissive.source,
+      bright: this.brightU,
+    });
+    this.blurH = new ScreenPass('bloom-blur-h', BLOOM_BLUR_FRAGMENT, { uSrc: this.a.source, blur: this.hU });
+    this.blurV = new ScreenPass('bloom-blur-v', BLOOM_BLUR_FRAGMENT, { uSrc: this.b.source, blur: this.vU });
+    const w = this.a.source.pixelWidth;
+    const h = this.a.source.pixelHeight;
+    this.hU.uniforms.uDir[0] = 1 / w;
+    this.vU.uniforms.uDir[1] = 1 / h;
+    this.hU.update();
+    this.vU.update();
+  }
+
+  /** Builds the bloom from the finished frame (and `emissive`); returns it */
+  run(renderer: Renderer, scene: TextureSource): TextureSource {
+    const u = this.brightU.uniforms;
+    u.uSceneTexel[0] = 1 / scene.pixelWidth;
+    u.uSceneTexel[1] = 1 / scene.pixelHeight;
+    this.brightU.update();
+    if (this.bright.shader.resources.uScene !== scene) this.bright.shader.resources.uScene = scene;
+    renderer.render({ container: this.bright.stage, target: this.a, clear: true });
+    for (let i = 0; i < 2; i++) {
+      renderer.render({ container: this.blurH.stage, target: this.b, clear: true });
+      renderer.render({ container: this.blurV.stage, target: this.a, clear: true });
+    }
+    return this.a.source;
+  }
+
+  destroy(): void {
+    for (const rt of [this.emissive, this.a, this.b]) rt.destroy(true);
+  }
+}
+
+/** The final pass to the screen: CRT effect (optional) and bloom, from the finished frame */
 class CrtPass {
   readonly stage = new Container();
   readonly uniforms = new UniformGroup({
@@ -278,6 +411,8 @@ class CrtPass {
     uFringe: { value: 1.4, type: 'f32' },
     uGlow: { value: 0.32, type: 'f32' },
     uSharp: { value: 2, type: 'f32' },
+    uVignette: { value: 1, type: 'f32' },
+    uBloomStrength: { value: 0, type: 'f32' },
   });
   private readonly shader: Shader;
 
@@ -291,7 +426,7 @@ class CrtPass {
     });
     this.shader = new Shader({
       glProgram: new GlProgram({ vertex: CRT_VERTEX, fragment: CRT_FRAGMENT, name: 'crt' }),
-      resources: { uScene: Texture.WHITE.source, crt: this.uniforms },
+      resources: { uScene: Texture.WHITE.source, uBloom: Texture.WHITE.source, crt: this.uniforms },
     });
     this.stage.addChild(new Mesh({ geometry, shader: this.shader }));
   }
@@ -300,19 +435,31 @@ class CrtPass {
    * `scene` is the finished frame. `outScale` is screen pixels per game pixel (logical),
    * which decides how much scanline and grille detail the screen can actually show.
    */
-  prepare(scene: TextureSource, outScale: number): void {
+  prepare(scene: TextureSource, outScale: number, crt: boolean, bloom: TextureSource | null): void {
     const u = this.uniforms.uniforms;
     u.uSrcSize[0] = scene.pixelWidth;
     u.uSrcSize[1] = scene.pixelHeight;
     const pxPerRow = (SCREEN_HEIGHT * outScale) / scene.pixelHeight;
-    u.uScan = 0.4 * smoothstep(1.6, 3.0, pxPerRow);
-    u.uMask = 0.2 * smoothstep(1.8, 3.2, outScale);
+    // CRT off (bloom only): flat glass, no scanlines, grille, fringing, halation or vignette
+    u.uCurve = crt ? 0.11 : 0;
+    u.uScan = crt ? 0.4 * smoothstep(1.6, 3.0, pxPerRow) : 0;
+    u.uMask = crt ? 0.2 * smoothstep(1.8, 3.2, outScale) : 0;
+    u.uFringe = crt ? 1.4 : 0;
+    u.uGlow = crt ? 0.32 : 0;
+    u.uVignette = crt ? 1 : 0;
+    u.uBloomStrength = bloom ? BLOOM_STRENGTH : 0;
     // Edge blend about one screen pixel wide (never softer than half a game pixel)
     u.uSharp = Math.max(2, pxPerRow);
     this.uniforms.update();
-    if (this.shader.resources.uScene !== scene) this.shader.resources.uScene = scene;
+    const res = this.shader.resources;
+    if (res.uScene !== scene) res.uScene = scene;
+    const glow = bloom ?? Texture.WHITE.source;
+    if (res.uBloom !== glow) res.uBloom = glow;
   }
 }
+
+/** How much of the blurred glow is added back */
+const BLOOM_STRENGTH = 0.7;
 
 function smoothstep(a: number, b: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -411,6 +558,8 @@ class QuadBatch {
   /** Textures this batch samples, by slot */
   readonly sources: TextureSource[] = [];
   blend: BLEND_MODES = 'normal';
+  /** Additive and drawn into the bloom (see setEmissive) */
+  emissive = true;
   quads = 0;
   private pos: Float32Array;
   private uv: Float32Array;
@@ -440,10 +589,11 @@ class QuadBatch {
     this.mesh = new Mesh({ geometry: this.geometry, shader: this.shader });
   }
 
-  reset(blend: BLEND_MODES): void {
+  reset(blend: BLEND_MODES, emissive: boolean): void {
     this.quads = 0;
     this.sources.length = 0;
     this.blend = blend;
+    this.emissive = emissive;
     this.mesh.blendMode = blend;
   }
 
@@ -545,6 +695,11 @@ export class PixiContext implements GpuContext {
   /** Graphics currently collecting shapes, and its blend mode */
   private run: Graphics | null = null;
   private runBlend: BLEND_MODES = 'normal';
+  private runEmissive = true;
+  /** Additive drawing counts as light for the bloom (see setEmissive) */
+  private emissiveOn = true;
+  /** Items left out of the bloom although they're additive */
+  private readonly notEmissive = new Set<Container>();
   private presentQueued = false;
 
   private s: DrawState = {
@@ -580,6 +735,8 @@ export class PixiContext implements GpuContext {
   private crtOn = true;
   private outScale = 1;
   private crt: CrtPass | null = null;
+  private bloomOn = true;
+  private bloom: BloomPass | null = null;
   /** The finished frame, before the CRT pass */
   private sceneRT: RenderTexture | null = null;
   private screenCopies: RenderTexture[] = [];
@@ -629,6 +786,15 @@ export class PixiContext implements GpuContext {
     this.resizeOutput();
   }
 
+  /** Bright and glowing things bleed light into their surroundings (see BloomPass) */
+  get bloomEnabled(): boolean {
+    return this.bloomOn;
+  }
+
+  setBloom(on: boolean): void {
+    this.bloomOn = on;
+  }
+
   /**
    * Size of the canvas on the page (CSS pixels) and the device pixel ratio. With the CRT
    * effect on, the canvas renders at the screen's real pixels (up to 3x the game) so the
@@ -652,6 +818,8 @@ export class PixiContext implements GpuContext {
     this.screenCopies = [];
     this.sceneRT?.destroy(true);
     this.sceneRT = null;
+    this.bloom?.destroy();
+    this.bloom = null;
   }
 
   // --- State -----------------------------------------------------------------------------
@@ -710,6 +878,10 @@ export class PixiContext implements GpuContext {
       SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, SOLID, SOLID,
       c[0], c[1], c[2], c[3],
     );
+  }
+
+  setEmissive(on: boolean): void {
+    this.emissiveOn = on;
   }
 
   save(): void {
@@ -797,7 +969,7 @@ export class PixiContext implements GpuContext {
   private batchFor(source: TextureSource | null): QuadBatch {
     const blend = BLENDS[this.s.globalCompositeOperation] ?? 'normal';
     const b = this.batch;
-    if (b && b.blend === blend && !b.full) {
+    if (b && b.blend === blend && b.emissive === this.emissiveOn && !b.full) {
       const slot = source ? b.slotOf(source) : 0;
       if (slot >= 0) {
         b.slot = slot;
@@ -812,9 +984,10 @@ export class PixiContext implements GpuContext {
       this.batchPool.push(next);
     }
     this.batchesUsed += 1;
-    next.reset(blend);
+    next.reset(blend, this.emissiveOn);
     next.slot = source ? next.slotOf(source) : 0;
     this.items.push(next.mesh);
+    if (!this.emissiveOn) this.notEmissive.add(next.mesh);
     this.batch = next;
     return next;
   }
@@ -983,7 +1156,7 @@ export class PixiContext implements GpuContext {
   /** The Graphics run to add shapes to (a new one after quads or a blend change) */
   private graphics(): Graphics {
     const blend = BLENDS[this.s.globalCompositeOperation] ?? 'normal';
-    if (this.run && this.runBlend === blend) return this.run;
+    if (this.run && this.runBlend === blend && this.runEmissive === this.emissiveOn) return this.run;
     this.beginFrame();
     this.batch = null;
     let g = this.graphicsPool[this.graphicsUsed];
@@ -995,8 +1168,10 @@ export class PixiContext implements GpuContext {
     g.clear();
     g.blendMode = blend;
     this.items.push(g);
+    if (!this.emissiveOn) this.notEmissive.add(g);
     this.run = g;
     this.runBlend = blend;
+    this.runEmissive = this.emissiveOn;
     return g;
   }
 
@@ -1416,7 +1591,7 @@ export class PixiContext implements GpuContext {
     queueMicrotask(() => this.present());
   }
 
-  private renderItems(target?: RenderTexture): void {
+  private renderItems(target?: RenderTexture, emissive?: RenderTexture): void {
     for (const page of this.glyphPages) {
       if (page.dirty) {
         page.dirty = false;
@@ -1427,7 +1602,15 @@ export class PixiContext implements GpuContext {
     this.drawCalls += this.items.length;
     if (this.items.length) this.stage.addChild(...this.items);
     this.renderer.render({ container: this.stage, target, clear: true });
+    if (emissive) {
+      // Again, additive layers only, on black: the light they add is what glows
+      for (const item of this.items) item.visible = item.blendMode === 'add' && !this.notEmissive.has(item);
+      this.renderer.render({ container: this.stage, target: emissive, clear: true, clearColor: [0, 0, 0, 1] });
+      for (const item of this.items) item.visible = true;
+      this.drawCalls += this.items.length;
+    }
     this.stage.removeChildren();
+    this.notEmissive.clear();
     this.items = [];
     this.run = null;
     this.batch = null;
@@ -1437,19 +1620,22 @@ export class PixiContext implements GpuContext {
   private present(): void {
     this.presentQueued = false;
     this.drawCalls = 0;
-    if (this.crtOn) {
-      // Draw the frame at game resolution, then through the CRT pass at screen resolution
+    if (this.crtOn || this.bloomOn) {
+      // Draw the frame at game resolution, then through the final pass (CRT and / or
+      // bloom) at screen resolution
       this.sceneRT ??= RenderTexture.create({
         width: SCREEN_WIDTH,
         height: SCREEN_HEIGHT,
         resolution: this.gameRes,
         scaleMode: 'linear',
       });
-      this.renderItems(this.sceneRT);
+      if (this.bloomOn) this.bloom ??= new BloomPass(this.gameRes);
+      this.renderItems(this.sceneRT, this.bloomOn ? this.bloom!.emissive : undefined);
+      const glow = this.bloomOn ? this.bloom!.run(this.renderer, this.sceneRT.source) : null;
       this.crt ??= new CrtPass();
-      this.crt.prepare(this.sceneRT.source, this.outScale);
+      this.crt.prepare(this.sceneRT.source, this.crtOn ? this.outScale : this.gameRes, this.crtOn, glow);
       this.renderer.render({ container: this.crt.stage, clear: true });
-      this.drawCalls += 1;
+      this.drawCalls += this.bloomOn ? 6 : 1;
     } else {
       this.renderItems();
     }

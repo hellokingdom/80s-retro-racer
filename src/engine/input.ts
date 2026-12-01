@@ -4,6 +4,8 @@ export interface InputCallbacks {
   onToggleAutopilot?: () => void;
   /** C: the CRT monitor effect on / off */
   onToggleScanlines?: () => void;
+  /** L: bloom (glow around bright lights) on / off */
+  onToggleBloom?: () => void;
   onToggleResolution?: () => void;
   onToggleMap?: () => void;
   /** K: roadside scenery bounces on the beat, or not */
@@ -86,6 +88,8 @@ export class InputController {
         this.callbacks.onToggleResolution?.();
       } else if (event.code === 'KeyG') {
         this.callbacks.onToggleGuide?.();
+      } else if (event.code === 'KeyL') {
+        this.callbacks.onToggleBloom?.();
       } else if (event.code === 'KeyK') {
         this.callbacks.onToggleSceneryBounce?.();
       } else if (event.code === 'KeyM') {

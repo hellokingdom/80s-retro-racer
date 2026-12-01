@@ -16,7 +16,7 @@ npm install
 npm run dev
 ```
 
-Open the local Vite URL in your browser. The demo starts in **Autopilot** mode so you can immediately watch the undulating road and sprites; press any driving key (`↑`/`↓`/`←`/`→` or `WASD`) to take control, `P` to toggle Autopilot, `C` to toggle the CRT monitor effect (curved glass, scanlines, phosphor stripes and glow), and `R` to switch between high (960×540) and low (480×270) resolution.
+Open the local Vite URL in your browser. The demo starts in **Autopilot** mode so you can immediately watch the undulating road and sprites; press any driving key (`↑`/`↓`/`←`/`→` or `WASD`) to take control, `P` to toggle Autopilot, `C` to toggle the CRT monitor effect (curved glass, scanlines, phosphor stripes and glow), `L` to toggle bloom (bright lights glow into their surroundings), and `R` to switch between high (960×540) and low (480×270) resolution.
 
 ## Project Structure
 

@@ -1450,6 +1450,9 @@ function drawWrappedLayer(
   const split = fx && fx.split > 0.5 ? fx.split : 0
   const glitch = fx && fx.glitch > 0.5 ? fx.glitch : 0
   const bands = glitch ? BEAT_GLITCH_BANDS : 1
+  // The additive drawing here is colour mixing, not light: keep it out of the bloom
+  const gpu = ctx as Partial<GpuContext>
+  gpu.setEmissive?.(false)
 
   const drawBand = (img: HTMLCanvasElement, band: number, dx: number): void => {
     const sy = Math.floor((layer.height * band) / bands)
@@ -1488,6 +1491,7 @@ function drawWrappedLayer(
     ctx.globalAlpha = 1
     ctx.globalCompositeOperation = 'source-over'
   }
+  gpu.setEmissive?.(true)
 }
 
 function renderSkidMarks(
