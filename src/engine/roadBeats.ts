@@ -1,5 +1,5 @@
 import type { GameState, Track } from '../types';
-import { DRAW_DISTANCE, MAX_SPEED, PLAYER_Z, SCREEN_HEIGHT, SCREEN_WIDTH, SEGMENT_LENGTH } from './constants';
+import { DRAW_DISTANCE, MAX_SPEED, PLAYER_Z, SEGMENT_LENGTH } from './constants';
 import { progressOf } from './traffic';
 import { scorePerfectBeat } from './score';
 
@@ -19,12 +19,11 @@ const MAX_STRIPES = 24;
 
 /** Crossing within this many seconds of the stripe's beat is PERFECT */
 export const PERFECT_WINDOW = 0.09;
-/** How long the car's bump over a stripe lasts, and the PERFECT pop-up */
+/** How long the car's bump over a stripe lasts */
 export const STRIPE_BUMP_TIME = 0.45;
-export const PERFECT_SHOW_TIME = 0.8;
 
 /**
- * Lays stripes for the beats coming up, reacts to the car driving over them (sparks, a
+ * Lays stripes for the beats coming up, reacts to the car driving over them (a
  * bump, PERFECT if it's on the beat) and drops the ones behind the camera.
  */
 export function updateRoadBeats(state: GameState, track: Track, dt: number): void {
@@ -72,36 +71,14 @@ export function resetRoadBeats(state: GameState): void {
   state.perfectStreak = 0;
 }
 
-/** Beat colour, matching the stripes: pink and cyan in turn */
-export const stripeColour = (beat: number): string => (beat % 2 === 0 ? '#ff2a85' : '#2cf6ff');
-
 /** The car just drove over the stripe for `beat` */
 function crossStripe(state: GameState, beat: number): void {
   if (state.crash) return;
   const downbeat = ((beat % 4) + 4) % 4 === 0;
 
-  // The car bumps over it
+  // The car bumps over it (PERFECTs score and count your streak, with no pop-up for now)
   state.stripeBumpAge = 0;
   state.stripeBumpSize = downbeat ? 1 : 0.6;
-
-  // A few sparks thrown out to both sides from under the car, in the stripe's colour
-  const colour = stripeColour(beat);
-  const count = downbeat ? 10 : 6;
-  for (let i = 0; i < count; i++) {
-    const side = i % 2 === 0 ? -1 : 1;
-    const speed = 260 + Math.random() * 380;
-    state.particles.push({
-      x: SCREEN_WIDTH / 2 + side * (60 + Math.random() * 160),
-      y: SCREEN_HEIGHT - 26 - Math.random() * 18,
-      vx: side * speed,
-      vy: -(80 + Math.random() * 260),
-      size: 3 + Math.random() * 4,
-      life: 0,
-      maxLife: 0.3 + Math.random() * 0.3,
-      kind: 'spark',
-      color: Math.random() < 0.7 ? colour : '#ffffff',
-    });
-  }
 
   // On the beat? Compare now with when this stripe's beat lands
   const offBy = state.beatPeriod > 0 ? Math.abs(state.beatIndex + state.beatPhase - beat) * state.beatPeriod : Infinity;

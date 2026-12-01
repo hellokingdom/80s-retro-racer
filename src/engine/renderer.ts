@@ -1,7 +1,7 @@
 import { crashAirTime } from './collision'
 import { canvasChanged } from './pixiContext'
 import type { DrawContext, GpuContext } from './pixiContext'
-import { PERFECT_SHOW_TIME, ROAD_BEAT_AHEAD, STRIPE_BUMP_TIME } from './roadBeats'
+import { ROAD_BEAT_AHEAD, STRIPE_BUMP_TIME } from './roadBeats'
 import { progressOf } from './traffic'
 import { yawToFrameIndex } from '../assets/carSprite'
 import type {
@@ -97,9 +97,6 @@ export function renderFrame(
   const atmosphere = getRaceAtmosphere(state.skyProgress)
   nightLevel = nightFromStars(atmosphere.starAlpha)
   renderBackdrop(ctx, sprites, state, horizonShift, atmosphere)
-  // Hyper mode glitch (colour split and tape tear): background only, the road and scenery stay sharp
-  renderVhsColourSplit(ctx, state)
-  renderVhsGlitch(ctx, state, SCREEN_HEIGHT * 0.5 + horizonShift)
 
   // 3. Project & Render Road Using Horizontal Slices of the Road Sprite
   const camX = (state.playerX + cameraLateral) * ROAD_HALF_WIDTH
@@ -276,7 +273,6 @@ export function renderFrame(
   renderParticles(ctx, state, 'back')
   renderPlayerCar(ctx, state, sprites, slope)
   renderPickupFlash(ctx, state)
-  renderPerfect(ctx, state)
   renderParticles(ctx, state, 'front')
   renderLightStreaks(ctx, state)
 
@@ -468,52 +464,6 @@ function renderLaserFan(
     taper(ctx, originX, horizonY, 2, ex, ey, 46)
   }
   ctx.globalCompositeOperation = 'source-over'
-}
-
-/**
- * Hyper mode: colour split on each beat. The picture splits into red / green / blue copies
- * pushed apart sideways (they add back up to the normal picture when aligned). Run on the
- * backdrop only (sky, sun, mountains, hills), before the road and scenery are drawn over it.
- * One GPU copy of the screen, drawn three times tinted to one channel each.
- */
-function renderVhsColourSplit(
-  ctx: GpuContext,
-  state: GameState,
-): void {
-  const hit = state.beatPulse * hyperBoost(state)
-  const split = HYPER_VHS_SPLIT * hit
-  if (hit < 0.08 || split < 0.5) return
-  const copy = ctx.copyScreen()
-  ctx.drawTinted(copy, 0xff0000, -split, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
-  ctx.globalCompositeOperation = 'lighter'
-  ctx.drawTinted(copy, 0x00ff00, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
-  ctx.drawTinted(copy, 0x0000ff, split, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
-  ctx.globalCompositeOperation = 'source-over'
-}
-
-/**
- * Hyper mode: VHS tape tear on each beat. A few horizontal bands of the backdrop (above the
- * horizon) slide sideways like a worn tape. Only runs on the strong part of a beat.
- */
-function renderVhsGlitch(
-  ctx: GpuContext,
-  state: GameState,
-  horizonY: number,
-): void {
-  const hit = state.beatPulse * hyperBoost(state)
-  if (hit < 0.08) return
-  const tear = HYPER_VHS_TEAR * hit * hit
-  if (tear < 1) return
-  const copy = ctx.copyScreen()
-  for (let i = 0; i < HYPER_VHS_TEAR_BANDS; i++) {
-    const y =
-      Math.floor(
-        hash01(state.beatCount * 7 + i) * Math.max(1, horizonY - 30),
-      ) + 10
-    const h = 4 + Math.floor(hash01(state.beatCount * 11 + i * 3) * 16)
-    const dx = (hash01(state.beatCount * 5 + i * 9) * 2 - 1) * tear
-    ctx.drawCopy(copy, 0, y, SCREEN_WIDTH, h, dx, y, SCREEN_WIDTH, h)
-  }
 }
 
 /**
@@ -960,37 +910,6 @@ function renderPickupFlash(
   ctx.stroke()
 }
 
-const PERFECT_FONT = 'bold 30px ui-monospace, Menlo, Consolas, monospace'
-const PERFECT_POINTS_FONT = 'bold 16px ui-monospace, Menlo, Consolas, monospace'
-
-/** PERFECT pop-up over the car for a stripe crossed on the beat, with the run of them */
-function renderPerfect(ctx: DrawContext, state: GameState): void {
-  const age = state.perfectAge
-  if (age >= PERFECT_SHOW_TIME) return
-  const t = age / PERFECT_SHOW_TIME
-  // Drifts up and fades. Fixed fonts and a drop shadow instead of outlined text: changing
-  // the font size every frame and stroking thick outlines were slow
-  const x = SCREEN_WIDTH / 2
-  const y = Math.round(SCREEN_HEIGHT - 205 - t * 26)
-  ctx.save()
-  ctx.globalAlpha = t < 0.6 ? 1 : 1 - (t - 0.6) / 0.4
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.font = PERFECT_FONT
-  const label = state.perfectStreak > 1 ? `PERFECT x${state.perfectStreak}` : 'PERFECT'
-  ctx.fillStyle = '#1a0630'
-  ctx.fillText(label, x + 2, y + 2)
-  ctx.fillStyle = '#ffe96b'
-  ctx.fillText(label, x, y)
-  ctx.font = PERFECT_POINTS_FONT
-  const points = `+${state.perfectPoints}`
-  ctx.fillStyle = '#1a0630'
-  ctx.fillText(points, x + 2, y + 28)
-  ctx.fillStyle = '#2cf6ff'
-  ctx.fillText(points, x, y + 26)
-  ctx.restore()
-}
-
 /** Asphalt strip inside the edge lines, as a fraction of the road half-width */
 const ASPHALT_RATIO = 0.94
 
@@ -1159,10 +1078,6 @@ const hyperBoost = (state: GameState): number =>
   isHyper(state) ? superBoost(state) : 0
 /** Hyper mode: laser beams fanning out from the sun */
 const HYPER_BEAMS = 9
-/** Hyper mode: VHS colour split (pixels) and tape tear on each beat */
-const HYPER_VHS_SPLIT = 9
-const HYPER_VHS_TEAR = 28
-const HYPER_VHS_TEAR_BANDS = 4
 
 /** How strongly a music beat pulses the backdrop (see renderBackdrop) */
 const BEAT_SUN_GROW = 0.12
