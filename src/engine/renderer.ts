@@ -254,7 +254,7 @@ export function renderFrame(
   // Wet road at night: the sky glow shines off the far road
   renderWetSheen(ctx, chosen)
   // Night: the car's headlights light the road ahead
-  renderHeadlights(ctx, state, chosen)
+  renderHeadlights(ctx, state, chosen, sprites)
   // Super mode: beat stripes painted on the road, one per beat
   renderRoadWave(ctx, track, state, chosen)
 
@@ -864,23 +864,61 @@ function renderWetSheen(ctx: DrawContext, roadAt: (n: number) => RoadSegment | u
   ctx.globalCompositeOperation = 'source-over'
 }
 
-/** Night: two warm beams from the car's headlights, fading with distance */
-const HEADLIGHT_STEPS = 10
-function renderHeadlights(ctx: DrawContext, state: GameState, roadAt: (n: number) => RoadSegment | undefined): void {
+/**
+ * Night: two warm pools of light on the road from the car's headlights. Each is a stack of
+ * nested bands (wide and faint to narrow and bright) so the sides feather out instead of
+ * ending in a hard edge, and many short steps so the fade along the road has no visible bands.
+ */
+const HEADLIGHT_STEPS = 28
+const HEADLIGHT_LAYERS = 4
+/** How far down from the top of the car sprite the beams start (0..1 of its height) */
+const HEADLIGHT_START_DOWN = 0.55
+/** Lamp distance from the car's centre, as a share of the car's drawn width */
+const HEADLIGHT_SPACING = 0.3
+function renderHeadlights(
+  ctx: DrawContext,
+  state: GameState,
+  roadAt: (n: number) => RoadSegment | undefined,
+  sprites: SpriteAtlas,
+): void {
   const night = smoothstep01((nightLevel - 0.15) / 0.5)
   if (night < 0.02 || state.phase === 'select') return
   ctx.globalCompositeOperation = 'lighter'
-  const near = PLAYER_Z + 150
+  // The beams leave the car's nose. Seen from behind that is hidden under the roof line, so
+  // start them where the road meets a point just inside the top of the car sprite, at the
+  // lamps' sideways position on the car. The car is drawn after, so it covers the join.
+  const car = sprites.car.frames[0][0]
+  const carH = car.height * CAR_HEIGHT_SCALE
+  const startY = SCREEN_HEIGHT - carH + 8 + carH * HEADLIGHT_START_DOWN
+  const near = (CAMERA_DEPTH * CAMERA_HEIGHT * (SCREEN_HEIGHT / 2)) / (startY - SCREEN_HEIGHT / 2)
   const far = PLAYER_Z + 5200
+  // Lock the start to the car on screen (it shifts sideways when drifting) rather than to
+  // the road's centre line: work out where the lamps sit on the road at that distance, and
+  // keep that offset from there on so the beams then follow the road's curve
+  const start = sampleRoad(roadAt, near, bandNear)
+  if (!start) {
+    ctx.globalCompositeOperation = 'source-over'
+    return
+  }
+  const carCentreX = SCREEN_WIDTH / 2 + state.visualYaw * 30
+  const lampPx = car.width * CAR_WIDTH_SCALE * HEADLIGHT_SPACING
+  const lampOffset = lampPx / start.w
+  const centreOffset = (carCentreX - start.x) / start.w
   for (const side of [-1, 1]) {
     for (let k = 0; k < HEADLIGHT_STEPS; k++) {
       const t0 = k / HEADLIGHT_STEPS
       const t1 = (k + 1) / HEADLIGHT_STEPS
-      const fade = Math.pow(1 - t0, 1.6)
-      setFill(ctx, 255, 236, 196, night * 0.11 * fade * (wetBoost()))
+      // Brightness at the middle of the step: bright near the car, fading smoothly to nothing
+      const tm = (t0 + t1) / 2
+      const fade = Math.pow(1 - tm, 2)
       // Each beam starts at its lamp and spreads out, aimed slightly to its side
-      const centre = state.playerX + side * (0.18 + t0 * 0.12)
-      fillRoadBand(ctx, roadAt, near + t0 * (far - near), near + t1 * (far - near), 0.1 + t0 * 0.22, centre)
+      const centre = centreOffset + side * (lampOffset + tm * 0.08)
+      const half = 0.04 + tm * 0.3
+      setFill(ctx, 255, 236, 196, (night * 0.05 * fade) * wetBoost())
+      for (let j = 0; j < HEADLIGHT_LAYERS; j++) {
+        const width = half * (1 - (j / HEADLIGHT_LAYERS) * 0.75)
+        fillRoadBand(ctx, roadAt, near + t0 * (far - near), near + t1 * (far - near), width, centre)
+      }
     }
   }
   ctx.globalCompositeOperation = 'source-over'
