@@ -331,9 +331,8 @@ export function renderFrame(
   // Rain over everything in the scene (the colour grade below tints it too)
   renderRain(ctx, state)
 
-  // Day/night colour grade over the whole scene (HUD stays unaffected)
-  ctx.fillStyle = atmosphere.tint
-  ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+  // Day/night colour grade over the whole scene (HUD stays unaffected), lifted where the headlights reach
+  renderColourGrade(ctx, atmosphere, chosen)
 
   // 6. Retro Arcade HUD (with current highway zone indicator), minimap, race overlays
   renderHud(ctx, state, baseSegment.zoneName)
@@ -952,6 +951,109 @@ function roadDepthAtScreenY(roadAt: (n: number) => RoadSegment | undefined, y: n
   return (CAMERA_DEPTH * CAMERA_HEIGHT * (SCREEN_HEIGHT / 2)) / Math.max(1, y - SCREEN_HEIGHT / 2)
 }
 
+/** How far each beam angles out to its side over its length (road half-widths) */
+const HEADLIGHT_AIM = 0.05
+/** Beam half-width along its length (0 at the car, 1 at the far end). Widens slowly near the
+ *  car so the beams leave the roof line inside the car's width */
+const headlightHalfWidth = (t: number): number => 0.028 + Math.pow(t, 1.3) * 0.312
+
+/** This frame's headlight geometry, shared with the night grade so it can lift the dark there */
+const beamPool = { on: false, night: 0, near: 0, far: 0, from: 0, centre: 0, lamp: 0 }
+
+/** Share of the night grade removed at the heart of the headlight pool */
+const BEAM_REVEAL = 0.75
+/** Soft spill outside the beams' edges (road half-widths) */
+const BEAM_POOL_MARGIN = 0.22
+/** Feathering: nested strips from the pool's edge to its middle */
+const BEAM_POOL_LAYERS = 7
+const BEAM_POOL_STEPS = 24
+const poolRows = Array.from({ length: BEAM_POOL_STEPS + 1 }, () => ({ y: 0, x: 0, w: 0, t: 0, lift: 0 }))
+const poolSample: RoadSample = { x: 0, y: 0, w: 0, clip: 0 }
+
+/**
+ * The day/night colour grade. On the GPU it darkens solid things only (see gradeScene), so
+ * anything added as light (lamps, neon, windows, stars, the moon's halo, headlights) keeps
+ * its full brightness. At night the headlights carve a pool out of the grade: it is drawn in
+ * strips that get lighter towards the beams, so the road ahead of the car shows through.
+ * The strips tile the screen exactly, about 400 flat quads into a quarter-size map.
+ */
+function renderColourGrade(
+  ctx: DrawContext,
+  atmosphere: Atmosphere,
+  roadAt: (n: number) => RoadSegment | undefined,
+): void {
+  const a = atmosphere.tintRgba[3]
+  if (a <= 0.001) return
+  const gpu = ctx as Partial<GpuContext>
+  // GPU: the grade darkens solid things only, so lights keep their full brightness
+  if (gpu.gradeScene) gpu.gradeScene(() => drawGradeMap(ctx, atmosphere, roadAt, true), a)
+  else drawGradeMap(ctx, atmosphere, roadAt, false)
+}
+
+/** The grade: flat, with the headlight pool carved out of it where the GPU can draw quads */
+function drawGradeMap(
+  ctx: DrawContext,
+  atmosphere: Atmosphere,
+  roadAt: (n: number) => RoadSegment | undefined,
+  pool: boolean,
+): void {
+  const [r, g, b, a] = atmosphere.tintRgba
+  setFill(ctx, r, g, b, a)
+  const gpu = ctx as Partial<GpuContext>
+  if (!pool || !beamPool.on || !gpu.fillQuad) {
+    ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+    return
+  }
+  // Rows up the screen from the car's roof to the end of the beams, while the road keeps rising
+  const { near, far, from } = beamPool
+  let count = 0
+  for (let k = 0; k <= BEAM_POOL_STEPS; k++) {
+    const u = k / BEAM_POOL_STEPS
+    const z = from + u * (far - from)
+    const s = sampleRoad(roadAt, Math.max(z, ROAD_WAVE_NEAREST), poolSample)
+    if (!s) break
+    const y = Math.min(s.y, s.clip)
+    if (count > 0 && y > poolRows[count - 1].y - 0.5) break
+    const t = (z - near) / (far - near)
+    const row = poolRows[count++]
+    row.y = y
+    row.x = s.x + s.w * beamPool.centre
+    row.w = s.w * (beamPool.lamp + t * HEADLIGHT_AIM + headlightHalfWidth(t) + BEAM_POOL_MARGIN)
+    row.t = t
+    // Eases in from the roof line, brightest just ahead of the car, gone by the end of the beams
+    row.lift = BEAM_REVEAL * beamPool.night * smoothstep01(u / 0.12) * Math.pow(1 - u, 1.2)
+  }
+  if (count < 2) {
+    ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+    return
+  }
+  // Full grade below the pool (the car and the road under it) and above it
+  ctx.fillRect(0, poolRows[0].y, SCREEN_WIDTH, SCREEN_HEIGHT - poolRows[0].y)
+  ctx.fillRect(0, 0, SCREEN_WIDTH, poolRows[count - 1].y)
+  const L = BEAM_POOL_LAYERS
+  for (let k = 0; k < count - 1; k++) {
+    const lo = poolRows[k]
+    const hi = poolRows[k + 1]
+    const lift = (lo.lift + hi.lift) / 2
+    // Outside the pool on each side: the full grade
+    setFill(ctx, r, g, b, a)
+    gpu.fillQuad(0, lo.y, lo.x - lo.w, lo.y, hi.x - hi.w, hi.y, 0, hi.y)
+    gpu.fillQuad(lo.x + lo.w, lo.y, SCREEN_WIDTH, lo.y, SCREEN_WIDTH, hi.y, hi.x + hi.w, hi.y)
+    // Nested strips, lighter towards the middle
+    for (let j = 0; j < L; j++) {
+      setFill(ctx, r, g, b, a * (1 - lift * smoothstep01((j + 1) / L)))
+      const fo = 1 - j / L
+      const fi = 1 - (j + 1) / L
+      if (j === L - 1) {
+        gpu.fillQuad(lo.x - lo.w * fo, lo.y, lo.x + lo.w * fo, lo.y, hi.x + hi.w * fo, hi.y, hi.x - hi.w * fo, hi.y)
+      } else {
+        gpu.fillQuad(lo.x - lo.w * fo, lo.y, lo.x - lo.w * fi, lo.y, hi.x - hi.w * fi, hi.y, hi.x - hi.w * fo, hi.y)
+        gpu.fillQuad(lo.x + lo.w * fi, lo.y, lo.x + lo.w * fo, lo.y, hi.x + hi.w * fo, hi.y, hi.x + hi.w * fi, hi.y)
+      }
+    }
+  }
+}
+
 function renderHeadlights(
   ctx: DrawContext,
   state: GameState,
@@ -959,6 +1061,7 @@ function renderHeadlights(
   sprites: SpriteAtlas,
   slope: number,
 ): void {
+  beamPool.on = false
   const night = smoothstep01((nightLevel - 0.15) / 0.5)
   if (night < 0.02 || state.phase === 'select') return
   ctx.globalCompositeOperation = 'lighter'
@@ -984,6 +1087,14 @@ function renderHeadlights(
   const lampPx = car.width * CAR_WIDTH_SCALE * HEADLIGHT_SPACING
   const lampOffset = lampPx / start.w
   const centreOffset = (carCentreX - start.x) / start.w
+  // Where the night grade is lifted (see renderColourGrade): from the car's roof line out
+  beamPool.on = true
+  beamPool.night = night
+  beamPool.near = near
+  beamPool.far = far
+  beamPool.from = Math.max(near, roadDepthAtScreenY(roadAt, carTop))
+  beamPool.centre = centreOffset
+  beamPool.lamp = lampOffset
   for (const side of [-1, 1]) {
     for (let k = 0; k < HEADLIGHT_STEPS; k++) {
       const t0 = k / HEADLIGHT_STEPS
@@ -992,9 +1103,8 @@ function renderHeadlights(
       const tm = (t0 + t1) / 2
       const fade = Math.pow(1 - tm, 2)
       // Each beam starts at its lamp and spreads out, aimed slightly to its side
-      const centre = centreOffset + side * (lampOffset + tm * 0.05)
-      // Widens slowly near the car so the beams leave the roof line inside the car's width
-      const half = 0.028 + Math.pow(tm, 1.3) * 0.312
+      const centre = centreOffset + side * (lampOffset + tm * HEADLIGHT_AIM)
+      const half = headlightHalfWidth(tm)
       setFill(ctx, 255, 236, 196, (night * 0.05 * fade) * wetBoost())
       for (let j = 0; j < HEADLIGHT_LAYERS; j++) {
         const width = half * (1 - (j / HEADLIGHT_LAYERS) * 0.75)
@@ -1651,15 +1761,16 @@ function renderStars(
   const skyH = Math.max(60, horizonY - 30)
   const drift = state.skyOffset * 0.15
   starfield ??= buildStars()
+  // Stars are lights: added on top, so the night grade (solid things only) leaves them bright
+  ctx.globalCompositeOperation = 'lighter'
   for (const s of starfield) {
     const x = (((s.x + drift) % SCREEN_WIDTH) + SCREEN_WIDTH) % SCREEN_WIDTH
     const y = 8 + s.depth * skyH
     const twinkle =
       0.55 + 0.45 * Math.sin(state.time * s.twinkleSpeed + s.phase)
-    // Bright enough to read through the night colour grade (which darkens the scene by half)
     const a = Math.min(
       1,
-      1.6 * visibility * twinkle * (1 - s.depth * 0.6) * (1 + 0.6 * pulse),
+      1.3 * visibility * twinkle * (1 - s.depth * 0.6) * (1 + 0.6 * pulse),
     )
     if (a < 0.03) continue
     ctx.fillStyle = `rgba(${s.colour}, ${a.toFixed(3)})`
@@ -1672,6 +1783,7 @@ function renderStars(
       ctx.fillRect(Math.round(x), Math.round(y) - arm, 1, arm * 2 + 1)
     }
   }
+  ctx.globalCompositeOperation = 'source-over'
 }
 
 /**
@@ -1697,13 +1809,23 @@ function renderMoon(
   const glow = ctx.createRadialGradient(x, y, 8, x, y, 70)
   glow.addColorStop(0, `rgba(220, 210, 255, ${(0.35 * visible).toFixed(3)})`)
   glow.addColorStop(1, 'rgba(220, 210, 255, 0)')
+  // The halo is light, so it's added (the night grade leaves added light alone)
+  ctx.globalCompositeOperation = 'lighter'
   ctx.fillStyle = glow
   ctx.fillRect(x - 70, y - 70, 140, 140)
+  ctx.globalCompositeOperation = 'source-over'
 
+  // Solid disc (hides the stars behind it), then the same again added on top so it shines
   ctx.globalAlpha = visible
   ctx.drawImage(moon, x - moon.width / 2, y - moon.height / 2)
+  ctx.globalCompositeOperation = 'lighter'
+  ctx.globalAlpha = visible * MOON_SHINE
+  ctx.drawImage(moon, x - moon.width / 2, y - moon.height / 2)
+  ctx.globalCompositeOperation = 'source-over'
   ctx.globalAlpha = 1
 }
+/** How much of the moon's disc is added back on top as light */
+const MOON_SHINE = 0.7
 
 interface LayerFx {
   /** Vertical scale from the base (1 = normal) */

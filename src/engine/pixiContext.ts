@@ -91,6 +91,14 @@ export interface GpuContext extends DrawContext {
   fillQuad(x0: number, y0: number, x1: number, y1: number, x2: number, y2: number, x3: number, y3: number): void;
   /** Draws an image multiplied by a colour (e.g. 0xff0000 keeps only its red channel) */
   drawTinted(image: ScreenCopy | HTMLCanvasElement, tint: number, dx: number, dy: number, dw: number, dh: number): void;
+  /**
+   * Colour grade (e.g. night) for everything solid drawn so far this frame. What `draw` fills
+   * is a map of the grade: its colour and alpha at each point are what that point is pulled
+   * towards. Unlike an overlay it leaves additive light alone, so lamps, neon and stars keep
+   * their full brightness. `alpha` is the grade's overall strength, for the few curved shapes
+   * that can't sample the map.
+   */
+  gradeScene(draw: () => void, alpha: number): void;
 }
 
 /** Canvases redrawn after they were first drawn; their GPU copy re-uploads next time */
@@ -164,6 +172,7 @@ out vec2 vUV;
 out vec4 vColor;
 out float vTex;
 out vec4 vFog;
+out vec2 vScreen;
 uniform mat3 uProjectionMatrix;
 uniform mat3 uWorldTransformMatrix;
 uniform mat3 uTransformMatrix;
@@ -174,6 +183,8 @@ void main(void) {
   vColor = aColor;
   vTex = aTex;
   vFog = aFog;
+  // Vertices are in game-screen units, so this is where on the screen (0..1) the pixel lands
+  vScreen = aPosition / vec2(${SCREEN_WIDTH}.0, ${SCREEN_HEIGHT}.0);
 }`;
 
 const QUAD_FRAGMENT = /* glsl */ `
@@ -181,9 +192,12 @@ in vec2 vUV;
 in vec4 vColor;
 in float vTex;
 in vec4 vFog;
+in vec2 vScreen;
 ${Array.from({ length: 8 }, (_, i) => `uniform sampler2D uTex${i};`).join('\n')}
 uniform float uGain;
 uniform float uOcclude;
+uniform float uGrade;
+uniform sampler2D uGradeMap;
 out vec4 finalColor;
 void main(void) {
   vec4 t;
@@ -193,6 +207,12 @@ ${Array.from({ length: 8 }, (_, i) => `  else if (vTex < ${i}.5) t = texture(uTe
   vec4 c = t * vColor;
   // Distance fog: towards the fog colour (premultiplied, so it keeps the shape's alpha)
   c.rgb = mix(c.rgb, vFog.rgb * c.a, vFog.a);
+  // Colour grade (night) on solid things only: towards the map's colour by its alpha.
+  // The map is premultiplied, as is c.
+  if (uGrade > 0.5) {
+    vec4 g = texture(uGradeMap, vScreen);
+    c.rgb = c.rgb * (1.0 - g.a) + g.rgb * c.a;
+  }
   // 1 normally; the batch's bloom strength when redrawn into the bloom. Solid batches are
   // redrawn there in black (uOcclude), so they hide the light of anything behind them.
   finalColor = uOcclude > 0.5 ? vec4(0.0, 0.0, 0.0, c.a) : c * uGain;
@@ -607,7 +627,12 @@ class QuadBatch {
    * uGain: 1 for the frame, the bloom strength when redrawn into the bloom. uOcclude: 1 to
    * draw it black (keeping its alpha) into the bloom, to block light behind it.
    */
-  readonly gain = new UniformGroup({ uGain: { value: 1, type: 'f32' }, uOcclude: { value: 0, type: 'f32' } });
+  readonly gain = new UniformGroup({
+    uGain: { value: 1, type: 'f32' },
+    uOcclude: { value: 0, type: 'f32' },
+    // 1: colour graded by the grade map (see gradeScene)
+    uGrade: { value: 0, type: 'f32' },
+  });
   quads = 0;
   private pos: Float32Array;
   private uv: Float32Array;
@@ -636,11 +661,19 @@ class QuadBatch {
     });
     const resources: Record<string, TextureSource | UniformGroup> = { gain: this.gain };
     for (let i = 0; i < SLOTS; i++) resources[`uTex${i}`] = Texture.WHITE.source;
+    resources.uGradeMap = Texture.WHITE.source;
     this.shader = new Shader({ glProgram: program, resources });
     this.mesh = new Mesh({ geometry: this.geometry, shader: this.shader });
   }
 
   reset(blend: BLEND_MODES, emissive: number): void {
+    if (this.gain.uniforms.uGrade !== 0) {
+      this.gain.uniforms.uGrade = 0;
+      this.gain.update();
+    }
+    // Unbind the grade map: this batch may draw into it this frame, and WebGL skips a draw
+    // whose target is also one of its textures
+    if (this.shader.resources.uGradeMap !== Texture.WHITE.source) this.shader.resources.uGradeMap = Texture.WHITE.source;
     this.quads = 0;
     this.sources.length = 0;
     this.blend = blend;
@@ -650,6 +683,13 @@ class QuadBatch {
 
   get full(): boolean {
     return this.quads >= MAX_QUADS;
+  }
+
+  /** Colour grade this batch from `map` (see PixiContext.gradeScene) */
+  grade(map: TextureSource): void {
+    if (this.shader.resources.uGradeMap !== map) this.shader.resources.uGradeMap = map;
+    this.gain.uniforms.uGrade = 1;
+    this.gain.update();
   }
 
   /** Slot for a texture in this batch (adding it if there's room), or -1 */
@@ -809,6 +849,11 @@ export class PixiContext implements GpuContext {
   private bloom: BloomPass | null = null;
   /** The finished frame, before the CRT pass */
   private sceneRT: RenderTexture | null = null;
+  /** Colour grade map for this frame (see gradeScene), at quarter resolution, and what draws it */
+  private gradeRT: RenderTexture | null = null;
+  private gradeItems: Container[] = [];
+  /** Curved shapes graded with a flat tint instead of the map; untinted after the frame */
+  private readonly gradedShapes: Graphics[] = [];
   private screenCopies: RenderTexture[] = [];
   private copiesUsed = 0;
   /** Draw calls in the last frame (quad batches + shape runs), for profiling */
@@ -1650,6 +1695,43 @@ export class PixiContext implements GpuContext {
 
   // --- Screen copies (GPU-side effects) --------------------------------------------------
 
+  gradeScene(draw: () => void, alpha: number): void {
+    this.beginFrame();
+    this.gradeRT ??= RenderTexture.create({
+      width: SCREEN_WIDTH,
+      height: SCREEN_HEIGHT,
+      resolution: this.gameRes / 4,
+      scaleMode: 'linear',
+    });
+    const map = this.gradeRT.source;
+    const shade = Math.round(255 * Math.max(0, Math.min(1, 1 - alpha)));
+    const tint = (shade << 16) | (shade << 8) | shade;
+    for (const item of this.items) {
+      if (item.blendMode !== 'normal') continue;
+      const batch = this.meshBatch.get(item);
+      if (batch) batch.grade(map);
+      else if (item instanceof Graphics) {
+        item.tint = tint;
+        this.gradedShapes.push(item);
+      }
+    }
+    // Whatever `draw` fills goes into the grade map, not the frame
+    const frameItems = this.items;
+    this.items = this.gradeItems;
+    this.batch = null;
+    this.run = null;
+    this.save();
+    this.s.globalCompositeOperation = 'source-over';
+    this.s.globalAlpha = 1;
+    this.s.matrix.identity();
+    draw();
+    this.restore();
+    this.gradeItems = this.items;
+    this.items = frameItems;
+    this.batch = null;
+    this.run = null;
+  }
+
   copyScreen(): ScreenCopy {
     this.beginFrame();
     // Two textures used in turn, so a copy never draws into itself
@@ -1714,6 +1796,13 @@ export class PixiContext implements GpuContext {
       }
     }
     for (let i = 0; i < this.batchesUsed; i++) this.batchPool[i].upload();
+    if (this.gradeItems.length && this.gradeRT) {
+      this.stage.addChild(...this.gradeItems);
+      this.renderer.render({ container: this.stage, target: this.gradeRT, clear: true, clearColor: [0, 0, 0, 0] });
+      this.stage.removeChildren();
+      this.drawCalls += this.gradeItems.length;
+      this.gradeItems = [];
+    }
     this.drawCalls += this.items.length;
     if (this.items.length) this.stage.addChild(...this.items);
     this.renderer.render({ container: this.stage, target, clear: true });
@@ -1740,6 +1829,8 @@ export class PixiContext implements GpuContext {
     }
     this.stage.removeChildren();
     this.dimEmissive.clear();
+    for (const g of this.gradedShapes) g.tint = 0xffffff;
+    this.gradedShapes.length = 0;
     this.items = [];
     this.run = null;
     this.batch = null;

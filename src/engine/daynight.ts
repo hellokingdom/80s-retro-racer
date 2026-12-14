@@ -16,6 +16,8 @@ export interface Atmosphere {
   starAlpha: number;
   /** Colour overlay applied over the whole scene (below the HUD) */
   tint: string;
+  /** The same overlay as numbers: r, g, b (0-255) and alpha (0-1) */
+  tintRgba: [number, number, number, number];
 }
 
 interface Keyframe {
@@ -63,7 +65,7 @@ const KEYFRAMES: Keyframe[] = [
     sunBottom: hex('#ff2a85'),
     sunAltitude: -1,
     starAlpha: 1,
-    tint: [8, 10, 50, 0.5],
+    tint: [8, 10, 50, 0.75],
   },
   {
     // sunrise
@@ -133,5 +135,6 @@ function atmosphereAt(cyclePos: number): Atmosphere {
     sunAltitude: mix(a.sunAltitude, b.sunAltitude, t),
     starAlpha: mix(a.starAlpha, b.starAlpha, t),
     tint: `rgba(${Math.round(tint[0])}, ${Math.round(tint[1])}, ${Math.round(tint[2])}, ${tint[3].toFixed(3)})`,
+    tintRgba: [Math.round(tint[0]), Math.round(tint[1]), Math.round(tint[2]), tint[3]],
   };
 }
