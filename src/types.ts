@@ -424,6 +424,8 @@ export interface GameState {
   /** Full-screen course map toggle */
   showMap: boolean;
   /** Roadside scenery bounces on the beat (K toggles; off by default) */
+  /** H: lock the sky to full night */
+  forceNight: boolean;
   sceneryBounce: boolean;
   /** 1 on a music beat, decaying to 0 between beats; drives the backdrop pulse */
   beatPulse: number;

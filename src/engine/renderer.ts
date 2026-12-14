@@ -94,7 +94,8 @@ export function renderFrame(
   const horizonShift = clamp(slope * 36, -44, 44)
 
   // 1 & 2. Sky, Sun, and Parallax Background Layers
-  const atmosphere = getRaceAtmosphere(state.skyProgress)
+  // H: full night whatever the race progress (sky only; the beat ramp still follows progress)
+  const atmosphere = getRaceAtmosphere(state.forceNight ? 1 : state.skyProgress)
   nightLevel = nightFromStars(atmosphere.starAlpha)
   parseRgb(atmosphere.skyHorizon, hazeRgb)
   updateWeather(baseSegment.zoneName, state)
@@ -255,7 +256,7 @@ export function renderFrame(
   // Wet road at night: the sky glow shines off the far road
   renderWetSheen(ctx, chosen)
   // Night: the car's headlights light the road ahead
-  renderHeadlights(ctx, state, chosen, sprites)
+  renderHeadlights(ctx, state, chosen, sprites, slope)
   // Super mode: beat stripes painted on the road, one per beat
   renderRoadWave(ctx, track, state, chosen)
 
@@ -928,13 +929,35 @@ const HEADLIGHT_STEPS = 28
 const HEADLIGHT_LAYERS = 4
 /** How far down from the top of the car sprite the beams start (0..1 of its height) */
 const HEADLIGHT_START_DOWN = 0.55
-/** Lamp distance from the car's centre, as a share of the car's drawn width */
-const HEADLIGHT_SPACING = 0.3
+/** Lamp distance from the car's centre, as a share of the car sprite's drawn width (the body fills ~60% of it) */
+const HEADLIGHT_SPACING = 0.17
+/**
+ * Depth ahead of the camera at which the visible road crosses screen row `y`, so a beam can
+ * start exactly level with the car on hills as well as on the flat. Falls back to the flat-road
+ * formula when the road doesn't reach that row (e.g. on a crest right in front of the car).
+ */
+function roadDepthAtScreenY(roadAt: (n: number) => RoadSegment | undefined, y: number): number {
+  for (let n = 0; n < DRAW_DISTANCE; n++) {
+    const seg = roadAt(n)
+    if (!seg) break
+    const z1 = seg.p1.camera.z
+    const z2 = seg.p2.camera.z
+    if (z1 <= CAMERA_DEPTH || z2 <= z1) continue
+    const y1 = seg.p1.screen.y
+    const y2 = seg.p2.screen.y
+    if (y1 >= y && y2 < y) return lerp(z1, z2, (y1 - y) / (y1 - y2))
+    // Already past the row: the road nearest us is above it
+    if (y1 < y) break
+  }
+  return (CAMERA_DEPTH * CAMERA_HEIGHT * (SCREEN_HEIGHT / 2)) / Math.max(1, y - SCREEN_HEIGHT / 2)
+}
+
 function renderHeadlights(
   ctx: DrawContext,
   state: GameState,
   roadAt: (n: number) => RoadSegment | undefined,
   sprites: SpriteAtlas,
+  slope: number,
 ): void {
   const night = smoothstep01((nightLevel - 0.15) / 0.5)
   if (night < 0.02 || state.phase === 'select') return
@@ -942,10 +965,11 @@ function renderHeadlights(
   // The beams leave the car's nose. Seen from behind that is hidden under the roof line, so
   // start them where the road meets a point just inside the top of the car sprite, at the
   // lamps' sideways position on the car. The car is drawn after, so it covers the join.
-  const car = sprites.car.frames[0][0]
+  const car = sprites.car.frames[yawToFrameIndex(state.visualYaw, sprites.car.count)][0]
   const carH = car.height * CAR_HEIGHT_SCALE
-  const startY = SCREEN_HEIGHT - carH + 8 + carH * HEADLIGHT_START_DOWN
-  const near = (CAMERA_DEPTH * CAMERA_HEIGHT * (SCREEN_HEIGHT / 2)) / (startY - SCREEN_HEIGHT / 2)
+  // Same top edge the car is drawn at (including its bounce and hill tilt), so the beams ride with it
+  const carTop = SCREEN_HEIGHT - carH + 8 + playerCarBob(state, slope)
+  const near = roadDepthAtScreenY(roadAt, carTop + carH * HEADLIGHT_START_DOWN)
   const far = PLAYER_Z + 5200
   // Lock the start to the car on screen (it shifts sideways when drifting) rather than to
   // the road's centre line: work out where the lamps sit on the road at that distance, and
@@ -955,7 +979,8 @@ function renderHeadlights(
     ctx.globalCompositeOperation = 'source-over'
     return
   }
-  const carCentreX = SCREEN_WIDTH / 2 + state.visualYaw * 30
+  const carCentreX = Math.round(SCREEN_WIDTH / 2 - (car.width * CAR_WIDTH_SCALE) / 2 + state.visualYaw * 30) +
+    (car.width * CAR_WIDTH_SCALE) / 2
   const lampPx = car.width * CAR_WIDTH_SCALE * HEADLIGHT_SPACING
   const lampOffset = lampPx / start.w
   const centreOffset = (carCentreX - start.x) / start.w
@@ -967,8 +992,9 @@ function renderHeadlights(
       const tm = (t0 + t1) / 2
       const fade = Math.pow(1 - tm, 2)
       // Each beam starts at its lamp and spreads out, aimed slightly to its side
-      const centre = centreOffset + side * (lampOffset + tm * 0.08)
-      const half = 0.04 + tm * 0.3
+      const centre = centreOffset + side * (lampOffset + tm * 0.05)
+      // Widens slowly near the car so the beams leave the roof line inside the car's width
+      const half = 0.028 + Math.pow(tm, 1.3) * 0.312
       setFill(ctx, 255, 236, 196, (night * 0.05 * fade) * wetBoost())
       for (let j = 0; j < HEADLIGHT_LAYERS; j++) {
         const width = half * (1 - (j / HEADLIGHT_LAYERS) * 0.75)
@@ -1840,17 +1866,8 @@ function renderParticles(
   ctx.globalAlpha = 1
 }
 
-function renderPlayerCar(
-  ctx: DrawContext,
-  state: GameState,
-  sprites: SpriteAtlas,
-  slope: number,
-): void {
-  const frameIdx = yawToFrameIndex(state.visualYaw, sprites.car.count)
-  const wheelFrame: 0 | 1 = Math.floor(state.position / 90) % 2 === 0 ? 0 : 1
-  const car = sprites.car.frames[frameIdx][wheelFrame]
-  const anchors = sprites.car.anchors[frameIdx]
-
+/** Vertical shift of the player car on screen: suspension bounce, hill tilt and beat-stripe bumps */
+function playerCarBob(state: GameState, slope: number): number {
   const speedRatio = clamp(state.speed / MAX_SPEED, 0, 1.2)
   const offRoad = Math.abs(state.playerX) > 1.03
   const bounceAmp = offRoad
@@ -1867,12 +1884,25 @@ function renderPlayerCar(
     bumpT < 1
       ? Math.cos(bumpT * Math.PI * 3) * (1 - bumpT) * (1 - bumpT) * 7 * state.stripeBumpSize
       : 0
+  return bounce + slopeOffset + stripeBump
+}
+
+function renderPlayerCar(
+  ctx: DrawContext,
+  state: GameState,
+  sprites: SpriteAtlas,
+  slope: number,
+): void {
+  const frameIdx = yawToFrameIndex(state.visualYaw, sprites.car.count)
+  const wheelFrame: 0 | 1 = Math.floor(state.position / 90) % 2 === 0 ? 0 : 1
+  const car = sprites.car.frames[frameIdx][wheelFrame]
+  const anchors = sprites.car.anchors[frameIdx]
 
   const driftScreenShift = state.visualYaw * 30
   const carDrawW = car.width * CAR_WIDTH_SCALE
   const carX = Math.round(SCREEN_WIDTH / 2 - carDrawW / 2 + driftScreenShift)
   const carDrawH = car.height * CAR_HEIGHT_SCALE
-  const carY = Math.round(SCREEN_HEIGHT - carDrawH + 8 + bounce + slopeOffset + stripeBump)
+  const carY = Math.round(SCREEN_HEIGHT - carDrawH + 8 + playerCarBob(state, slope))
 
   // Rolling over: spin the car about its middle (from behind, a barrel roll is a turn in
   // the screen plane) while it hops up and comes back down, with its shadow left on the road

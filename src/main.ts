@@ -164,6 +164,7 @@ async function bootstrap(): Promise<void> {
     runCount: 0,
     showMap: false,
     sceneryBounce: false,
+    forceNight: false,
     beatPulse: 0,
     beatCount: 0,
     beatIndex: 0,
@@ -394,6 +395,7 @@ async function bootstrap(): Promise<void> {
       crt: ctx.crtEnabled,
       bloom: ctx.bloomEnabled,
       bounce: state.sceneryBounce,
+      night: state.forceNight,
       guide: guide?.isOpen() ?? false,
     };
     for (const [key, entry] of footerKeys) {
@@ -430,6 +432,10 @@ async function bootstrap(): Promise<void> {
     onToggleSceneryBounce: () => {
       state.sceneryBounce = !state.sceneryBounce;
       showHint(state.sceneryBounce ? 'SCENERY BOUNCE ON' : 'SCENERY BOUNCE OFF');
+    },
+    onToggleNight: () => {
+      state.forceNight = !state.forceNight;
+      showHint(state.forceNight ? 'FULL NIGHT ON' : 'FULL NIGHT OFF');
     },
     onToggleMap: () => {
       state.showMap = !state.showMap;

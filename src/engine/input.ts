@@ -10,6 +10,8 @@ export interface InputCallbacks {
   onToggleMap?: () => void;
   /** K: roadside scenery bounces on the beat, or not */
   onToggleSceneryBounce?: () => void;
+  /** H: full night on / off */
+  onToggleNight?: () => void;
   /** G: show / hide the biome and fork guide */
   onToggleGuide?: () => void;
   onRestart?: () => void;
@@ -92,6 +94,8 @@ export class InputController {
         this.callbacks.onToggleBloom?.();
       } else if (event.code === 'KeyK') {
         this.callbacks.onToggleSceneryBounce?.();
+      } else if (event.code === 'KeyH') {
+        this.callbacks.onToggleNight?.();
       } else if (event.code === 'KeyM') {
         this.callbacks.onToggleMap?.();
       } else if (event.code === 'Enter') {
