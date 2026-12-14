@@ -96,6 +96,7 @@ export function renderFrame(
   // 1 & 2. Sky, Sun, and Parallax Background Layers
   const atmosphere = getRaceAtmosphere(state.skyProgress)
   nightLevel = nightFromStars(atmosphere.starAlpha)
+  parseRgb(atmosphere.skyHorizon, hazeRgb)
   updateWeather(baseSegment.zoneName, state)
   const gpu = ctx as Partial<GpuContext>
   gpu.setScreenFx?.(weather.heat, SCREEN_HEIGHT * 0.5 + horizonShift, state.time)
@@ -274,7 +275,10 @@ export function renderFrame(
   for (const { seg, n } of entries) {
     if (n < 1 || seg.p1.camera.z < PLAYER_Z) continue
     setDistanceFog(ctx, state, seg.p1.camera.z)
+    // Scenery fades in out of the distance instead of popping in at the draw limit
+    sceneryAlpha = smoothstep01((DRAW_DISTANCE - n) / SCENERY_FADE_SEGMENTS)
     if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state)
+    sceneryAlpha = 1
     if (seg.pickups.length > 0) renderSegmentPickups(ctx, seg, sprites, state)
     const cars = carsBySeg.get(seg)
     if (cars && projected.has(seg))
@@ -370,8 +374,30 @@ const WINDOW_GLOW_STRENGTH = 1.8
 const WINDOW_BLOOM = 0.7
 
 /** Trees are drawn larger than their base sprite: taller than wide so they tower over the road. */
-const TREE_WIDTH_SCALE = 1.3
-const TREE_HEIGHT_SCALE = 1.7
+/** Trees are drawn larger than other props, by the same amount both ways so their shapes keep */
+const TREE_WIDTH_SCALE = 1.45
+const TREE_HEIGHT_SCALE = 1.45
+/**
+ * Real-world size corrections per kind (uniform), measured against the car: one road
+ * half-width is about 10 m, so at scale 1 a sprite pixel is about 3.6 cm. Buildings come
+ * out at their real heights (hotel ~19 m, condo tower ~29 m), billboards at roadside-boarding
+ * size, beach props at human size, and mesas big enough to read as landforms.
+ */
+const KIND_SCALE: Partial<Record<string, number>> = {
+  miamiHotel: 1.4,
+  miamiTower: 1.55,
+  miamiClub: 1.2,
+  billboardTurbo: 1.7,
+  billboardSynth: 1.7,
+  billboardBeach: 1.7,
+  beachUmbrella: 0.65,
+  surfboards: 0.6,
+  lifeguardTower: 0.7,
+  volleyballNet: 0.75,
+  tikiBar: 0.9,
+  mesa: 1.6,
+  lighthouse: 1.4,
+}
 const TREE_KINDS: ReadonlySet<string> = new Set([
   'palmLeftUpright',
   'palmRightUpright',
@@ -813,7 +839,36 @@ function setDistanceFog(ctx: DrawContext, state: GameState, z: number): void {
   const gpu = ctx as Partial<GpuContext>
   if (!gpu.setFog) return
   const amount = state.fogMix > 0.01 && z > 0 ? state.fogMix * FOG_MAX * smoothstep01((z - FOG_NEAR) / (FOG_FAR - FOG_NEAR)) : 0
-  gpu.setFog(FOG_RGB[0], FOG_RGB[1], FOG_RGB[2], amount)
+  // Everywhere else, a light haze of the horizon's colour on the far road and scenery
+  // (aerial perspective), so distance reads as distance
+  const haze = Number.isFinite(z) && z > 0 ? HAZE_MAX * smoothstep01((z - HAZE_NEAR) / (HAZE_FAR - HAZE_NEAR)) : 0
+  if (haze > amount) gpu.setFog(hazeRgb[0], hazeRgb[1], hazeRgb[2], haze)
+  else gpu.setFog(FOG_RGB[0], FOG_RGB[1], FOG_RGB[2], amount)
+}
+/** Haze: from this far (world units) it builds up to HAZE_MAX at the draw limit */
+const HAZE_NEAR = DRAW_DISTANCE * SEGMENT_LENGTH * 0.35
+const HAZE_FAR = DRAW_DISTANCE * SEGMENT_LENGTH
+const HAZE_MAX = 0.3
+/** The horizon colour this frame (the haze colour) */
+const hazeRgb: [number, number, number] = [255, 136, 77]
+/** Far scenery fades in over this many segments before the draw limit */
+const SCENERY_FADE_SEGMENTS = 30
+/** Opacity for the scenery being drawn (below 1 only near the draw limit) */
+let sceneryAlpha = 1
+/** Reads an 'rgb(r, g, b)' or '#rrggbb' colour into `out` */
+function parseRgb(colour: string, out: [number, number, number]): void {
+  if (colour[0] === '#') {
+    out[0] = parseInt(colour.slice(1, 3), 16)
+    out[1] = parseInt(colour.slice(3, 5), 16)
+    out[2] = parseInt(colour.slice(5, 7), 16)
+    return
+  }
+  const m = colour.match(/\d+/g)
+  if (m && m.length >= 3) {
+    out[0] = Number(m[0])
+    out[1] = Number(m[1])
+    out[2] = Number(m[2])
+  }
 }
 
 /** Rain: thin slanting streaks falling across the screen */
@@ -992,6 +1047,7 @@ function renderSegmentSprites(
       ? variants[variantIdx]
       : sprites.props[item.kind]
     const isTree = TREE_KINDS.has(item.kind)
+    const kindScale = KIND_SCALE[item.kind] ?? 1
     const beat =
       pulse > 0.01 && !STATIC_PROPS.has(item.kind)
         ? pulse *
@@ -1002,6 +1058,7 @@ function renderSegmentSprites(
       scale *
       SPRITE_WORLD_SCALE *
       item.scale *
+      kindScale *
       (isTree ? TREE_WIDTH_SCALE : 1) *
       (1 + BEAT_PROP_WIDEN * beat)
     const destH =
@@ -1009,6 +1066,7 @@ function renderSegmentSprites(
       scale *
       SPRITE_WORLD_SCALE *
       item.scale *
+      kindScale *
       (isTree ? TREE_HEIGHT_SCALE : 1) *
       (1 + BEAT_PROP_STRETCH * beat)
     if (destW < 1 || destH < 1) continue
@@ -1026,6 +1084,7 @@ function renderSegmentSprites(
 
     if (item.kind === 'streetLight' && nightLevel > 0.05) renderLightPool(ctx, seg, item.offset)
 
+    ctx.globalAlpha = sceneryAlpha
     ctx.drawImage(
       spriteCanvas,
       0,
@@ -1054,7 +1113,7 @@ function renderSegmentSprites(
         left > 0.01;
         left -= 1
       ) {
-        ctx.globalAlpha = Math.min(1, left)
+        ctx.globalAlpha = Math.min(1, left) * sceneryAlpha
         ctx.drawImage(
           glow,
           0,
@@ -1072,6 +1131,7 @@ function renderSegmentSprites(
       ;(ctx as Partial<GpuContext>).setEmissive?.(true)
     }
   }
+  ctx.globalAlpha = 1
 }
 
 /** Music pickups: size, how high they float over the road, and how much they pulse on the beat */
@@ -1327,8 +1387,8 @@ const HYPER_BEAMS = 9
 const BEAT_SUN_GROW = 0.12
 const BEAT_SKY_GLOW = 0.32
 /** Mountains/hills jump up by this share of their height */
-const BEAT_MOUNTAIN_STRETCH = 0.3
-const BEAT_HILL_STRETCH = 0.2
+const BEAT_MOUNTAIN_STRETCH = 0.06
+const BEAT_HILL_STRETCH = 0.04
 /** Additive neon flash on the mountains/hills */
 const BEAT_LAYER_GLOW = 0.6
 /** Chromatic aberration: red shifts left and blue right by up to this many pixels */
@@ -1421,7 +1481,7 @@ function renderBackdrop(
   // glitch into sliding bands, and flash brighter. Hills react a little less (nearer = steadier).
   // Strength follows the same boost tier and race progress ramp as the roadside scenery.
   const layerPulse = Math.min(
-    1.5,
+    1,
     state.beatPulse * sceneryBounceEnergy(state) * (1 + SUPER_BEAT_BOOST),
   )
   const fx = (stretch: number, strength: number): LayerFx => ({

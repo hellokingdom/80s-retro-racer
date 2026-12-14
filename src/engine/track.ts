@@ -330,6 +330,9 @@ const PICKUP_BRANCH_CLEAR = 40;
 const PICKUP_DOUBLE_CHANCE = 0.25;
 const PICKUP_VINYL_CHANCE = 0.4;
 
+/** Extra distance billboards stand back from the road (road half-widths) */
+const BILLBOARD_SETBACK = 0.22;
+
 /** Fork geometry (segments) */
 const FORK_LENGTH = 450;
 /** The single road stays whole for this long, then splits smoothly over FORK_SPLIT_LENGTH */
@@ -622,7 +625,8 @@ class TrackBuilder {
       if (idx >= this.segments.length) break;
       this.addSprite(idx, {
         kind: kinds[(startSeg + k) % kinds.length],
-        offset: side * offset,
+        // Set back a little further: the boards are drawn at full roadside size (see KIND_SCALE)
+        offset: side * (offset + BILLBOARD_SETBACK),
         scale,
       });
     }
@@ -1040,7 +1044,7 @@ class TrackBuilder {
             const side: -1 | 1 = rand(i * 4.7) < 0.5 ? -1 : 1;
             this.addSprite(i, {
               kind: 'mesa',
-              offset: side * (3.8 + rand(i * 5.3) * 2.6),
+              offset: side * (6 + rand(i * 5.3) * 4),
               scale: 2.2 + rand(i * 6.1) * 0.8,
             });
           }
