@@ -59,6 +59,11 @@ export function zoneInfo(id: ZoneId): { name: string; colour: string } {
   return { name: ZONES[id].name, colour: ZONES[id].grassLight };
 }
 
+/** Every zone id (for the asset gallery) */
+export function allZoneIds(): ZoneId[] {
+  return Object.keys(ZONES) as ZoneId[];
+}
+
 const ZONES: Record<ZoneId, ZoneStyle> = {
   oceanDrive: {
     id: 'oceanDrive',

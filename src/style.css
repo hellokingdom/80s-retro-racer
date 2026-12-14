@@ -76,6 +76,7 @@ body {
 }
 
 .footer-button {
+  text-decoration: none;
   font: inherit;
   letter-spacing: inherit;
   color: inherit;
