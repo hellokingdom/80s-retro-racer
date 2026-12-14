@@ -183,6 +183,7 @@ in float vTex;
 in vec4 vFog;
 ${Array.from({ length: 8 }, (_, i) => `uniform sampler2D uTex${i};`).join('\n')}
 uniform float uGain;
+uniform float uOcclude;
 out vec4 finalColor;
 void main(void) {
   vec4 t;
@@ -192,8 +193,9 @@ ${Array.from({ length: 8 }, (_, i) => `  else if (vTex < ${i}.5) t = texture(uTe
   vec4 c = t * vColor;
   // Distance fog: towards the fog colour (premultiplied, so it keeps the shape's alpha)
   c.rgb = mix(c.rgb, vFog.rgb * c.a, vFog.a);
-  // 1 normally; the batch's bloom strength when redrawn into the bloom
-  finalColor = c * uGain;
+  // 1 normally; the batch's bloom strength when redrawn into the bloom. Solid batches are
+  // redrawn there in black (uOcclude), so they hide the light of anything behind them.
+  finalColor = uOcclude > 0.5 ? vec4(0.0, 0.0, 0.0, c.a) : c * uGain;
 }`;
 
 const CRT_VERTEX = /* glsl */ `
@@ -601,8 +603,11 @@ class QuadBatch {
   blend: BLEND_MODES = 'normal';
   /** How strongly this additive batch blooms, 0..1 (see setEmissive) */
   emissive = 1;
-  /** uGain: 1 for the frame, the bloom strength when redrawn into the bloom */
-  readonly gain = new UniformGroup({ uGain: { value: 1, type: 'f32' } });
+  /**
+   * uGain: 1 for the frame, the bloom strength when redrawn into the bloom. uOcclude: 1 to
+   * draw it black (keeping its alpha) into the bloom, to block light behind it.
+   */
+  readonly gain = new UniformGroup({ uGain: { value: 1, type: 'f32' }, uOcclude: { value: 0, type: 'f32' } });
   quads = 0;
   private pos: Float32Array;
   private uv: Float32Array;
@@ -1691,6 +1696,15 @@ export class PixiContext implements GpuContext {
     } else item.alpha = k;
   }
 
+  /** Draws an item black (alpha kept) in the bloom pass, so it hides glowing things behind it */
+  private setOcclude(item: Container, on: boolean): void {
+    const batch = this.meshBatch.get(item);
+    if (batch) {
+      batch.gain.uniforms.uOcclude = on ? 1 : 0;
+      batch.gain.update();
+    } else item.tint = on ? 0x000000 : 0xffffff;
+  }
+
   private renderItems(target?: RenderTexture, emissive?: RenderTexture): void {
     for (const page of this.glyphPages) {
       if (page.dirty) {
@@ -1703,15 +1717,24 @@ export class PixiContext implements GpuContext {
     if (this.items.length) this.stage.addChild(...this.items);
     this.renderer.render({ container: this.stage, target, clear: true });
     if (emissive) {
-      // Again, additive layers only, on black: the light they add is what glows
+      // Again on black: the light the additive layers add is what glows. Solid things are
+      // drawn too, in black, so light behind them (the sun's halo behind a hill of road, a
+      // building's glow behind a nearer one) stays hidden instead of glowing through.
+      const solid: Container[] = [];
       for (const item of this.items) {
-        const k = this.dimEmissive.get(item) ?? 1;
-        item.visible = item.blendMode === 'add' && k > 0;
-        if (k < 1) this.setGain(item, k);
+        if (item.blendMode === 'add') {
+          const k = this.dimEmissive.get(item) ?? 1;
+          item.visible = k > 0;
+          if (k < 1) this.setGain(item, k);
+        } else if (item.blendMode === 'normal') {
+          solid.push(item);
+          this.setOcclude(item, true);
+        } else item.visible = false;
       }
       this.renderer.render({ container: this.stage, target: emissive, clear: true, clearColor: [0, 0, 0, 1] });
       for (const item of this.items) item.visible = true;
       for (const item of this.dimEmissive.keys()) this.setGain(item, 1);
+      for (const item of solid) this.setOcclude(item, false);
       this.drawCalls += this.items.length;
     }
     this.stage.removeChildren();
