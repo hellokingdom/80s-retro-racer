@@ -96,7 +96,13 @@ export function renderFrame(
   // 1 & 2. Sky, Sun, and Parallax Background Layers
   const atmosphere = getRaceAtmosphere(state.skyProgress)
   nightLevel = nightFromStars(atmosphere.starAlpha)
+  updateWeather(baseSegment.zoneName, state)
+  const gpu = ctx as Partial<GpuContext>
+  gpu.setScreenFx?.(weather.heat, SCREEN_HEIGHT * 0.5 + horizonShift, state.time)
+  // Forest fog swallows the backdrop first: it's the farthest thing there is
+  setDistanceFog(ctx, state, Infinity)
   renderBackdrop(ctx, sprites, state, horizonShift, atmosphere)
+  setDistanceFog(ctx, state, 0)
 
   // 3. Project & Render Road Using Horizontal Slices of the Road Sprite
   const camX = (state.playerX + cameraLateral) * ROAD_HALF_WIDTH
@@ -170,6 +176,7 @@ export function renderFrame(
         continue
       }
 
+      setDistanceFog(ctx, state, seg.p1.camera.z)
       renderRoadSegmentFromSprite(
         ctx,
         seg,
@@ -243,6 +250,11 @@ export function renderFrame(
   // Farthest first so nearer scenery covers distant scenery, across both strands
   entries.sort((a, b) => b.n - a.n)
 
+  setDistanceFog(ctx, state, 0)
+  // Wet road at night: the sky glow shines off the far road
+  renderWetSheen(ctx, chosen)
+  // Night: the car's headlights light the road ahead
+  renderHeadlights(ctx, state, chosen)
   // Super mode: beat stripes painted on the road, one per beat
   renderRoadWave(ctx, track, state, chosen)
 
@@ -261,12 +273,15 @@ export function renderFrame(
   // 4. Back-to-Front Roadside Sprites and traffic ahead of the player car
   for (const { seg, n } of entries) {
     if (n < 1 || seg.p1.camera.z < PLAYER_Z) continue
+    setDistanceFog(ctx, state, seg.p1.camera.z)
     if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state)
     if (seg.pickups.length > 0) renderSegmentPickups(ctx, seg, sprites, state)
     const cars = carsBySeg.get(seg)
     if (cars && projected.has(seg))
       renderTraffic(ctx, track, seg, cars, sprites, state)
   }
+
+  setDistanceFog(ctx, state, 0)
 
   // 5. Tire Skid Marks, Smoke, High-Detail 3D-Rotated Car Sprite & Drift Sparks
   renderSkidMarks(ctx, state)
@@ -299,14 +314,17 @@ export function renderFrame(
     mist.addColorStop(0, 'rgba(150, 210, 190, 0)')
     mist.addColorStop(
       0.45,
-      `rgba(150, 210, 190, ${(0.34 * state.fogMix).toFixed(3)})`,
+      `rgba(150, 210, 190, ${(0.16 * state.fogMix).toFixed(3)})`,
     )
     mist.addColorStop(1, 'rgba(150, 210, 190, 0)')
     ctx.fillStyle = mist
     ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
-    ctx.fillStyle = `rgba(4, 28, 22, ${(0.3 * state.fogMix).toFixed(3)})`
+    ctx.fillStyle = `rgba(4, 28, 22, ${(0.12 * state.fogMix).toFixed(3)})`
     ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
   }
+
+  // Rain over everything in the scene (the colour grade below tints it too)
+  renderRain(ctx, state)
 
   // Day/night colour grade over the whole scene (HUD stays unaffected)
   ctx.fillStyle = atmosphere.tint
@@ -348,6 +366,8 @@ const WINDOW_GLOW_MIN_WIDTH = 14
  * (up to 2 passes) so it still shows through the night colour grade laid over the scene.
  */
 const WINDOW_GLOW_STRENGTH = 1.8
+/** How strongly lit windows bloom (headlights and other lights bloom at 1) */
+const WINDOW_BLOOM = 0.7
 
 /** Trees are drawn larger than their base sprite: taller than wide so they tower over the road. */
 const TREE_WIDTH_SCALE = 1.3
@@ -598,6 +618,7 @@ function fillRoadBand(
   zNear: number,
   zFar: number,
   width: number,
+  centre = 0,
 ): void {
   // Anything nearer than this is below the bottom of the screen; clamping keeps the visible
   // part of a band that reaches under the car
@@ -611,16 +632,18 @@ function fillRoadBand(
   const ay = Math.min(a.y, a.clip)
   const by = Math.min(b.y, b.clip)
   if (ay - by < 0.5) return
+  const ax = a.x + a.w * centre
+  const bx = b.x + b.w * centre
   const gpu = ctx as Partial<GpuContext>
   if (gpu.fillQuad) {
-    gpu.fillQuad(a.x - a.w * width, ay, a.x + a.w * width, ay, b.x + b.w * width, by, b.x - b.w * width, by)
+    gpu.fillQuad(ax - a.w * width, ay, ax + a.w * width, ay, bx + b.w * width, by, bx - b.w * width, by)
     return
   }
   ctx.beginPath()
-  ctx.moveTo(a.x - a.w * width, ay)
-  ctx.lineTo(a.x + a.w * width, ay)
-  ctx.lineTo(b.x + b.w * width, by)
-  ctx.lineTo(b.x - b.w * width, by)
+  ctx.moveTo(ax - a.w * width, ay)
+  ctx.lineTo(ax + a.w * width, ay)
+  ctx.lineTo(bx + b.w * width, by)
+  ctx.lineTo(bx - b.w * width, by)
   ctx.closePath()
   ctx.fill()
 }
@@ -675,6 +698,7 @@ function renderTraffic(
     const top = groundY - h + 8 * size
     const visibleH = Math.min(h, seg.clip - top)
     if (visibleH <= 0) continue
+    if (weather.dust > 0.01) renderTrafficDust(ctx, x, groundY, w, car, state)
     ctx.drawImage(
       img,
       0,
@@ -686,8 +710,183 @@ function renderTraffic(
       Math.round(w),
       Math.round(visibleH),
     )
+    if (nightLevel > 0.05 && visibleH >= h * 0.6) renderTrafficLights(ctx, x, groundY, w, h)
   }
 }
+
+/** Street light at night: a pool of pink-white light on the road under its head */
+function renderLightPool(ctx: DrawContext, seg: RoadSegment, offset: number): void {
+  const roadW = seg.p1.screen.w
+  if (roadW < 4) return
+  const side = Math.sign(offset) || 1
+  const cx = seg.p1.screen.x + side * roadW * 0.7
+  const cy = seg.p1.screen.y
+  const rx = roadW * 0.55
+  const ry = Math.max(2, roadW * 0.09)
+  const a = smoothstep01((nightLevel - 0.05) / 0.4) * 0.5 * wetBoost()
+  ctx.save()
+  ctx.globalCompositeOperation = 'lighter'
+  ctx.translate(cx, cy)
+  ctx.scale(1, ry / rx)
+  const pool = ctx.createRadialGradient(0, 0, 0, 0, 0, rx)
+  pool.addColorStop(0, `rgba(255, 190, 225, ${a.toFixed(2)})`)
+  pool.addColorStop(0.45, `rgba(255, 80, 160, ${(a * 0.45).toFixed(2)})`)
+  pool.addColorStop(1, 'rgba(255, 42, 133, 0)')
+  ctx.fillStyle = pool
+  ctx.fillRect(-rx, -rx, rx * 2, rx * 2)
+  ctx.restore()
+}
+
+/** Traffic tail lights at night (they glow, and bloom), and their streaks on a wet road */
+function renderTrafficLights(ctx: DrawContext, x: number, groundY: number, w: number, h: number): void {
+  const halo = getTailGlow()
+  ctx.globalCompositeOperation = 'lighter'
+  for (const side of [-1, 1]) {
+    const lx = x + side * w * 0.3
+    const ly = groundY - h * 0.42
+    const r = Math.max(2, w * 0.09)
+    ctx.globalAlpha = nightLevel * 0.75
+    ctx.drawImage(halo, lx - r * 1.6, ly - r, r * 3.2, r * 2)
+    if (weather.wet > 0.01) {
+      // A long red streak down the road, broken up like a reflection in a wet surface
+      ctx.globalAlpha = nightLevel * weather.wet * 0.55
+      ctx.drawImage(halo, lx - r * 0.7, groundY - r * 0.2, r * 1.4, h * 0.9)
+    }
+  }
+  ctx.globalAlpha = 1
+  ctx.globalCompositeOperation = 'source-over'
+}
+
+/** Desert: dust kicked up behind a car, puffs drifting out and fading */
+function renderTrafficDust(ctx: DrawContext, x: number, groundY: number, w: number, car: TrafficCar, state: GameState): void {
+  const seed = car.lane * 7.3 + car.z * 0.001
+  for (let i = 0; i < 4; i++) {
+    const phase = (state.time * 1.6 + i / 4 + seed) % 1
+    const side = i % 2 === 0 ? -1 : 1
+    const px = x + side * w * (0.28 + phase * 0.35)
+    const py = groundY - w * (0.02 + phase * 0.12)
+    const r = w * (0.12 + phase * 0.22)
+    const a = weather.dust * (1 - phase) * 0.32
+    const puff = ctx.createRadialGradient(px, py, 0, px, py, r)
+    puff.addColorStop(0, `rgba(214, 178, 128, ${a.toFixed(2)})`)
+    puff.addColorStop(1, 'rgba(214, 178, 128, 0)')
+    ctx.fillStyle = puff
+    ctx.fillRect(px - r, py - r, r * 2, r * 2)
+  }
+}
+
+/**
+ * Weather by zone, eased in and out as you drive between zones:
+ * - heat: desert by day (heat shimmer in the final pass)
+ * - dust: desert, behind traffic
+ * - wet: the neon city zones at night (rain, wet road reflections)
+ */
+const weather = { heat: 0, dust: 0, wet: 0 }
+/** Zones by the name segments carry (see ZONES in track.ts) */
+const DESERT_ZONES: ReadonlySet<string> = new Set(['DESERT HIGHWAY'])
+const RAIN_ZONES: ReadonlySet<string> = new Set(['NEON CITY', 'NEON CAUSEWAY', 'MIDTOWN STRIP', 'NEON FORK'])
+let weatherTime = 0
+function updateWeather(zone: string, state: GameState): void {
+  const dt = Math.min(0.1, Math.max(0, state.time - weatherTime))
+  weatherTime = state.time
+  const ease = (v: number, target: number): number => v + (target - v) * Math.min(1, dt * 0.8)
+  const desert = DESERT_ZONES.has(zone) ? 1 : 0
+  weather.heat = ease(weather.heat, desert * (1 - nightLevel))
+  weather.dust = ease(weather.dust, desert)
+  weather.wet = ease(weather.wet, RAIN_ZONES.has(zone) ? smoothstep01((nightLevel - 0.2) / 0.5) : 0)
+  if (weather.heat < 0.005) weather.heat = 0
+}
+const smoothstep01 = (t: number): number => {
+  const c = Math.min(1, Math.max(0, t))
+  return c * c * (3 - 2 * c)
+}
+
+/**
+ * Forest fog by distance: the farther something is, the more it fades into the mist.
+ * `z` is distance ahead of the camera (Infinity = the backdrop).
+ */
+const FOG_RGB = [150, 196, 182] as const
+const FOG_NEAR = 900
+const FOG_FAR = 15000
+const FOG_MAX = 0.85
+function setDistanceFog(ctx: DrawContext, state: GameState, z: number): void {
+  const gpu = ctx as Partial<GpuContext>
+  if (!gpu.setFog) return
+  const amount = state.fogMix > 0.01 && z > 0 ? state.fogMix * FOG_MAX * smoothstep01((z - FOG_NEAR) / (FOG_FAR - FOG_NEAR)) : 0
+  gpu.setFog(FOG_RGB[0], FOG_RGB[1], FOG_RGB[2], amount)
+}
+
+/** Rain: thin slanting streaks falling across the screen */
+const RAIN_DROPS = 140
+function renderRain(ctx: DrawContext, state: GameState): void {
+  const wet = weather.wet
+  if (wet < 0.02) return
+  const n = Math.round(RAIN_DROPS * wet)
+  const speedFactor = 0.6 + 0.4 * clamp(state.speed / MAX_SPEED, 0, 1)
+  for (let i = 0; i < n; i++) {
+    const h1 = hash01(i * 3.17)
+    const h2 = hash01(i * 7.91 + 1)
+    const fall = 700 + h2 * 500
+    const len = 14 + h2 * 22
+    const y = ((h1 * 600 + state.time * fall) % 600) - 40
+    // Slant away from the centre, as if driving into it
+    const x = (hash01(i * 5.3 + 2) * 1.2 - 0.1) * SCREEN_WIDTH
+    const slant = ((x - SCREEN_WIDTH / 2) / SCREEN_WIDTH) * 0.5 * speedFactor
+    setFill(ctx, 190, 210, 255, (0.16 + h1 * 0.18) * wet)
+    fillStreak(ctx, x, y, x + slant * len, y + len, 1.2)
+  }
+}
+
+/** A thin line as a filled quad (cheap on the GPU context) */
+function fillStreak(ctx: DrawContext, x0: number, y0: number, x1: number, y1: number, width: number): void {
+  const gpu = ctx as Partial<GpuContext>
+  const hw = width / 2
+  if (gpu.fillQuad) {
+    gpu.fillQuad(x0 - hw, y0, x0 + hw, y0, x1 + hw, y1, x1 - hw, y1)
+    return
+  }
+  ctx.fillRect(x0 - hw, y0, width, y1 - y0)
+}
+
+/** Wet road at night: a soft sheen of the sky's neon glow on the far road */
+function renderWetSheen(ctx: DrawContext, roadAt: (n: number) => RoadSegment | undefined): void {
+  const wet = weather.wet
+  if (wet < 0.02) return
+  ctx.globalCompositeOperation = 'lighter'
+  const gpu = ctx as Partial<GpuContext>
+  gpu.setEmissive?.(false)
+  for (let k = 0; k < 6; k++) {
+    const z0 = 3000 + k * 4000
+    setFill(ctx, 120, 60, 170, wet * 0.05 * (1 - k / 7))
+    fillRoadBand(ctx, roadAt, z0, z0 + 4000, 0.95)
+  }
+  gpu.setEmissive?.(true)
+  ctx.globalCompositeOperation = 'source-over'
+}
+
+/** Night: two warm beams from the car's headlights, fading with distance */
+const HEADLIGHT_STEPS = 10
+function renderHeadlights(ctx: DrawContext, state: GameState, roadAt: (n: number) => RoadSegment | undefined): void {
+  const night = smoothstep01((nightLevel - 0.15) / 0.5)
+  if (night < 0.02 || state.phase === 'select') return
+  ctx.globalCompositeOperation = 'lighter'
+  const near = PLAYER_Z + 150
+  const far = PLAYER_Z + 5200
+  for (const side of [-1, 1]) {
+    for (let k = 0; k < HEADLIGHT_STEPS; k++) {
+      const t0 = k / HEADLIGHT_STEPS
+      const t1 = (k + 1) / HEADLIGHT_STEPS
+      const fade = Math.pow(1 - t0, 1.6)
+      setFill(ctx, 255, 236, 196, night * 0.11 * fade * (wetBoost()))
+      // Each beam starts at its lamp and spreads out, aimed slightly to its side
+      const centre = state.playerX + side * (0.18 + t0 * 0.12)
+      fillRoadBand(ctx, roadAt, near + t0 * (far - near), near + t1 * (far - near), 0.1 + t0 * 0.22, centre)
+    }
+  }
+  ctx.globalCompositeOperation = 'source-over'
+}
+/** Wet roads reflect more light */
+const wetBoost = (): number => 1 + weather.wet * 0.6
 
 /**
  * Beat bounce for roadside scenery: sprites stretch up from the ground on each beat. It is
@@ -787,6 +986,8 @@ function renderSegmentSprites(
     const visibleDestH = destH - clipH
     const visibleSrcH = spriteCanvas.height * (visibleDestH / destH)
 
+    if (item.kind === 'streetLight' && nightLevel > 0.05) renderLightPool(ctx, seg, item.offset)
+
     ctx.drawImage(
       spriteCanvas,
       0,
@@ -799,15 +1000,19 @@ function renderSegmentSprites(
       Math.round(visibleDestH),
     )
 
-    // Night: lit windows glow (their baked halo sprite, drawn additively)
+    // Night: lit windows glow (their baked halo sprite, drawn additively). Each building
+    // switches on at its own point through dusk, so the city lights up gradually
+    const switchOn = 0.08 + hash01(seg.index * 5.7 + item.offset * 3.1) * 0.5
+    const lit = smoothstep01((nightLevel - switchOn) / 0.12)
     const glow =
-      nightLevel > 0.02 && destW >= WINDOW_GLOW_MIN_WIDTH
+      lit > 0.02 && destW >= WINDOW_GLOW_MIN_WIDTH
         ? sprites.propGlow[item.kind]?.[variantIdx]
         : undefined
     if (glow) {
       ctx.globalCompositeOperation = 'lighter'
+      ;(ctx as Partial<GpuContext>).setEmissive?.(WINDOW_BLOOM)
       for (
-        let left = nightLevel * WINDOW_GLOW_STRENGTH;
+        let left = lit * WINDOW_GLOW_STRENGTH;
         left > 0.01;
         left -= 1
       ) {
@@ -826,6 +1031,7 @@ function renderSegmentSprites(
       }
       ctx.globalAlpha = 1
       ctx.globalCompositeOperation = 'source-over'
+      ;(ctx as Partial<GpuContext>).setEmissive?.(true)
     }
   }
 }
@@ -1684,6 +1890,15 @@ function renderPlayerCar(
       carDrawW * 1.2,
       44,
     )
+    if (weather.wet > 0.01) {
+      // Wet road: each tail light streaks down the tarmac below the car
+      ctx.globalAlpha = strength * weather.wet * 0.6
+      for (const baseLight of [anchors.leftLight, anchors.rightLight]) {
+        const lw = baseLight.w * CAR_WIDTH_SCALE
+        const cx = carX + baseLight.x * CAR_WIDTH_SCALE + lw / 2
+        ctx.drawImage(halo, cx - lw * 0.5, carY + carDrawH - 18, lw, 90)
+      }
+    }
     ctx.globalAlpha = 1
     ctx.globalCompositeOperation = 'source-over'
   }

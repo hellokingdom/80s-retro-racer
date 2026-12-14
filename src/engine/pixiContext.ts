@@ -76,9 +76,17 @@ export interface GpuContext extends DrawContext {
   fillRGBA(r: number, g: number, b: number, a: number): void;
   /**
    * Whether additive ('lighter') drawing from now on is a light source that blooms. On by
-   * default; turn it off for additive drawing that's just colour mixing.
+   * default; turn it off for additive drawing that's just colour mixing. A number (0..1)
+   * sets how strongly it blooms.
    */
-  setEmissive(on: boolean): void;
+  setEmissive(on: boolean | number): void;
+  /** Distance fog for what's drawn next: colour 0-255, amount 0..1 (0 = none) */
+  setFog(r: number, g: number, b: number, amount: number): void;
+  /**
+   * Screen effects for this frame: heat shimmer (0..1) in the air above the road, which
+   * starts just below the horizon at `horizonY` (screen units)
+   */
+  setScreenFx(shimmer: number, horizonY: number, time: number): void;
   /** Fills a convex four-cornered shape with the current fill, without building a path */
   fillQuad(x0: number, y0: number, x1: number, y1: number, x2: number, y2: number, x3: number, y3: number): void;
   /** Draws an image multiplied by a colour (e.g. 0xff0000 keeps only its red channel) */
@@ -151,9 +159,11 @@ in vec2 aPosition;
 in vec2 aUV;
 in vec4 aColor;
 in float aTex;
+in vec4 aFog;
 out vec2 vUV;
 out vec4 vColor;
 out float vTex;
+out vec4 vFog;
 uniform mat3 uProjectionMatrix;
 uniform mat3 uWorldTransformMatrix;
 uniform mat3 uTransformMatrix;
@@ -163,20 +173,27 @@ void main(void) {
   vUV = aUV;
   vColor = aColor;
   vTex = aTex;
+  vFog = aFog;
 }`;
 
 const QUAD_FRAGMENT = /* glsl */ `
 in vec2 vUV;
 in vec4 vColor;
 in float vTex;
+in vec4 vFog;
 ${Array.from({ length: 8 }, (_, i) => `uniform sampler2D uTex${i};`).join('\n')}
+uniform float uGain;
 out vec4 finalColor;
 void main(void) {
   vec4 t;
   if (vUV.x < -0.5) t = vec4(1.0);
 ${Array.from({ length: 8 }, (_, i) => `  else if (vTex < ${i}.5) t = texture(uTex${i}, vUV);`).join('\n')}
   else t = vec4(1.0);
-  finalColor = t * vColor;
+  vec4 c = t * vColor;
+  // Distance fog: towards the fog colour (premultiplied, so it keeps the shape's alpha)
+  c.rgb = mix(c.rgb, vFog.rgb * c.a, vFog.a);
+  // 1 normally; the batch's bloom strength when redrawn into the bloom
+  finalColor = c * uGain;
 }`;
 
 const CRT_VERTEX = /* glsl */ `
@@ -216,6 +233,9 @@ uniform float uSharp;
 uniform float uVignette;
 uniform sampler2D uBloom;
 uniform float uBloomStrength;
+uniform float uShimmer;
+uniform float uHorizon;
+uniform float uTime;
 out vec4 finalColor;
 
 // Sharp bilinear: game pixels stay crisp squares, only their edges blend (over about one
@@ -237,6 +257,15 @@ void main(void) {
   if (inside <= 0.0) {
     finalColor = vec4(0.0, 0.0, 0.0, 1.0);
     return;
+  }
+
+  // Heat shimmer: the hot air over the road wobbles sideways, most just below the
+  // horizon (where you look through the most of it), fading out towards the car
+  if (uShimmer > 0.0) {
+    float below = uv.y - uHorizon;
+    float band = smoothstep(-0.03, 0.01, below) * (1.0 - smoothstep(0.02, 0.22, below));
+    float wobble = sin(uv.y * 340.0 - uTime * 9.0) * 0.6 + sin(uv.y * 130.0 + uTime * 5.0) * 0.4;
+    uv.x += wobble * band * uShimmer * 2.2 / uSrcSize.x;
   }
 
   // Colour fringing, stronger towards the edges
@@ -413,6 +442,9 @@ class CrtPass {
     uSharp: { value: 2, type: 'f32' },
     uVignette: { value: 1, type: 'f32' },
     uBloomStrength: { value: 0, type: 'f32' },
+    uShimmer: { value: 0, type: 'f32' },
+    uHorizon: { value: 0.5, type: 'f32' },
+    uTime: { value: 0, type: 'f32' },
   });
   private readonly shader: Shader;
 
@@ -435,8 +467,17 @@ class CrtPass {
    * `scene` is the finished frame. `outScale` is screen pixels per game pixel (logical),
    * which decides how much scanline and grille detail the screen can actually show.
    */
-  prepare(scene: TextureSource, outScale: number, crt: boolean, bloom: TextureSource | null): void {
+  prepare(
+    scene: TextureSource,
+    outScale: number,
+    crt: boolean,
+    bloom: TextureSource | null,
+    fx: { shimmer: number; horizon: number; time: number },
+  ): void {
     const u = this.uniforms.uniforms;
+    u.uShimmer = fx.shimmer;
+    u.uHorizon = fx.horizon;
+    u.uTime = fx.time % 1000;
     u.uSrcSize[0] = scene.pixelWidth;
     u.uSrcSize[1] = scene.pixelHeight;
     const pxPerRow = (SCREEN_HEIGHT * outScale) / scene.pixelHeight;
@@ -558,13 +599,16 @@ class QuadBatch {
   /** Textures this batch samples, by slot */
   readonly sources: TextureSource[] = [];
   blend: BLEND_MODES = 'normal';
-  /** Additive and drawn into the bloom (see setEmissive) */
-  emissive = true;
+  /** How strongly this additive batch blooms, 0..1 (see setEmissive) */
+  emissive = 1;
+  /** uGain: 1 for the frame, the bloom strength when redrawn into the bloom */
+  readonly gain = new UniformGroup({ uGain: { value: 1, type: 'f32' } });
   quads = 0;
   private pos: Float32Array;
   private uv: Float32Array;
   private col: Float32Array;
   private tex: Float32Array;
+  private fog: Float32Array;
   private readonly geometry: Geometry;
   private readonly shader: Shader;
 
@@ -574,22 +618,24 @@ class QuadBatch {
     this.uv = new Float32Array(capacity * 8);
     this.col = new Float32Array(capacity * 16);
     this.tex = new Float32Array(capacity * 4);
+    this.fog = new Float32Array(capacity * 16);
     this.geometry = new Geometry({
       attributes: {
         aPosition: { buffer: this.pos, format: 'float32x2' },
         aUV: { buffer: this.uv, format: 'float32x2' },
         aColor: { buffer: this.col, format: 'float32x4' },
         aTex: { buffer: this.tex, format: 'float32' },
+        aFog: { buffer: this.fog, format: 'float32x4' },
       },
       indexBuffer: quadIndices(),
     });
-    const resources: Record<string, TextureSource> = {};
+    const resources: Record<string, TextureSource | UniformGroup> = { gain: this.gain };
     for (let i = 0; i < SLOTS; i++) resources[`uTex${i}`] = Texture.WHITE.source;
     this.shader = new Shader({ glProgram: program, resources });
     this.mesh = new Mesh({ geometry: this.geometry, shader: this.shader });
   }
 
-  reset(blend: BLEND_MODES, emissive: boolean): void {
+  reset(blend: BLEND_MODES, emissive: number): void {
     this.quads = 0;
     this.sources.length = 0;
     this.blend = blend;
@@ -612,6 +658,11 @@ class QuadBatch {
 
   /** Texture slot for the next quad pushed */
   slot = 0;
+  /** Fog for the next quad pushed: colour (0..1) and amount */
+  fogR = 0;
+  fogG = 0;
+  fogB = 0;
+  fogA = 0;
 
   /** Corners in order (top-left, top-right, bottom-right, bottom-left), colour premultiplied */
   push(
@@ -637,6 +688,12 @@ class QuadBatch {
     const t = this.quads * 4;
     const slot = this.slot;
     this.tex[t] = slot; this.tex[t + 1] = slot; this.tex[t + 2] = slot; this.tex[t + 3] = slot;
+    const fog = this.fog;
+    // Added light fades out in fog rather than turning fog-coloured
+    const lit = this.blend === 'add' ? 0 : 1;
+    for (let c = this.quads * 16, k = 0; k < 4; k++, c += 4) {
+      fog[c] = this.fogR * lit; fog[c + 1] = this.fogG * lit; fog[c + 2] = this.fogB * lit; fog[c + 3] = this.fogA;
+    }
     this.quads += 1;
   }
 
@@ -646,6 +703,8 @@ class QuadBatch {
     const uv = new Float32Array(capacity * 8);
     const col = new Float32Array(capacity * 16);
     const tex = new Float32Array(capacity * 4);
+    const fog = new Float32Array(capacity * 16);
+    fog.set(this.fog);
     pos.set(this.pos);
     uv.set(this.uv);
     col.set(this.col);
@@ -654,6 +713,8 @@ class QuadBatch {
     this.uv = uv;
     this.col = col;
     this.tex = tex;
+    this.fog = fog;
+    this.geometry.getBuffer('aFog').data = fog;
     this.geometry.getBuffer('aPosition').data = pos;
     this.geometry.getBuffer('aUV').data = uv;
     this.geometry.getBuffer('aColor').data = col;
@@ -667,6 +728,7 @@ class QuadBatch {
     this.geometry.getBuffer('aUV').setDataWithSize(this.uv, n * 8, true);
     this.geometry.getBuffer('aColor').setDataWithSize(this.col, n * 16, true);
     this.geometry.getBuffer('aTex').setDataWithSize(this.tex, n * 4, true);
+    this.geometry.getBuffer('aFog').setDataWithSize(this.fog, n * 16, true);
     this.geometry.indexCount = n * 6;
     const resources = this.shader.resources;
     for (let i = 0; i < SLOTS; i++) {
@@ -695,11 +757,13 @@ export class PixiContext implements GpuContext {
   /** Graphics currently collecting shapes, and its blend mode */
   private run: Graphics | null = null;
   private runBlend: BLEND_MODES = 'normal';
-  private runEmissive = true;
-  /** Additive drawing counts as light for the bloom (see setEmissive) */
-  private emissiveOn = true;
-  /** Items left out of the bloom although they're additive */
-  private readonly notEmissive = new Set<Container>();
+  private runEmissive = 1;
+  /** How strongly additive drawing blooms, 0..1 (see setEmissive) */
+  private emissiveOn = 1;
+  /** Additive items that bloom at less than full strength (0 = not at all) */
+  private readonly dimEmissive = new Map<Container, number>();
+  /** Each quad batch, by its mesh */
+  private readonly meshBatch = new Map<Container, QuadBatch>();
   private presentQueued = false;
 
   private s: DrawState = {
@@ -880,8 +944,24 @@ export class PixiContext implements GpuContext {
     );
   }
 
-  setEmissive(on: boolean): void {
-    this.emissiveOn = on;
+  setEmissive(on: boolean | number): void {
+    this.emissiveOn = on === true ? 1 : on === false ? 0 : Math.max(0, Math.min(1, on));
+  }
+
+  private fog = { r: 0, g: 0, b: 0, a: 0 };
+  setFog(r: number, g: number, b: number, amount: number): void {
+    const f = this.fog;
+    f.r = r / 255;
+    f.g = g / 255;
+    f.b = b / 255;
+    f.a = Math.min(1, Math.max(0, amount));
+  }
+
+  private screenFx = { shimmer: 0, horizon: 0.5, time: 0 };
+  setScreenFx(shimmer: number, horizonY: number, time: number): void {
+    this.screenFx.shimmer = shimmer;
+    this.screenFx.horizon = horizonY / SCREEN_HEIGHT;
+    this.screenFx.time = time;
   }
 
   save(): void {
@@ -973,6 +1053,7 @@ export class PixiContext implements GpuContext {
       const slot = source ? b.slotOf(source) : 0;
       if (slot >= 0) {
         b.slot = slot;
+        this.applyFog(b);
         return b;
       }
     }
@@ -985,11 +1066,21 @@ export class PixiContext implements GpuContext {
     }
     this.batchesUsed += 1;
     next.reset(blend, this.emissiveOn);
+    this.meshBatch.set(next.mesh, next);
     next.slot = source ? next.slotOf(source) : 0;
+    this.applyFog(next);
     this.items.push(next.mesh);
-    if (!this.emissiveOn) this.notEmissive.add(next.mesh);
+    if (this.emissiveOn < 1) this.dimEmissive.set(next.mesh, this.emissiveOn);
     this.batch = next;
     return next;
+  }
+
+  private applyFog(b: QuadBatch): void {
+    const f = this.fog;
+    b.fogR = f.r;
+    b.fogG = f.g;
+    b.fogB = f.b;
+    b.fogA = f.a;
   }
 
   /** Axis-aligned rectangle (before the transform) with a uv rectangle */
@@ -1168,7 +1259,7 @@ export class PixiContext implements GpuContext {
     g.clear();
     g.blendMode = blend;
     this.items.push(g);
-    if (!this.emissiveOn) this.notEmissive.add(g);
+    if (this.emissiveOn < 1) this.dimEmissive.set(g, this.emissiveOn);
     this.run = g;
     this.runBlend = blend;
     this.runEmissive = this.emissiveOn;
@@ -1591,6 +1682,15 @@ export class PixiContext implements GpuContext {
     queueMicrotask(() => this.present());
   }
 
+  /** Brightness of an item's light: quad batches through uGain, shapes through alpha */
+  private setGain(item: Container, k: number): void {
+    const batch = this.meshBatch.get(item);
+    if (batch) {
+      batch.gain.uniforms.uGain = k;
+      batch.gain.update();
+    } else item.alpha = k;
+  }
+
   private renderItems(target?: RenderTexture, emissive?: RenderTexture): void {
     for (const page of this.glyphPages) {
       if (page.dirty) {
@@ -1604,13 +1704,18 @@ export class PixiContext implements GpuContext {
     this.renderer.render({ container: this.stage, target, clear: true });
     if (emissive) {
       // Again, additive layers only, on black: the light they add is what glows
-      for (const item of this.items) item.visible = item.blendMode === 'add' && !this.notEmissive.has(item);
+      for (const item of this.items) {
+        const k = this.dimEmissive.get(item) ?? 1;
+        item.visible = item.blendMode === 'add' && k > 0;
+        if (k < 1) this.setGain(item, k);
+      }
       this.renderer.render({ container: this.stage, target: emissive, clear: true, clearColor: [0, 0, 0, 1] });
       for (const item of this.items) item.visible = true;
+      for (const item of this.dimEmissive.keys()) this.setGain(item, 1);
       this.drawCalls += this.items.length;
     }
     this.stage.removeChildren();
-    this.notEmissive.clear();
+    this.dimEmissive.clear();
     this.items = [];
     this.run = null;
     this.batch = null;
@@ -1620,7 +1725,7 @@ export class PixiContext implements GpuContext {
   private present(): void {
     this.presentQueued = false;
     this.drawCalls = 0;
-    if (this.crtOn || this.bloomOn) {
+    if (this.crtOn || this.bloomOn || this.screenFx.shimmer > 0) {
       // Draw the frame at game resolution, then through the final pass (CRT and / or
       // bloom) at screen resolution
       this.sceneRT ??= RenderTexture.create({
@@ -1633,7 +1738,7 @@ export class PixiContext implements GpuContext {
       this.renderItems(this.sceneRT, this.bloomOn ? this.bloom!.emissive : undefined);
       const glow = this.bloomOn ? this.bloom!.run(this.renderer, this.sceneRT.source) : null;
       this.crt ??= new CrtPass();
-      this.crt.prepare(this.sceneRT.source, this.crtOn ? this.outScale : this.gameRes, this.crtOn, glow);
+      this.crt.prepare(this.sceneRT.source, this.crtOn ? this.outScale : this.gameRes, this.crtOn, glow, this.screenFx);
       this.renderer.render({ container: this.crt.stage, clear: true });
       this.drawCalls += this.bloomOn ? 6 : 1;
     } else {
