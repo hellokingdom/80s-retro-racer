@@ -1152,12 +1152,45 @@ export function yawToFrameIndex(normalizedYaw: number, count: number): number {
   return Math.round(((clamped + 1) / 2) * (count - 1));
 }
 
+/** A traffic paint job: the red paint's shading remapped from shadow to mid tone to highlight */
+export interface CarPaint {
+  /** Gallery reference: car.<id> */
+  id: string;
+  name: string;
+  shadow: [number, number, number];
+  mid: [number, number, number];
+  highlight: [number, number, number];
+}
+
+/** Paint jobs for the traffic Ferraris (the player's car is the red one) */
+export const TRAFFIC_PAINTS: CarPaint[] = [
+  { id: 'white', name: 'WHITE', shadow: [140, 140, 152], mid: [200, 200, 210], highlight: [255, 255, 255] },
+  { id: 'black', name: 'BLACK', shadow: [12, 10, 20], mid: [42, 38, 60], highlight: [170, 170, 200] },
+  { id: 'yellow', name: 'YELLOW', shadow: [130, 84, 0], mid: [235, 185, 20], highlight: [255, 248, 170] },
+  { id: 'blue', name: 'BLUE', shadow: [12, 28, 110], mid: [36, 96, 232], highlight: [160, 205, 255] },
+  { id: 'teal', name: 'TEAL', shadow: [0, 78, 82], mid: [24, 186, 176], highlight: [175, 255, 238] },
+  { id: 'purple', name: 'PURPLE', shadow: [52, 12, 92], mid: [140, 52, 220], highlight: [222, 176, 255] },
+];
+
 /**
- * White traffic version of the car: red/pink body paint is remapped to white and silver
- * shades (keeping the shading), while the taillight clusters stay red.
+ * Traffic versions of the car in other paints: the red/pink body paint is remapped to each
+ * paint's colours (keeping the shading), while the taillight clusters stay red. The car's
+ * pixels are read once per frame and reused for every paint.
  */
-export function buildWhiteCarSpriteSet(base: CarSpriteSet): CarSpriteSet {
-  const frames = base.frames.map((pair, i) => {
+export function buildPaintedCarSpriteSets(base: CarSpriteSet, paints: CarPaint[]): CarSpriteSet[] {
+  const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+  // Per paint, a lookup from the red's brightness to the new colour
+  const luts = paints.map((paint) => {
+    const lut = new Uint8ClampedArray(256 * 3);
+    for (let r = 0; r < 256; r++) {
+      const t = Math.min(1, Math.max(0, (Math.pow(r / 255, 0.85) - 0.3) / 0.7));
+      const [a, b, u] = t < 0.5 ? [paint.shadow, paint.mid, t * 2] : [paint.mid, paint.highlight, (t - 0.5) * 2];
+      for (let c = 0; c < 3; c++) lut[r * 3 + c] = Math.round(lerp(a[c], b[c], u));
+    }
+    return lut;
+  });
+  const frames = paints.map(() => [] as Array<[HTMLCanvasElement, HTMLCanvasElement]>);
+  base.frames.forEach((pair, i) => {
     const a = base.anchors[i];
     const keep = [a.leftLight, a.rightLight].map((l) => ({
       x0: l.x - 4,
@@ -1165,34 +1198,45 @@ export function buildWhiteCarSpriteSet(base: CarSpriteSet): CarSpriteSet {
       x1: l.x + l.w + 4,
       y1: l.y + l.h + 4,
     }));
-    return pair.map((src) => {
-      const canvas = document.createElement('canvas');
-      canvas.width = src.width;
-      canvas.height = src.height;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Could not create traffic car canvas');
-      ctx.drawImage(src, 0, 0);
-      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const d = img.data;
-      for (let y = 0; y < canvas.height; y++) {
-        for (let x = 0; x < canvas.width; x++) {
+    const painted = pair.map((src) => {
+      const w = src.width;
+      const h = src.height;
+      const read = document.createElement('canvas');
+      read.width = w;
+      read.height = h;
+      const rctx = read.getContext('2d', { willReadFrequently: true });
+      if (!rctx) throw new Error('Could not create traffic car canvas');
+      rctx.drawImage(src, 0, 0);
+      const pixels = rctx.getImageData(0, 0, w, h);
+      const d = pixels.data;
+      // Which pixels are red paint (outlines, glass and the tail lights are left alone)
+      const paintAt: number[] = [];
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
           if (keep.some((k) => x >= k.x0 && x <= k.x1 && y >= k.y0 && y <= k.y1)) continue;
-          const p = (y * canvas.width + x) * 4;
+          const p = (y * w + x) * 4;
           const r = d[p];
-          const g = d[p + 1];
-          const b = d[p + 2];
-          // Red paint, including its darkest shading (outlines and glass are not red enough to match)
-          if (d[p + 3] === 0 || r < 50 || r < g * 1.6 || r < b * 1.3) continue;
-          // Shade from the red's brightness: dark red -> silver, bright red -> white
-          const v = Math.round(118 + 137 * Math.pow(r / 255, 0.85));
-          d[p] = v;
-          d[p + 1] = v;
-          d[p + 2] = Math.min(255, v + 10);
+          if (d[p + 3] === 0 || r < 50 || r < d[p + 1] * 1.6 || r < d[p + 2] * 1.3) continue;
+          paintAt.push(p);
         }
       }
-      ctx.putImageData(img, 0, 0);
-      return canvas;
-    }) as [HTMLCanvasElement, HTMLCanvasElement];
+      return luts.map((lut) => {
+        const out = new ImageData(new Uint8ClampedArray(d), w, h);
+        const o = out.data;
+        for (const p of paintAt) {
+          const r = d[p];
+          o[p] = lut[r * 3];
+          o[p + 1] = lut[r * 3 + 1];
+          o[p + 2] = lut[r * 3 + 2];
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        canvas.getContext('2d')!.putImageData(out, 0, 0);
+        return canvas;
+      });
+    });
+    paints.forEach((_, k) => frames[k].push([painted[0][k], painted[1][k]]));
   });
-  return { ...base, frames };
+  return frames.map((f) => ({ ...base, frames: f }));
 }

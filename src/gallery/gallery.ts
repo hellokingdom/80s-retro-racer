@@ -9,7 +9,7 @@
  */
 import './gallery.css';
 import { buildSpriteAtlas } from '../assets/sprites';
-import { CAR_MAX_YAW_RAD, type CarSpriteSet } from '../assets/carSprite';
+import { CAR_MAX_YAW_RAD, TRAFFIC_PAINTS, type CarSpriteSet } from '../assets/carSprite';
 import { allZoneIds, buildDemoTrack, zoneInfo, type ZoneId } from '../engine/track';
 import { ALL_ROUTES, ROUTE_NAMES } from '../engine/route';
 import type { RoadsideSpriteKind, RouteId, SpriteAtlas } from '../types';
@@ -270,8 +270,10 @@ function carsPage(main: HTMLElement): void {
   );
   controls(main, { night: false, wheel: true });
   carSet(main, 'PLAYER CAR (car.player)', 'player', atlas.car);
-  carSet(main, 'WHITE TRAFFIC (car.white)', 'white', atlas.trafficCar);
-  carSet(main, 'GREEN PORSCHE TRAFFIC (car.porsche)', 'porsche', atlas.trafficCarGreen);
+  TRAFFIC_PAINTS.forEach((paint, i) => {
+    carSet(main, `${paint.name} TRAFFIC (car.${paint.id})`, paint.id, atlas.trafficCars[i]);
+  });
+  carSet(main, 'GREEN PORSCHE (car.porsche), not in traffic for now', 'porsche', atlas.trafficCarGreen);
 }
 
 function sharedPage(main: HTMLElement): void {

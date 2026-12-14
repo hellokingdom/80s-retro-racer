@@ -1,6 +1,6 @@
 import type { CollectibleKind, RoadsideSpriteKind, SpriteAtlas } from '../types';
 import { AUTUMN_TREE_KINDS, ROAD_SPRITE_WIDTH_RATIO, SCREEN_WIDTH } from '../engine/constants';
-import { buildCarSpriteSet, buildWhiteCarSpriteSet, TRAFFIC_CAR_CAM_Z } from './carSprite';
+import { buildCarSpriteSet, buildPaintedCarSpriteSets, TRAFFIC_CAR_CAM_Z, TRAFFIC_PAINTS } from './carSprite';
 import { buildGreenPorscheSpriteSet } from './porscheSprite';
 import { createBeachHutSprite, createBeachUmbrellaSprite, createLifeguardTowerSprite, createSurfboardsSprite, createTikiBarSprite, createVolleyballNetSprite } from './sprites/beach';
 import { NEON_TOWER_COLOURS, NEON_TOWER_STYLES, createColumnSprite, createForkGantrySprite, createNeonSignSprite, createNeonTowerSprite, createStreetLightSprite } from './sprites/city';
@@ -2078,6 +2078,8 @@ export function buildSpriteAtlas(): SpriteAtlas {
   }
 
   const car = buildCarSpriteSet();
+  // Traffic is the same car seen from further away, in other paints
+  const trafficBase = buildCarSpriteSet(TRAFFIC_CAR_CAM_Z);
 
   return {
     roadLight: createRoadSprite(true),
@@ -2086,7 +2088,7 @@ export function buildSpriteAtlas(): SpriteAtlas {
     moon: createMoonSprite(),
     hills: createHillsSprite(),
     car,
-    trafficCar: buildWhiteCarSpriteSet(buildCarSpriteSet(TRAFFIC_CAR_CAM_Z)),
+    trafficCars: buildPaintedCarSpriteSets(trafficBase, TRAFFIC_PAINTS),
     trafficCarGreen: buildGreenPorscheSpriteSet(),
     props,
     propVariants,

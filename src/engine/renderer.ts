@@ -665,7 +665,7 @@ function renderTraffic(
   const ordered = cars.length > 1 ? [...cars].sort((a, b) => a.z - b.z) : cars
 
   for (const car of ordered) {
-    const set = car.model === 'green' ? sprites.trafficCarGreen : sprites.trafficCar
+    const set = sprites.trafficCars[car.paint % sprites.trafficCars.length]
     const t = (car.z % SEGMENT_LENGTH) / SEGMENT_LENGTH
     const scale = lerp(seg.p1.screen.scale, seg.p2.screen.scale, t)
     if (scale <= 0 || seg.p1.camera.z <= CAMERA_DEPTH) continue

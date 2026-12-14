@@ -254,8 +254,8 @@ export interface TrafficCar {
   speed: number;
   /** Which way it goes at each fork, by fork depth (first fork, second, third) */
   choices: ForkChoice[];
-  /** Which car it is: the white sports car or the green Porsche */
-  model: 'white' | 'green';
+  /** Which paint it has: an index into the traffic car sets (wrapped to how many there are) */
+  paint: number;
   /** Still in front of you (used to count overtakes) */
   ahead: boolean;
 }
@@ -483,9 +483,9 @@ export interface SpriteAtlas {
   moon: HTMLCanvasElement;
   /** 3D-projected 17-angle × 2-wheel-frame high-detail sports car sprite set */
   car: CarSpriteSet;
-  /** White version of the car for traffic */
-  trafficCar: CarSpriteSet;
-  /** Green Porsche-style car, the other kind of traffic */
+  /** The car for traffic, in each of the TRAFFIC_PAINTS (white, black, yellow...) */
+  trafficCars: CarSpriteSet[];
+  /** Green Porsche-style car: built (and shown in the gallery) but not in traffic for now */
   trafficCarGreen: CarSpriteSet;
   /** Roadside props */
   props: Record<RoadsideSpriteKind, HTMLCanvasElement>;
