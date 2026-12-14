@@ -33,11 +33,20 @@ import {
  * Generates a tileable cross-section road sprite (light or dark stripe band).
  * The renderer slices 1px horizontal strips from this sprite and shifts/scales
  * each strip to produce the classic undulating 80s raster road.
+ *
+ * Detail runs mostly across the road (it is stretched per row and the rows change with
+ * distance, so texture along the road is kept faint to avoid shimmer): fine aggregate in
+ * the asphalt, darker polished wheel tracks in each lane, bevelled rumble strips, gravel
+ * on the shoulders, worn painted lines and cat's-eye reflectors on the lane dividers.
  */
 function createRoadSprite(isLight: boolean): HTMLCanvasElement {
   const width = 800;
   const height = 64;
   const [canvas, ctx] = createCanvas(width, height);
+  const rect = (x: number, y: number, w: number, h: number, c: string): void => {
+    ctx.fillStyle = c;
+    ctx.fillRect(x, y, w, h);
+  };
 
   const totalUnits = ROAD_SPRITE_WIDTH_RATIO * 2;
   const shoulderUnits = ROAD_SPRITE_WIDTH_RATIO - 1;
@@ -45,55 +54,91 @@ function createRoadSprite(isLight: boolean): HTMLCanvasElement {
   const roadRight = width - roadLeft;
   const roadWidth = roadRight - roadLeft;
   const rumbleWidth = Math.round(roadWidth * 0.085);
+  const seed = isLight ? 11 : 53;
 
   ctx.clearRect(0, 0, width, height);
 
-  // Subtle shoulder dirt strip
-  ctx.fillStyle = isLight ? '#55415f' : '#43334c';
-  ctx.fillRect(
-    roadLeft - Math.round(rumbleWidth * 1.15),
-    0,
-    roadWidth + Math.round(rumbleWidth * 2.3),
-    height,
-  );
-
-  // Classic red & white arcade rumble strips
-  ctx.fillStyle = isLight ? '#ff3355' : '#f7f5ff';
-  ctx.fillRect(roadLeft - rumbleWidth, 0, rumbleWidth, height);
-  ctx.fillRect(roadRight, 0, rumbleWidth, height);
-
-  // Asphalt surface
-  ctx.fillStyle = isLight ? '#4b465c' : '#403b50';
-  ctx.fillRect(roadLeft, 0, roadWidth, height);
-
-  // Subtle asphalt grain
-  for (let y = 0; y < height; y++) {
-    for (let i = 0; i < 40; i++) {
-      const hash = ((y * 73 + i * 197 + (isLight ? 11 : 53)) % 997) / 997;
-      const gx = roadLeft + Math.floor(hash * (roadWidth - 6));
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.09)';
-      ctx.fillRect(gx, y, 5, 1);
+  // Shoulder: packed dirt with gravel, darker towards the road edge
+  const shoulderL = roadLeft - Math.round(rumbleWidth * 1.15);
+  const shoulderW = roadWidth + Math.round(rumbleWidth * 2.3);
+  rect(shoulderL, 0, shoulderW, height, isLight ? '#55415f' : '#43334c');
+  for (const [x0, x1] of [[shoulderL, roadLeft - rumbleWidth], [roadRight + rumbleWidth, shoulderL + shoulderW]]) {
+    for (let x = x0; x < x1; x++) {
+      const n = hash2(x, 0, seed);
+      if (n > 0.55) rect(x, 0, 1, height, n > 0.8 ? 'rgba(255, 230, 255, 0.08)' : 'rgba(0, 0, 0, 0.12)');
+    }
+    for (let i = 0; i < 26; i++) {
+      const x = x0 + Math.floor(hash2(i, 3, seed) * (x1 - x0 - 2));
+      const y = Math.floor(hash2(i, 5, seed) * (height - 2));
+      rect(x, y, 2, 1, hash2(i, 7, seed) > 0.5 ? '#6a5878' : '#2e2238');
     }
   }
 
-  // Crisp outer white road edge lines
-  ctx.fillStyle = '#e7e4f8';
-  ctx.fillRect(roadLeft + 6, 0, 8, height);
-  ctx.fillRect(roadRight - 14, 0, 8, height);
+  // Rumble strips: red and white blocks with a lit top edge and a shadowed lower edge
+  for (const rx of [roadLeft - rumbleWidth, roadRight]) {
+    rect(rx, 0, rumbleWidth, height, isLight ? '#ff3355' : '#f7f5ff');
+    rect(rx, 0, rumbleWidth, 6, isLight ? '#ff7a8e' : '#ffffff');
+    rect(rx, height - 8, rumbleWidth, 8, isLight ? '#c41e3d' : '#c9c4de');
+    // Grooves across the strip
+    for (let k = 1; k < 4; k++) rect(rx + Math.round((rumbleWidth * k) / 4), 0, 1, height, isLight ? 'rgba(90, 0, 20, 0.25)' : 'rgba(60, 50, 90, 0.18)');
+    // Edge where the strip meets the asphalt
+    rect(rx === roadRight ? rx : rx + rumbleWidth - 2, 0, 2, height, 'rgba(20, 10, 30, 0.35)');
+  }
 
-  // Dashed lane dividers
+  // Asphalt with a soft patchy tone across the road (wide, faint bands, so it holds still
+  // with distance instead of turning into stripes)
+  rect(roadLeft, 0, roadWidth, height, isLight ? '#4b465c' : '#403b50');
+  for (let x = roadLeft; x < roadRight; x += 6) {
+    const n = hash2(Math.floor(x / 6), 1, seed);
+    if (n > 0.75) rect(x, 0, 6, height, 'rgba(255, 255, 255, 0.022)');
+    else if (n < 0.25) rect(x, 0, 6, height, 'rgba(0, 0, 0, 0.035)');
+  }
+  // Very faint grain along the road, a few short flecks per row
+  for (let y = 0; y < height; y++) {
+    for (let i = 0; i < 14; i++) {
+      const gx = roadLeft + Math.floor(hash2(y, i, seed) * (roadWidth - 6));
+      rect(gx, y, 4, 1, i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.06)');
+    }
+  }
+  // Wheel tracks: two darker, slightly polished bands in each of the three lanes
+  const laneW = roadWidth / 3;
+  for (let lane = 0; lane < 3; lane++) {
+    for (const f of [0.28, 0.72]) {
+      const cx = Math.round(roadLeft + laneW * (lane + f));
+      rect(cx - 14, 0, 28, height, 'rgba(10, 6, 20, 0.12)');
+      rect(cx - 8, 0, 16, height, 'rgba(10, 6, 20, 0.08)');
+      rect(cx - 2, 0, 3, height, 'rgba(255, 255, 255, 0.03)');
+    }
+  }
+
+  // Edge lines: painted white, slightly worn at the edges
+  for (const lx of [roadLeft + 6, roadRight - 14]) {
+    rect(lx, 0, 8, height, '#e7e4f8');
+    rect(lx, 0, 1, height, 'rgba(120, 110, 150, 0.6)');
+    rect(lx + 7, 0, 1, height, 'rgba(120, 110, 150, 0.6)');
+  }
+
+  // Dashed lane dividers with cat's-eye reflectors
   if (isLight) {
-    ctx.fillStyle = '#ffe96b';
-    const lane1 = Math.round(roadLeft + roadWidth / 3);
-    const lane2 = Math.round(roadLeft + (roadWidth * 2) / 3);
-    ctx.fillRect(lane1 - 4, 0, 8, height);
-    ctx.fillRect(lane2 - 4, 0, 8, height);
+    for (const lane of [Math.round(roadLeft + laneW), Math.round(roadLeft + laneW * 2)]) {
+      rect(lane - 4, 0, 8, height, '#ffe96b');
+      rect(lane - 4, 0, 1, height, '#c9a83a');
+      rect(lane + 3, 0, 1, height, '#c9a83a');
+      rect(lane - 2, 0, 3, height, '#fff6b8');
+      // Reflector at the start of each dash
+      rect(lane - 3, 2, 6, 4, '#2a2638');
+      rect(lane - 2, 3, 4, 2, '#ffffff');
+    }
   }
 
   return canvas;
 }
 
-/** Seamless horizontally-wrapping distant synthwave mountain range */
+/**
+ * Seamless horizontally-wrapping distant synthwave mountain range: a hazy far range, a
+ * faceted back range (faces turned to the sunset lit pink, the others in shadow, with
+ * snow on the high peaks) and a dark front range with a neon rim.
+ */
 function createMountainsSprite(): HTMLCanvasElement {
   const width = SCREEN_WIDTH;
   const height = 148;
@@ -124,77 +169,177 @@ function createMountainsSprite(): HTMLCanvasElement {
     const lo = Math.min(...h);
     const hi = Math.max(...h);
     return (x: number): number => {
-      const f = ((x / width) * N) % N;
+      const f = ((((x / width) * N) % N) + N) % N;
       const i = Math.floor(f);
       const v = h[i] + (h[(i + 1) % N] - h[i]) * (f - i);
       return Math.round(base - ((v - lo) / (hi - lo)) * amp);
     };
   };
+  const farRidge = makeRidge(19, 70, height - 40);
   const backRidge = makeRidge(7, 96, height - 18);
   const frontRidge = makeRidge(31, 70, height - 6);
 
-  ctx.fillStyle = '#3c1659';
-  ctx.beginPath();
-  ctx.moveTo(0, height);
-  for (let x = 0; x <= width; x += 2) {
-    ctx.lineTo(x, backRidge(x));
-  }
-  ctx.lineTo(width, height);
-  ctx.closePath();
-  ctx.fill();
+  const fillRidge = (ridge: (x: number) => number, fill: string | CanvasGradient): void => {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.moveTo(0, height);
+    for (let x = 0; x <= width; x += 2) ctx.lineTo(x, ridge(x));
+    ctx.lineTo(width, height);
+    ctx.closePath();
+    ctx.fill();
+  };
 
-  ctx.fillStyle = '#250e42';
-  ctx.beginPath();
-  ctx.moveTo(0, height);
-  for (let x = 0; x <= width; x += 2) {
-    ctx.lineTo(x, frontRidge(x));
-  }
-  ctx.lineTo(width, height);
-  ctx.closePath();
-  ctx.fill();
+  // Far range: hazy, nearly the sky colour
+  fillRidge(farRidge, '#5a2a78');
 
-  ctx.fillStyle = '#ff4fa3';
+  // Back range: base fill, then facets shaded by which way each slope faces
+  const back = ctx.createLinearGradient(0, height - 114, 0, height);
+  back.addColorStop(0, '#4a1d6c');
+  back.addColorStop(1, '#2c1048');
+  fillRidge(backRidge, back);
+  for (let x = 0; x < width; x += 2) {
+    const y = backRidge(x);
+    const slope = backRidge(x + 2) - backRidge(x - 2);
+    const depth = Math.min(46, height - y);
+    if (slope > 0) {
+      // Faces turned towards the sunset: lit pink, fading down the face
+      const g = ctx.createLinearGradient(0, y, 0, y + depth);
+      g.addColorStop(0, 'rgba(255, 120, 190, 0.5)');
+      g.addColorStop(1, 'rgba(255, 120, 190, 0)');
+      ctx.fillStyle = g;
+    } else {
+      ctx.fillStyle = 'rgba(20, 4, 40, 0.28)';
+    }
+    ctx.fillRect(x, y, 2, depth);
+    // Snow on the high peaks
+    if (y < height - 86) {
+      ctx.fillStyle = slope > 0 ? '#ffd6f0' : '#a888d0';
+      ctx.fillRect(x, y, 2, Math.max(1, Math.round((height - 86 - y) * 0.6)));
+    }
+  }
+
+  // Front range: dark, with crease lines down from the summits and a neon rim
+  fillRidge(frontRidge, '#250e42');
   for (let x = 0; x < width; x += 2) {
     const y = frontRidge(x);
+    const l = frontRidge(x - 2);
+    const r = frontRidge(x + 2);
+    if (y < l && y < r) {
+      // A summit: a faint crease running down from it
+      ctx.fillStyle = 'rgba(255, 79, 163, 0.18)';
+      for (let k = 0; k < 18; k++) ctx.fillRect(x + Math.round(k * 0.35), y + 2 + k * 2, 1, 2);
+    }
+    const slope = r - l;
+    if (slope > 0) {
+      ctx.fillStyle = 'rgba(255, 90, 170, 0.14)';
+      ctx.fillRect(x, y, 2, 14);
+    }
+  }
+  for (let x = 0; x < width; x += 2) {
+    const y = frontRidge(x);
+    ctx.fillStyle = '#ff4fa3';
     ctx.fillRect(x, y, 2, 2);
+    ctx.fillStyle = 'rgba(255, 180, 220, 0.8)';
+    ctx.fillRect(x, y, 2, 1);
   }
 
   return canvas;
 }
 
-/** Seamless closer parallax hills + distant coastal skyline silhouettes */
+/**
+ * Seamless closer parallax hills + distant coastal skyline: rolling dark hills with palm
+ * silhouettes, a hazy back row of towers and a front row with rooftop details (setbacks,
+ * antennas with red aviation lights, water tanks), lit window grids in warm and neon colours
+ * and the odd neon sign. Anything crossing the right edge is drawn again on the left.
+ */
 function createHillsSprite(): HTMLCanvasElement {
   const width = SCREEN_WIDTH;
   const height = 88;
   const [canvas, ctx] = createCanvas(width, height);
+  const rect = (x: number, y: number, w: number, h: number, c: string): void => {
+    ctx.fillStyle = c;
+    for (const dx of [0, -width]) ctx.fillRect(x + dx, y, w, h);
+  };
 
+  // Back row of towers, hazy
+  for (let i = 0; i < 26; i++) {
+    const bx = Math.round((i / 26) * width + hash2(i, 1, 9) * 20);
+    const bw = 10 + Math.floor(hash2(i, 2, 9) * 14);
+    const bh = 30 + Math.floor(hash2(i, 3, 9) * 34);
+    rect(bx, height - bh, bw, bh, '#1c1d44');
+    for (let wy = height - bh + 3; wy < height - 4; wy += 4) {
+      for (let wx = bx + 2; wx < bx + bw - 2; wx += 3) {
+        if (hash2(wx, wy, 4) > 0.72) rect(wx, wy, 1, 1, hash2(wx, wy, 5) > 0.5 ? '#6a6aa8' : '#a06a9a');
+      }
+    }
+  }
+
+  // Rolling hills with palm silhouettes
+  const hill = (x: number): number => {
+    const t = (x / width) * Math.PI * 2;
+    return Math.round(height - 24 - Math.sin(t * 3) * 16 - Math.cos(t * 7) * 8);
+  };
   ctx.fillStyle = '#141736';
   ctx.beginPath();
   ctx.moveTo(0, height);
-  for (let x = 0; x <= width; x += 2) {
-    const t = (x / width) * Math.PI * 2;
-    const y = Math.round(height - 24 - Math.sin(t * 3) * 16 - Math.cos(t * 7) * 8);
-    ctx.lineTo(x, y);
-  }
+  for (let x = 0; x <= width; x += 2) ctx.lineTo(x, hill(x));
   ctx.lineTo(width, height);
   ctx.closePath();
   ctx.fill();
+  // Rim light along the hill tops
+  for (let x = 0; x < width; x += 2) rect(x, hill(x), 2, 1, 'rgba(120, 90, 200, 0.6)');
+  for (let i = 0; i < 18; i++) {
+    const px = Math.round((i / 18) * width + hash2(i, 6, 9) * 30);
+    const base = hill(px);
+    const th = 10 + Math.floor(hash2(i, 7, 9) * 8);
+    const lean = hash2(i, 8, 9) > 0.5 ? 1 : -1;
+    for (let k = 0; k < th; k++) rect(px + Math.round((k * k * lean) / (th * 3)), base - k, 1, 1, '#0d1029');
+    const tx = px + Math.round((th * lean) / 3);
+    const ty = base - th;
+    for (const [dx, dy] of [[-4, 1], [-3, -1], [0, -2], [3, -1], [4, 1], [-2, 2], [2, 2]]) {
+      rect(tx + Math.min(0, dx), ty + Math.min(0, dy), Math.abs(dx) + 1, 1, '#0d1029');
+      rect(tx + dx, ty + dy, 1, 1, '#0d1029');
+    }
+  }
 
+  // Front row of towers
   for (let i = 0; i < 20; i++) {
     const bx = Math.round((i / 20) * width + ((i * 29) % 19));
     const bw = 14 + ((i * 11) % 18);
     const bh = 18 + ((i * 23) % 34);
     const by = height - bh;
-    ctx.fillStyle = '#0d1029';
-    ctx.fillRect(bx, by, bw, bh);
-
-    ctx.fillStyle = i % 2 === 0 ? '#2cf6ff' : '#ff4fa3';
+    rect(bx - 1, by - 1, bw + 2, bh + 1, '#070818');
+    rect(bx, by, bw, bh, '#0d1029');
+    // Lit side edge
+    rect(bx, by, 1, bh, '#1d2350');
+    // Rooftop: setback, then an antenna or a water tank
+    const kind = i % 3;
+    if (kind === 0) {
+      rect(bx + 3, by - 4, bw - 6, 4, '#0d1029');
+      rect(bx + Math.floor(bw / 2), by - 12, 1, 8, '#2a2d58');
+      rect(bx + Math.floor(bw / 2) - 1, by - 13, 3, 2, '#ff3b3b');
+    } else if (kind === 1) {
+      rect(bx + bw - 8, by - 6, 5, 4, '#1a1d40');
+      rect(bx + bw - 7, by - 2, 1, 2, '#1a1d40');
+      rect(bx + bw - 5, by - 2, 1, 2, '#1a1d40');
+    } else {
+      rect(bx + 2, by - 2, bw - 4, 2, '#0d1029');
+      rect(bx + 2, by - 2, bw - 4, 1, i % 2 ? '#2cf6ff' : '#ff4fa3');
+    }
+    // Windows: each building has its own light colour, some floors dark
+    const lit = ['#2cf6ff', '#ff4fa3', '#ffd36b', '#b98aff'][i % 4];
     for (let wy = by + 4; wy < height - 5; wy += 5) {
-      for (let wx = bx + 3; wx < bx + bw - 3; wx += 5) {
-        if ((wx + wy + i) % 3 !== 0) {
-          ctx.fillRect(wx, wy, 2, 2);
-        }
+      const floorOn = hash2(i, wy, 2) > 0.2;
+      for (let wx = bx + 3; wx < bx + bw - 3; wx += 4) {
+        if (!floorOn || hash2(wx, wy, i) < 0.3) continue;
+        rect(wx, wy, 2, 2, lit);
+        rect(wx, wy + 2, 2, 1, 'rgba(0, 0, 0, 0.5)');
       }
+    }
+    // A vertical neon sign on some
+    if (i % 5 === 2 && bh > 30) {
+      rect(bx + bw - 3, by + 6, 3, 14, '#070818');
+      rect(bx + bw - 2, by + 7, 1, 12, i % 2 ? '#ff4fa3' : '#2cf6ff');
     }
   }
 
@@ -1479,8 +1624,9 @@ function createLineBannerSprite(label: string, accent: string): HTMLCanvasElemen
 }
 
 /**
- * Pixel-art crescent moon: a pale disc with craters, with an offset disc cut away to
- * leave the crescent (the cut-out shows the sky behind it).
+ * Pixel-art crescent moon: a pale disc with dark maria, shaded craters with lit rims, and
+ * a soft terminator, with an offset disc cut away to leave the crescent (the cut-out shows
+ * the sky behind it).
  */
 function createMoonSprite(): HTMLCanvasElement {
   const size = 56;
@@ -1488,35 +1634,66 @@ function createMoonSprite(): HTMLCanvasElement {
   const c = size / 2;
   const [canvas, ctx] = createCanvas(size, size);
 
-  const disc = ctx.createRadialGradient(c - 6, c - 6, 2, c, c, r);
+  const disc = ctx.createRadialGradient(c - 8, c - 6, 2, c, c, r);
   disc.addColorStop(0, '#fffdf2');
-  disc.addColorStop(0.7, '#efe6ff');
-  disc.addColorStop(1, '#c9b8ef');
+  disc.addColorStop(0.6, '#f2eaff');
+  disc.addColorStop(0.9, '#cfc0f0');
+  disc.addColorStop(1, '#a894d8');
   ctx.fillStyle = disc;
   ctx.beginPath();
   ctx.arc(c, c, r, 0, Math.PI * 2);
   ctx.fill();
 
-  // Craters
+  // Maria: soft darker plains
+  for (const [x, y, mr] of [[c - 12, c + 2, 7], [c - 6, c + 12, 5], [c - 16, c - 8, 4]]) {
+    const m = ctx.createRadialGradient(x, y, 0, x, y, mr);
+    m.addColorStop(0, 'rgba(160, 140, 205, 0.5)');
+    m.addColorStop(1, 'rgba(160, 140, 205, 0)');
+    ctx.fillStyle = m;
+    ctx.fillRect(x - mr, y - mr, mr * 2, mr * 2);
+  }
+  // Craters: shaded bowl, lit lower-right rim
   for (const [x, y, cr] of [
     [c - 9, c - 4, 4],
     [c - 3, c + 9, 3],
     [c - 13, c + 6, 2],
     [c - 2, c - 12, 2],
+    [c - 18, c - 1, 2],
+    [c - 10, c + 15, 1.5],
+    [c - 6, c - 16, 1.5],
   ]) {
-    ctx.fillStyle = 'rgba(150, 128, 200, 0.55)';
+    ctx.fillStyle = 'rgba(130, 108, 185, 0.6)';
     ctx.beginPath();
     ctx.arc(x, y, cr, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
-    ctx.fillRect(x - cr * 0.6, y - cr * 0.7, Math.max(1, cr * 0.6), 1);
+    ctx.fillStyle = 'rgba(100, 80, 160, 0.55)';
+    ctx.beginPath();
+    ctx.arc(x - cr * 0.25, y - cr * 0.25, cr * 0.65, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(x, y, cr, 0, Math.PI * 0.6);
+    ctx.stroke();
   }
+  // Bright limb along the lit edge
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(c, c, r - 1, Math.PI * 0.55, Math.PI * 1.35);
+  ctx.stroke();
 
-  // Cut the crescent
+  // Cut the crescent, then soften the inner edge (the terminator)
   ctx.globalCompositeOperation = 'destination-out';
   ctx.beginPath();
   ctx.arc(c + 13, c - 6, r - 1, 0, Math.PI * 2);
   ctx.fill();
+  ctx.globalCompositeOperation = 'source-atop';
+  const term = ctx.createRadialGradient(c + 13, c - 6, r - 2, c + 13, c - 6, r + 7);
+  term.addColorStop(0, 'rgba(120, 96, 180, 0.7)');
+  term.addColorStop(1, 'rgba(120, 96, 180, 0)');
+  ctx.fillStyle = term;
+  ctx.fillRect(0, 0, size, size);
   ctx.globalCompositeOperation = 'source-over';
   return canvas;
 }
@@ -1616,8 +1793,10 @@ function createRoyalPalmSprite(): HTMLCanvasElement {
 // Music pickups
 
 /**
- * Chunky pixel sprite from a per-pixel colour function (null = empty), with a dark outline
- * added around the shape, scaled up `px` times, over a soft neon glow.
+ * Chunky pixel sprite from a per-pixel colour function (null = empty), scaled up `px`
+ * times over a soft neon glow. Each pixel block gets a bevel (a lighter top-left edge and a
+ * darker bottom-right where the shape ends), a dark outline is added round the shape with a
+ * drop shadow below it, and a few sparkles twinkle in the glow.
  */
 function createPixelPickup(
   w: number,
@@ -1635,14 +1814,23 @@ function createPixelPickup(
   }
   const filled = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < gw && y < gh && grid[y * gw + x] !== null;
   const [canvas, ctx] = createCanvas(gw * px, gh * px);
-  // Soft glow behind
+  // Soft glow behind, with a brighter core
   const cx = (gw * px) / 2;
   const cy = (gh * px) / 2;
   const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, (Math.max(gw, gh) * px) / 2);
   g.addColorStop(0, glow);
+  g.addColorStop(0.5, glow.replace(/[\d.]+\)$/, '0.25)'));
   g.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, gw * px, gh * px);
+  // Drop shadow one pixel down and right
+  for (let y = 0; y < gh; y++) {
+    for (let x = 0; x < gw; x++) {
+      if (!filled(x, y) || filled(x + 1, y + 1)) continue;
+      ctx.fillStyle = 'rgba(10, 2, 24, 0.55)';
+      ctx.fillRect((x + 1) * px, (y + 1) * px, px, px);
+    }
+  }
   for (let y = 0; y < gh; y++) {
     for (let x = 0; x < gw; x++) {
       let c = grid[y * gw + x];
@@ -1650,7 +1838,29 @@ function createPixelPickup(
       if (!c) continue;
       ctx.fillStyle = c;
       ctx.fillRect(x * px, y * px, px, px);
+      if (!filled(x, y)) continue;
+      // Bevel where the shape ends
+      if (!filled(x, y - 1) || !filled(x - 1, y)) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+        ctx.fillRect(x * px, y * px, px, 1);
+        ctx.fillRect(x * px, y * px, 1, px);
+      }
+      if (!filled(x, y + 1) || !filled(x + 1, y)) {
+        ctx.fillStyle = 'rgba(30, 0, 40, 0.3)';
+        ctx.fillRect(x * px, (y + 1) * px - 1, px, 1);
+        ctx.fillRect((x + 1) * px - 1, y * px, 1, px);
+      }
     }
+  }
+  // Sparkles in the glow: little four-point stars
+  for (const [sx, sy, s] of [[1, 2, 1], [gw - 2, gh - 4, 1], [gw - 3, 1, 1]]) {
+    if (filled(sx, sy)) continue;
+    const x = sx * px + Math.floor(px / 2);
+    const y = sy * px + Math.floor(px / 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(x - s * 2, y, s * 4 + 1, 1);
+    ctx.fillRect(x, y - s * 2, 1, s * 4 + 1);
+    ctx.fillRect(x - 1, y - 1, 3, 3);
   }
   return canvas;
 }
@@ -1704,7 +1914,7 @@ function createDoubleNoteSprite(): HTMLCanvasElement {
   });
 }
 
-/** Vinyl record with a pink label, worth 5 */
+/** Vinyl record with a pink label, worth 5: grooves with a rotating sheen, a lead-in rim and a printed label */
 function createVinylSprite(): HTMLCanvasElement {
   const r = 10;
   return createPixelPickup(21, 21, 3, 'rgba(255, 60, 160, 0.6)', (x, y) => {
@@ -1713,11 +1923,22 @@ function createVinylSprite(): HTMLCanvasElement {
     const d = Math.hypot(dx, dy);
     if (d > r) return null;
     if (d < 1.2) return null; // spindle hole
-    if (d < 3.6) return d < 2.2 ? '#ffe96b' : '#ff2a85';
-    // Shine across the grooves
+    if (d < 3.6) {
+      if (d < 2.2) return '#ffe96b';
+      // Label: pink with a lighter top half and a printed stripe
+      if (Math.abs(dy) < 0.6) return '#fff0f8';
+      return dy < 0 ? '#ff4fa3' : '#d81e6a';
+    }
+    if (d > r - 0.8) return '#3a3058'; // rim
+    // Sheen: two bright wedges either side, fading towards their edges
     const ang = Math.atan2(dy, dx);
-    if (Math.abs(ang + 2.2) < 0.25 && d > 4.5 && d < 9) return '#9b8cc8';
-    if (Math.abs(ang - 0.95) < 0.18 && d > 5 && d < 8.5) return '#6a5c98';
+    for (const [a0, c0, c1] of [[-2.2, '#c8bcf0', '#8a7cc0'], [0.95, '#9a8cd0', '#5e5090']] as const) {
+      const off = Math.abs(ang - a0);
+      if (off < 0.14 && d > 4.5 && d < 9.2) return c0;
+      if (off < 0.3 && d > 4.2 && d < 9.4) return c1;
+    }
+    // Grooves, with a smooth band between the tracks
+    if (Math.abs(d - 6.8) < 0.4) return '#24203a';
     return Math.round(d) % 2 === 0 ? '#2e2448' : '#15101f';
   });
 }
