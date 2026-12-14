@@ -186,6 +186,30 @@ export function drawWheel3D(
     ctx.stroke();
   }
 
+  // Tread blocks either side of a centre groove, staggered so they read as a pattern
+  ctx.fillStyle = '#3a3252';
+  for (let k = 0; k < 6; k++) {
+    const t = (k / 6 + wheelFrame / 12) % 1;
+    const y = 2.5 + t * (r * 1.7);
+    for (const lane of [-0.55, 0.55]) {
+      const off = lane * (k % 2 ? 1.12 : 0.88);
+      const p = proj(toWorld(side * hw * off, y, -r * 0.62));
+      const q = proj(toWorld(side * hw * (off + 0.18 * Math.sign(lane)), y, -r * 0.62));
+      ctx.fillRect(Math.min(p.x, q.x), p.y - 0.6, Math.max(1, Math.abs(q.x - p.x)), 1.2);
+    }
+  }
+  // Centre groove and the rounded sidewall shoulders catching the light
+  for (const [lx, c, w] of [[0, '#0b0812', 1.4], [-0.92, '#3d3556', 1], [0.92, '#2a2440', 1]] as const) {
+    const top = proj(toWorld(side * hw * lx, r * 1.8, -r * 0.6));
+    const bot = proj(toWorld(side * hw * lx, 1.5, -r * 0.6));
+    ctx.strokeStyle = c;
+    ctx.lineWidth = w;
+    ctx.beginPath();
+    ctx.moveTo(top.x, top.y);
+    ctx.lineTo(bot.x, bot.y);
+    ctx.stroke();
+  }
+
   // Visible outer sidewall & 5-spoke deep-dish alloy rim when turned!
   if (showRimFace) {
     drawQuad(ctx, outerRing, '#191526', '#0a0710', 1.5);
@@ -198,6 +222,16 @@ export function drawWheel3D(
       rimRing.push(proj(toWorld(side * (hw + 0.3), r + Math.sin(a) * r * 0.62, Math.cos(a) * r * 0.62)));
     }
     drawQuad(ctx, rimRing, '#9aaac9', '#252136', 1.2);
+    // Polished lip on the upper half of the rim
+    ctx.strokeStyle = '#eef4ff';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = 5; i <= 9; i++) {
+      const q = rimRing[i % steps];
+      if (i === 5) ctx.moveTo(q.x, q.y);
+      else ctx.lineTo(q.x, q.y);
+    }
+    ctx.stroke();
 
     // Dark inner wheel dish
     const innerRim: Vec2[] = [];
@@ -267,7 +301,41 @@ function renderCarAngle(
     proj({ x: frontHalfW + 8, y: 0, z: frontZ + 6 }),
     proj({ x: -frontHalfW - 8, y: 0, z: frontZ + 6 }),
   ];
-  drawQuad(ctx, shadowPts, 'rgba(6, 3, 14, 0.56)');
+  drawQuad(ctx, shadowPts, 'rgba(6, 3, 14, 0.32)');
+  // Darker core right under the car, and deep contact shadow under each tyre
+  drawQuad(
+    ctx,
+    [
+      proj({ x: -rearHalfW + 2, y: 0, z: rearZ + 2 }),
+      proj({ x: rearHalfW - 2, y: 0, z: rearZ + 2 }),
+      proj({ x: frontHalfW - 2, y: 0, z: frontZ - 6 }),
+      proj({ x: -frontHalfW + 2, y: 0, z: frontZ - 6 }),
+    ],
+    'rgba(4, 2, 10, 0.45)',
+  );
+  for (const [tx, tz, tw] of [[-46, -46, 13], [46, -46, 13], [-46, 46, 10], [46, 46, 10]] as const) {
+    drawQuad(
+      ctx,
+      [
+        proj({ x: tx - tw, y: 0, z: tz - 14 }),
+        proj({ x: tx + tw, y: 0, z: tz - 14 }),
+        proj({ x: tx + tw, y: 0, z: tz + 12 }),
+        proj({ x: tx - tw, y: 0, z: tz + 12 }),
+      ],
+      'rgba(2, 1, 6, 0.5)',
+    );
+  }
+  // Underbody between the wheels (dark floor pan, seen under the bumper)
+  drawQuad(
+    ctx,
+    [
+      proj({ x: -40, y: 4, z: rearZ + 6 }),
+      proj({ x: 40, y: 4, z: rearZ + 6 }),
+      proj({ x: 40, y: 9, z: rearZ + 2 }),
+      proj({ x: -40, y: 9, z: rearZ + 2 }),
+    ],
+    '#0c0814',
+  );
 
   // === 2. Wheels (Far side first -> Front exposed -> Rear pair) ===
   const frontSteerRad = yawRad * 0.65;
@@ -388,6 +456,24 @@ function renderCarAngle(
       '#74ecff',
     );
 
+    // Door shut line and handle
+    {
+      const dTop = proj({ x: xWaist + s * 0.5, y: 32, z: 24 });
+      const dBot = proj({ x: xWaist + s * 0.5, y: 15, z: 24 });
+      const rTop = proj({ x: xWaist + s * 0.5, y: 32.5, z: -16 });
+      const rBot = proj({ x: xWaist + s * 0.5, y: 15, z: -16 });
+      ctx.strokeStyle = 'rgba(40, 4, 16, 0.8)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(dTop.x, dTop.y);
+      ctx.lineTo(dBot.x, dBot.y);
+      ctx.moveTo(rTop.x, rTop.y);
+      ctx.lineTo(rBot.x, rBot.y);
+      ctx.stroke();
+      const h = proj({ x: xWaist + s * 0.7, y: 30, z: -10 });
+      ctx.fillStyle = '#2a0a18';
+      ctx.fillRect(h.x - h.scale * 2, h.y - h.scale * 0.6, h.scale * 4, h.scale * 1.2);
+    }
     // Front-fender amber side marker light
     const marker1 = proj({ x: xFront + s * 0.6, y: 21, z: 58 });
     const marker2 = proj({ x: xFront + s * 0.6, y: 21, z: 66 });
@@ -441,6 +527,31 @@ function renderCarAngle(
     ctx.beginPath();
     ctx.moveTo(pL.x, pL.y);
     ctx.lineTo(pR.x, pR.y);
+    ctx.stroke();
+  }
+
+  // Engine lid shut lines and a sunset reflection across the deck
+  {
+    const lid = [
+      proj({ x: -40, y: 34.4, z: rearZ + 4 }),
+      proj({ x: 40, y: 34.4, z: rearZ + 4 }),
+      proj({ x: 38, y: 35.2, z: cabinRearZ - 2 }),
+      proj({ x: -38, y: 35.2, z: cabinRearZ - 2 }),
+    ];
+    ctx.strokeStyle = 'rgba(40, 4, 16, 0.7)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(lid[0].x, lid[0].y);
+    for (const q of lid.slice(1)) ctx.lineTo(q.x, q.y);
+    ctx.closePath();
+    ctx.stroke();
+    const h0 = proj({ x: -rearHalfW + 4, y: 34.3, z: rearZ + 2 });
+    const h1 = proj({ x: rearHalfW - 4, y: 34.3, z: rearZ + 2 });
+    ctx.strokeStyle = 'rgba(255, 170, 110, 0.75)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(h0.x, h0.y);
+    ctx.lineTo(h1.x, h1.y);
     ctx.stroke();
   }
 
@@ -527,6 +638,28 @@ function renderCarAngle(
     ],
     '#20142e',
   );
+  // Dashboard glow through the glass and the rear-view mirror
+  {
+    const d0 = proj({ x: -24, y: 39.5, z: 14 });
+    const d1 = proj({ x: 24, y: 39.5, z: 14 });
+    ctx.strokeStyle = 'rgba(44, 246, 255, 0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(d0.x, d0.y);
+    ctx.lineTo(d1.x, d1.y);
+    ctx.stroke();
+    const m = proj({ x: 0, y: 47, z: 12 });
+    ctx.fillStyle = '#120a1c';
+    ctx.fillRect(m.x - m.scale * 3, m.y - m.scale * 0.8, m.scale * 6, m.scale * 1.6);
+  }
+  // Headrests behind the occupants
+  for (const hx of [-13.5, 13.5]) {
+    const hr = proj({ x: hx, y: 43.5, z: -14.5 });
+    ctx.fillStyle = '#2a1a3c';
+    ctx.fillRect(hr.x - hr.scale * 4, hr.y - hr.scale * 2.5, hr.scale * 8, hr.scale * 4.5);
+    ctx.fillStyle = '#3d2a52';
+    ctx.fillRect(hr.x - hr.scale * 4, hr.y - hr.scale * 2.5, hr.scale * 8, hr.scale * 1);
+  }
   // Driver head (left seat) + passenger with 80s blonde hair (right seat, classic OutRun nod!)
   const driverHead = proj({ x: -13.5 + headShiftX, y: 45.5, z: -11 });
   ctx.fillStyle = '#1b1128';
@@ -572,10 +705,14 @@ function renderCarAngle(
   const rearTop = proj({ x: 0, y: 34, z: rearZ });
   const rearBot = proj({ x: 0, y: 10, z: rearZ });
   const rearGrad = ctx.createLinearGradient(0, rearTop.y, 0, rearBot.y);
-  rearGrad.addColorStop(0, '#ff4d73');
-  rearGrad.addColorStop(0.18, '#e61c45');
-  rearGrad.addColorStop(0.7, '#ad0c30');
-  rearGrad.addColorStop(1, '#6b061d');
+  // Glossy paint: sky reflected at the top, a sharp horizon line, then the darker road below
+  rearGrad.addColorStop(0, '#ff9ab0');
+  rearGrad.addColorStop(0.08, '#ff4d73');
+  rearGrad.addColorStop(0.3, '#e61c45');
+  rearGrad.addColorStop(0.42, '#c8123a');
+  rearGrad.addColorStop(0.44, '#8a0a28');
+  rearGrad.addColorStop(0.7, '#a80c2f');
+  rearGrad.addColorStop(1, '#5a0518');
 
   // Main rear bumper shell
   drawQuad(
@@ -590,6 +727,73 @@ function renderCarAngle(
     '#18091f',
     1.8,
   );
+
+  // Curvature: the tail wraps round at the corners (darker), lit from the upper left, with a
+  // soft sun highlight high on the left
+  {
+    const pl = proj({ x: -rearHalfW, y: 25, z: rearZ });
+    const pr = proj({ x: rearHalfW, y: 25, z: rearZ });
+    const wrap = ctx.createLinearGradient(pl.x, 0, pr.x, 0);
+    wrap.addColorStop(0, 'rgba(40, 0, 12, 0.3)');
+    wrap.addColorStop(0.1, 'rgba(40, 0, 12, 0.05)');
+    wrap.addColorStop(0.28, 'rgba(255, 210, 220, 0.12)');
+    wrap.addColorStop(0.5, 'rgba(0, 0, 0, 0)');
+    wrap.addColorStop(0.88, 'rgba(40, 0, 12, 0.1)');
+    wrap.addColorStop(1, 'rgba(40, 0, 12, 0.32)');
+    drawQuad(
+      ctx,
+      [
+        proj({ x: -rearHalfW, y: 34, z: rearZ }),
+        proj({ x: rearHalfW, y: 34, z: rearZ }),
+        proj({ x: rearHalfW - 1, y: 15, z: rearZ - 1 }),
+        proj({ x: -rearHalfW + 1, y: 15, z: rearZ - 1 }),
+      ],
+      wrap,
+    );
+    const sun = proj({ x: -30, y: 32.5, z: rearZ - 0.5 });
+    const glare = ctx.createRadialGradient(sun.x, sun.y, 0, sun.x, sun.y, sun.scale * 12);
+    glare.addColorStop(0, 'rgba(255, 235, 240, 0.55)');
+    glare.addColorStop(1, 'rgba(255, 235, 240, 0)');
+    ctx.save();
+    // Keep the highlight on the tail panel
+    const shell = [
+      proj({ x: -rearHalfW, y: 34, z: rearZ }),
+      proj({ x: rearHalfW, y: 34, z: rearZ }),
+      proj({ x: rearHalfW - 1, y: 15, z: rearZ - 1 }),
+      proj({ x: -rearHalfW + 1, y: 15, z: rearZ - 1 }),
+    ];
+    ctx.beginPath();
+    ctx.moveTo(shell[0].x, shell[0].y);
+    for (const q of shell.slice(1)) ctx.lineTo(q.x, q.y);
+    ctx.closePath();
+    ctx.clip();
+    ctx.translate(sun.x, sun.y);
+    ctx.scale(2.4, 0.5);
+    ctx.translate(-sun.x, -sun.y);
+    ctx.fillStyle = glare;
+    ctx.fillRect(sun.x - sun.scale * 12, sun.y - sun.scale * 12, sun.scale * 24, sun.scale * 24);
+    ctx.restore();
+  }
+
+  // Warm rim light along the top edge of the tail, and the lower lip catching the light
+  {
+    const a = proj({ x: -rearHalfW + 1, y: 33.6, z: rearZ - 0.2 });
+    const b = proj({ x: rearHalfW - 1, y: 33.6, z: rearZ - 0.2 });
+    ctx.strokeStyle = '#ffc6d3';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+    const c = proj({ x: -rearHalfW + 3, y: 15.6, z: rearZ - 1 });
+    const d = proj({ x: rearHalfW - 3, y: 15.6, z: rearZ - 1 });
+    ctx.strokeStyle = '#e8506f';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(c.x, c.y);
+    ctx.lineTo(d.x, d.y);
+    ctx.stroke();
+  }
 
   // Lower dark aerodynamic rear diffuser
   drawQuad(
@@ -620,6 +824,15 @@ function renderCarAngle(
   // Quad Polished Chrome Exhaust Tips
   const exhaustXs = [-32, -25, 25, 32];
   const exhaustAnchors: Array<{ x: number; y: number }> = [];
+  // Soot on the diffuser above the pipes
+  for (const ex of [-28.5, 28.5]) {
+    const sp = proj({ x: ex, y: 13.5, z: rearZ - 1.5 });
+    const soot = ctx.createRadialGradient(sp.x, sp.y, 0, sp.x, sp.y, sp.scale * 9);
+    soot.addColorStop(0, 'rgba(0, 0, 0, 0.55)');
+    soot.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = soot;
+    ctx.fillRect(sp.x - sp.scale * 9, sp.y - sp.scale * 9, sp.scale * 18, sp.scale * 18);
+  }
   for (const ex of exhaustXs) {
     const ep = proj({ x: ex, y: 11.5, z: rearZ - 2 });
     const r = Math.max(2.6, ep.scale * 2.5);
@@ -631,9 +844,18 @@ function renderCarAngle(
     ctx.beginPath();
     ctx.arc(ep.x, ep.y, r, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#1b1126';
+    // Heat-blued and bronzed inner lip, then the dark bore
+    ctx.fillStyle = '#c9925a';
     ctx.beginPath();
-    ctx.arc(ep.x, ep.y, r * 0.62, 0, Math.PI * 2);
+    ctx.arc(ep.x, ep.y, r * 0.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#5a5aa8';
+    ctx.beginPath();
+    ctx.arc(ep.x, ep.y + r * 0.1, r * 0.7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#120b1c';
+    ctx.beginPath();
+    ctx.arc(ep.x, ep.y, r * 0.58, 0, Math.PI * 2);
     ctx.fill();
     // Specular chrome glint on top edge of pipe
     ctx.fillStyle = '#ffffff';
@@ -691,6 +913,57 @@ function renderCarAngle(
       ctx.fillStyle = '#fff59e';
       ctx.fillRect(core.x - 3, core.y - 2, 6, 4);
     }
+    // White reversing light at the inner end of the cluster
+    const xr0 = side < 0 ? xMax - 4 : xMin;
+    const xr1 = side < 0 ? xMax : xMin + 4;
+    drawQuad(
+      ctx,
+      [
+        proj({ x: xr0, y: 28.5, z: rearZ - 1.05 }),
+        proj({ x: xr1, y: 28.5, z: rearZ - 1.05 }),
+        proj({ x: xr1, y: 22, z: rearZ - 1.1 }),
+        proj({ x: xr0, y: 22, z: rearZ - 1.1 }),
+      ],
+      '#f2eaff',
+    );
+    // Glow inside the lens, brightest in the middle
+    {
+      const mid = proj({ x: (xMin + xMax) / 2, y: 25.3, z: rearZ - 1.1 });
+      const glow = ctx.createRadialGradient(mid.x, mid.y, 0, mid.x, mid.y, Math.abs(pTR.x - pTL.x) * 0.6);
+      glow.addColorStop(0, 'rgba(255, 200, 150, 0.45)');
+      glow.addColorStop(1, 'rgba(255, 40, 60, 0)');
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(pTL.x, pTL.y);
+      ctx.lineTo(pTR.x, pTR.y);
+      ctx.lineTo(pBR.x, pBR.y);
+      ctx.lineTo(pBL.x, pBL.y);
+      ctx.closePath();
+      ctx.clip();
+      ctx.fillStyle = glow;
+      ctx.fillRect(Math.min(pTL.x, pBL.x), Math.min(pTL.y, pTR.y), Math.abs(pTR.x - pTL.x) + 2, Math.abs(pBL.y - pTL.y) + 2);
+      ctx.restore();
+    }
+    // Lens cells: thin vertical dividers across the lens
+    ctx.strokeStyle = 'rgba(90, 0, 20, 0.55)';
+    ctx.lineWidth = 0.8;
+    for (let cx = xMin + 3; cx < xMax - 1; cx += 3.2) {
+      const t0 = proj({ x: cx, y: 29.3, z: rearZ - 1.15 });
+      const t1 = proj({ x: cx, y: 21.2, z: rearZ - 1.15 });
+      ctx.beginPath();
+      ctx.moveTo(t0.x, t0.y);
+      ctx.lineTo(t1.x, t1.y);
+      ctx.stroke();
+    }
+    // Gloss along the top of the lens
+    const g0 = proj({ x: xMin + 1, y: 29, z: rearZ - 1.2 });
+    const g1 = proj({ x: xMax - 1, y: 29, z: rearZ - 1.2 });
+    ctx.strokeStyle = 'rgba(255, 220, 230, 0.7)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(g0.x, g0.y);
+    ctx.lineTo(g1.x, g1.y);
+    ctx.stroke();
 
     return {
       x: Math.min(pTL.x, pBL.x),
@@ -745,12 +1018,26 @@ function renderCarAngle(
     ],
     '#2cf6ff',
   );
-  const plateMid = proj({ x: 0, y: 23.8, z: rearZ - 1.3 });
+  // Plate characters, sized and squashed to the plate as it turns
+  const plateMid = proj({ x: 0, y: 23.6, z: rearZ - 1.3 });
+  const plateL = proj({ x: -9.5, y: 23.6, z: rearZ - 1.3 });
+  const plateR = proj({ x: 9.5, y: 23.6, z: rearZ - 1.3 });
+  const plateW = Math.abs(plateR.x - plateL.x);
+  ctx.save();
+  ctx.translate(plateMid.x, plateMid.y);
+  ctx.font = `bold ${Math.max(4, Math.round(plateMid.scale * 3.8))}px ui-monospace, Menlo, Consolas, monospace`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const textW = ctx.measureText('OUT 86').width || 1;
+  ctx.scale(Math.min(1, plateW / textW), 1);
   ctx.fillStyle = '#251842';
-  ctx.fillRect(plateMid.x - 9, plateMid.y - 1.5, 18, 3);
-  ctx.fillStyle = '#ff2a85';
-  ctx.fillRect(plateMid.x - 7, plateMid.y - 1, 3, 2);
-  ctx.fillRect(plateMid.x + 4, plateMid.y - 1, 3, 2);
+  ctx.fillText('OUT 86', 0, 0);
+  ctx.restore();
+  // Plate lights above it
+  const pl = proj({ x: 0, y: 29, z: rearZ - 1.3 });
+  ctx.fillStyle = '#fff6d0';
+  ctx.fillRect(pl.x - 6, pl.y - 0.5, 3, 1);
+  ctx.fillRect(pl.x + 3, pl.y - 0.5, 3, 1);
 
   // === 7. Sculpted Arched Rear Wing Spoiler ===
   // Twin vertical wing risers
@@ -804,6 +1091,22 @@ function renderCarAngle(
   ctx.moveTo(wL.x, wL.y);
   ctx.lineTo(wR.x, wR.y);
   ctx.stroke();
+
+  // Wing endplates
+  for (const es of [-1, 1] as const) {
+    drawQuad(
+      ctx,
+      [
+        proj({ x: es * (rearHalfW + 3), y: 38.2, z: rearZ - 1.5 }),
+        proj({ x: es * (rearHalfW + 3), y: 41.2, z: rearZ - 1 }),
+        proj({ x: es * (rearHalfW + 2.6), y: 42, z: rearZ + 9 }),
+        proj({ x: es * (rearHalfW + 2.6), y: 39.5, z: rearZ + 9 }),
+      ],
+      '#8a0a28',
+      '#18091f',
+      1,
+    );
+  }
 
   // Compute exact rear tire contact points for skid marks, smoke & drift sparks!
   const leftTire = proj({ x: -46, y: 2, z: -48 });
@@ -878,7 +1181,8 @@ export function buildWhiteCarSpriteSet(base: CarSpriteSet): CarSpriteSet {
           const r = d[p];
           const g = d[p + 1];
           const b = d[p + 2];
-          if (d[p + 3] === 0 || r < 80 || r < g * 1.6 || r < b * 1.3) continue;
+          // Red paint, including its darkest shading (outlines and glass are not red enough to match)
+          if (d[p + 3] === 0 || r < 50 || r < g * 1.6 || r < b * 1.3) continue;
           // Shade from the red's brightness: dark red -> silver, bright red -> white
           const v = Math.round(118 + 137 * Math.pow(r / 255, 0.85));
           d[p] = v;
