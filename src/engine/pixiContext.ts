@@ -801,7 +801,8 @@ export class PixiContext implements GpuContext {
   /** Game resolution (1 = 960x540, 0.5 = 480x270): what the game itself is drawn at */
   private gameRes = 1;
   /** CRT pass on, and the screen's real pixels per game pixel it outputs at */
-  private crtOn = true;
+  /** Off by default; C turns it on */
+  private crtOn = false;
   private outScale = 1;
   private crt: CrtPass | null = null;
   private bloomOn = true;

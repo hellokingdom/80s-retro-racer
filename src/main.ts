@@ -488,8 +488,8 @@ async function bootstrap(): Promise<void> {
   setUpFullscreen(document.getElementById('fullscreen-button'), () => coarsePointer.matches);
 
   /**
-   * Automatic quality, in steps: bloom and CRT effect on at full resolution, then bloom
-   * off, then CRT off, then low resolution. If the frame rate stays below AUTO_LOW_FPS for a while, step down; after a
+   * Automatic quality, in steps: bloom on at full resolution, then bloom off, then low
+   * resolution (the CRT effect is off by default and only C turns it on). If the frame rate stays below AUTO_LOW_FPS for a while, step down; after a
    * long stretch at full speed, try a step up. If a step up is too slow again soon after,
    * stay at the lower step for the rest of the session. Pressing L, C or R turns this off.
    */
@@ -497,17 +497,15 @@ async function bootstrap(): Promise<void> {
   const AUTO_DROP_AFTER = 1500;
   const AUTO_RETRY_AFTER = 20000;
   const QUALITY_STEPS = [
-    { bloom: true, crt: true, resolution: 'high', hint: '' },
-    { bloom: false, crt: true, resolution: 'high', hint: 'BLOOM OFF FOR SMOOTHER FRAMES (L TO CHANGE)' },
-    { bloom: false, crt: false, resolution: 'high', hint: 'CRT EFFECT OFF FOR SMOOTHER FRAMES (C TO CHANGE)' },
-    { bloom: false, crt: false, resolution: 'low', hint: 'LOW RESOLUTION FOR SMOOTHER FRAMES (R TO CHANGE)' },
+    { bloom: true, resolution: 'high', hint: '' },
+    { bloom: false, resolution: 'high', hint: 'BLOOM OFF FOR SMOOTHER FRAMES (L TO CHANGE)' },
+    { bloom: false, resolution: 'low', hint: 'LOW RESOLUTION FOR SMOOTHER FRAMES (R TO CHANGE)' },
   ] as const;
   const autoQuality = { manual: false, step: 0, best: 0, slowSince: 0, fastSince: 0, raisedAt: -Infinity };
   const setQualityStep = (step: number): void => {
     autoQuality.step = step;
     const q = QUALITY_STEPS[step];
     ctx.setBloom(q.bloom);
-    ctx.setCrt(q.crt);
     resolution = q.resolution;
     applyResolution();
     if (q.hint) showHint(q.hint);
