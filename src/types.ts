@@ -424,6 +424,8 @@ export interface GameState {
   /** Full-screen course map toggle */
   showMap: boolean;
   /** Roadside scenery bounces on the beat (K toggles; off by default) */
+  /** U: rain everywhere, day or night */
+  forceRain: boolean;
   /** H: lock the sky to full night */
   forceNight: boolean;
   sceneryBounce: boolean;

@@ -165,6 +165,7 @@ async function bootstrap(): Promise<void> {
     showMap: false,
     sceneryBounce: false,
     forceNight: false,
+    forceRain: false,
     beatPulse: 0,
     beatCount: 0,
     beatIndex: 0,
@@ -396,6 +397,7 @@ async function bootstrap(): Promise<void> {
       bloom: ctx.bloomEnabled,
       bounce: state.sceneryBounce,
       night: state.forceNight,
+      rain: state.forceRain,
       aa: ctx.antialiasEnabled,
       guide: guide?.isOpen() ?? false,
     };
@@ -439,6 +441,10 @@ async function bootstrap(): Promise<void> {
       // Your choice from now on: automatic quality stops
       autoQuality.manual = true;
       showHint(ctx.antialiasEnabled ? 'ANTIALIASING ON' : 'ANTIALIASING OFF');
+    },
+    onToggleRain: () => {
+      state.forceRain = !state.forceRain;
+      showHint(state.forceRain ? 'RAIN ON' : 'RAIN OFF');
     },
     onToggleNight: () => {
       state.forceNight = !state.forceNight;

@@ -12,6 +12,8 @@ export interface InputCallbacks {
   onToggleSceneryBounce?: () => void;
   /** H: full night on / off */
   onToggleNight?: () => void;
+  /** U: rain on / off */
+  onToggleRain?: () => void;
   /** X: antialiasing on / off */
   onToggleAntialias?: () => void;
   /** G: show / hide the biome and fork guide */
@@ -96,6 +98,8 @@ export class InputController {
         this.callbacks.onToggleBloom?.();
       } else if (event.code === 'KeyK') {
         this.callbacks.onToggleSceneryBounce?.();
+      } else if (event.code === 'KeyU') {
+        this.callbacks.onToggleRain?.();
       } else if (event.code === 'KeyX') {
         this.callbacks.onToggleAntialias?.();
       } else if (event.code === 'KeyH') {

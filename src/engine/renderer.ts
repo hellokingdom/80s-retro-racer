@@ -99,6 +99,10 @@ export function renderFrame(
   nightLevel = nightFromStars(atmosphere.starAlpha)
   parseRgb(atmosphere.skyHorizon, hazeRgb)
   updateWeather(baseSegment.zoneName, state)
+  // Rain: grey, thicker haze (the overcast's colour)
+  hazeMax = lerp(HAZE_MAX, RAIN_HAZE_MAX, weather.wet)
+  hazeNear = lerp(HAZE_NEAR, RAIN_HAZE_NEAR, weather.wet)
+  for (let i = 0; i < 3; i++) hazeRgb[i] = lerp(hazeRgb[i], OVERCAST_LOW[i], weather.wet)
   const gpu = ctx as Partial<GpuContext>
   gpu.setScreenFx?.(weather.heat, SCREEN_HEIGHT * 0.5 + horizonShift, state.time)
   // Forest fog swallows the backdrop first: it's the farthest thing there is
@@ -328,8 +332,8 @@ export function renderFrame(
     ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
   }
 
-  // Rain over everything in the scene (the colour grade below tints it too)
-  renderRain(ctx, state)
+  // Rain over everything in the scene: a gloomier light, splashes on the road, then the streaks
+  renderRain(ctx, state, chosen)
 
   // Day/night colour grade over the whole scene (HUD stays unaffected), lifted where the headlights reach
   renderColourGrade(ctx, atmosphere, chosen)
@@ -674,6 +678,43 @@ function fillRoadBand(
   ctx.fill()
 }
 
+/** Like fillRoadBand, but `w0` half-widths wide at the near end and `w1` at the far end */
+function fillRoadSpan(
+  ctx: DrawContext,
+  roadAt: (n: number) => RoadSegment | undefined,
+  zNear: number,
+  zFar: number,
+  w0: number,
+  w1: number,
+  centre: number,
+): void {
+  zNear = Math.max(zNear, ROAD_WAVE_NEAREST)
+  if (zFar <= zNear || (w0 <= 0 && w1 <= 0)) return
+  const a = sampleRoad(roadAt, zNear, bandNear)
+  const b = sampleRoad(roadAt, zFar, bandFar)
+  if (!a || !b) return
+  if (b.y >= b.clip && a.y >= a.clip) return
+  const ay = Math.min(a.y, a.clip)
+  const by = Math.min(b.y, b.clip)
+  if (ay - by < 0.5) return
+  const ax = a.x + a.w * centre
+  const bx = b.x + b.w * centre
+  const aw = a.w * w0
+  const bw = b.w * w1
+  const gpu = ctx as Partial<GpuContext>
+  if (gpu.fillQuad) {
+    gpu.fillQuad(ax - aw, ay, ax + aw, ay, bx + bw, by, bx - bw, by)
+    return
+  }
+  ctx.beginPath()
+  ctx.moveTo(ax - aw, ay)
+  ctx.lineTo(ax + aw, ay)
+  ctx.lineTo(bx + bw, by)
+  ctx.lineTo(bx - bw, by)
+  ctx.closePath()
+  ctx.fill()
+}
+
 /**
  * Draws white traffic cars on a segment, at the same size the player car would be at
  * that distance. On the split part of the fork each car follows its own branch's road.
@@ -819,7 +860,9 @@ function updateWeather(zone: string, state: GameState): void {
   const desert = DESERT_ZONES.has(zone) ? 1 : 0
   weather.heat = ease(weather.heat, desert * (1 - nightLevel))
   weather.dust = ease(weather.dust, desert)
-  weather.wet = ease(weather.wet, RAIN_ZONES.has(zone) ? smoothstep01((nightLevel - 0.2) / 0.5) : 0)
+  // Rain zones at night, or anywhere with U (forced rain)
+  const zoneRain = RAIN_ZONES.has(zone) ? smoothstep01((nightLevel - 0.2) / 0.5) : 0
+  weather.wet = ease(weather.wet, state.forceRain ? 1 : zoneRain)
   if (weather.heat < 0.005) weather.heat = 0
 }
 const smoothstep01 = (t: number): number => {
@@ -841,7 +884,7 @@ function setDistanceFog(ctx: DrawContext, state: GameState, z: number): void {
   const amount = state.fogMix > 0.01 && z > 0 ? state.fogMix * FOG_MAX * smoothstep01((z - FOG_NEAR) / (FOG_FAR - FOG_NEAR)) : 0
   // Everywhere else, a light haze of the horizon's colour on the far road and scenery
   // (aerial perspective), so distance reads as distance
-  const haze = Number.isFinite(z) && z > 0 ? HAZE_MAX * smoothstep01((z - HAZE_NEAR) / (HAZE_FAR - HAZE_NEAR)) : 0
+  const haze = Number.isFinite(z) && z > 0 ? hazeMax * smoothstep01((z - hazeNear) / (HAZE_FAR - hazeNear)) : 0
   if (haze > amount) gpu.setFog(hazeRgb[0], hazeRgb[1], hazeRgb[2], haze)
   else gpu.setFog(FOG_RGB[0], FOG_RGB[1], FOG_RGB[2], amount)
 }
@@ -849,6 +892,12 @@ function setDistanceFog(ctx: DrawContext, state: GameState, z: number): void {
 const HAZE_NEAR = DRAW_DISTANCE * SEGMENT_LENGTH * 0.35
 const HAZE_FAR = DRAW_DISTANCE * SEGMENT_LENGTH
 const HAZE_MAX = 0.3
+/** Rain: the haze turns to grey spray and mist, thicker and starting nearer */
+const RAIN_HAZE_MAX = 0.62
+const RAIN_HAZE_NEAR = DRAW_DISTANCE * SEGMENT_LENGTH * 0.12
+/** This frame's haze strength and start (set in renderFrame) */
+let hazeMax = HAZE_MAX
+let hazeNear = HAZE_NEAR
 /** The horizon colour this frame (the haze colour) */
 const hazeRgb: [number, number, number] = [255, 136, 77]
 /** Far scenery fades in over this many segments before the draw limit */
@@ -871,25 +920,129 @@ function parseRgb(colour: string, out: [number, number, number]): void {
   }
 }
 
-/** Rain: thin slanting streaks falling across the screen */
-const RAIN_DROPS = 140
-function renderRain(ctx: DrawContext, state: GameState): void {
+/**
+ * Rain you drive through: drops live in the space ahead of the camera (world units), fall,
+ * and rush towards you at the car's speed. Each is drawn as a streak between where it is and
+ * where it was a moment ago, through the same perspective as the road, so at speed they fan
+ * out from the horizon and whip past the screen edges; stopped, they just fall. Splashes pop
+ * on the road and the light turns a little gloomier. About 300 flat quads at full strength.
+ */
+const RAIN_DROPS = 300
+const RAIN_SPLASHES = 40
+/** Storm light: the scene dims towards this colour by up to RAIN_GLOOM */
+const RAIN_GLOOM = 0.14
+/** The volume the drops fill, relative to the camera (world units; the road is at -CAMERA_HEIGHT) */
+const RAIN_X = 4200
+const RAIN_TOP = 2600
+const RAIN_NEAR = 260
+const RAIN_FAR = 9000
+/** How fast drops fall, and how much of the car's speed they rush past at (world units/s) */
+const RAIN_FALL = 5200
+const RAIN_RUSH = 0.55
+/** Length of each streak: the drop's path over this long (seconds), like motion blur */
+const RAIN_TRAIL = 0.03
+const rainDrops: { x: number; y: number; z: number; v: number }[] = []
+let rainTime = 0
+const rainSample: RoadSample = { x: 0, y: 0, w: 0, clip: 0 }
+function spawnDrop(d: { x: number; y: number; z: number; v: number }, anywhere: boolean): void {
+  d.x = (Math.random() * 2 - 1) * RAIN_X
+  d.z = anywhere ? RAIN_NEAR + Math.random() * (RAIN_FAR - RAIN_NEAR) : RAIN_FAR * (0.6 + Math.random() * 0.4)
+  d.y = anywhere ? -CAMERA_HEIGHT + Math.random() * (RAIN_TOP + CAMERA_HEIGHT) : RAIN_TOP * Math.random()
+  d.v = 0.8 + Math.random() * 0.4
+}
+function renderRain(
+  ctx: DrawContext,
+  state: GameState,
+  roadAt: (n: number) => RoadSegment | undefined,
+): void {
+  const dt = Math.min(0.1, Math.max(0, state.time - rainTime))
+  rainTime = state.time
   const wet = weather.wet
   if (wet < 0.02) return
-  const n = Math.round(RAIN_DROPS * wet)
-  const speedFactor = 0.6 + 0.4 * clamp(state.speed / MAX_SPEED, 0, 1)
-  for (let i = 0; i < n; i++) {
-    const h1 = hash01(i * 3.17)
-    const h2 = hash01(i * 7.91 + 1)
-    const fall = 700 + h2 * 500
-    const len = 14 + h2 * 22
-    const y = ((h1 * 600 + state.time * fall) % 600) - 40
-    // Slant away from the centre, as if driving into it
-    const x = (hash01(i * 5.3 + 2) * 1.2 - 0.1) * SCREEN_WIDTH
-    const slant = ((x - SCREEN_WIDTH / 2) / SCREEN_WIDTH) * 0.5 * speedFactor
-    setFill(ctx, 190, 210, 255, (0.16 + h1 * 0.18) * wet)
-    fillStreak(ctx, x, y, x + slant * len, y + len, 1.2)
+  const gpu = ctx as Partial<GpuContext>
+  // Overcast: everything a little darker and bluer while it rains
+  setFill(ctx, 28, 36, 58, RAIN_GLOOM * wet)
+  ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+
+  ctx.globalCompositeOperation = 'lighter'
+  gpu.setEmissive?.(false)
+
+  // Splashes: little crowns of spray that pop up on the road and fade
+  for (let i = 0; i < Math.round(RAIN_SPLASHES * wet); i++) {
+    const cycle = state.time * (2.2 + hash01(i * 1.7) * 1.4) + hash01(i * 9.1)
+    const life = cycle % 1
+    const seed = i * 13.7 + Math.floor(cycle) * 0.618
+    const z = PLAYER_Z * 0.9 + hash01(seed) * 9000
+    const s = sampleRoad(roadAt, z, rainSample)
+    if (!s || s.y >= s.clip) continue
+    const x = s.x + s.w * (hash01(seed + 3.3) * 2.2 - 1.1)
+    const size = Math.max(1.2, s.w * 0.022)
+    const rise = size * (0.4 + life)
+    setFill(ctx, 190, 210, 255, (1 - life) * 0.28 * wet)
+    fillStreak(ctx, x, s.y - rise, x - size * 0.7, s.y, 1)
+    fillStreak(ctx, x, s.y - rise, x + size * 0.7, s.y, 1)
   }
+
+  // Drops: move them, then draw each as its recent path in perspective
+  while (rainDrops.length < RAIN_DROPS) {
+    const d = { x: 0, y: 0, z: 0, v: 1 }
+    spawnDrop(d, true)
+    rainDrops.push(d)
+  }
+  const rush = state.speed * RAIN_RUSH
+  // Steering slides the world sideways past the camera, drops included
+  const side = state.lateralVelocity * ROAD_HALF_WIDTH
+  const n = Math.round(RAIN_DROPS * wet)
+  const half = SCREEN_WIDTH / 2
+  const mid = SCREEN_HEIGHT / 2
+  // Added light barely shows on a bright day scene, so the drops are stronger by day
+  const daylightBoost = 1 + 1.4 * (1 - nightLevel)
+  for (let i = 0; i < n; i++) {
+    const d = rainDrops[i]
+    const fall = RAIN_FALL * d.v
+    d.z -= rush * dt
+    d.y -= fall * dt
+    d.x -= side * dt
+    if (d.z < RAIN_NEAR || d.y < -CAMERA_HEIGHT || Math.abs(d.x) > RAIN_X) spawnDrop(d, d.z >= RAIN_NEAR)
+    // Where it was RAIN_TRAIL ago (higher up and further away)
+    const z0 = d.z + rush * RAIN_TRAIL
+    const y0 = d.y + fall * RAIN_TRAIL
+    const x0 = d.x + side * RAIN_TRAIL
+    const k1 = CAMERA_DEPTH / d.z
+    const k0 = CAMERA_DEPTH / z0
+    const sx1 = half + k1 * d.x * half
+    const sy1 = mid - k1 * d.y * mid
+    const sx0 = half + k0 * x0 * half
+    const sy0 = mid - k0 * y0 * mid
+    // Nearer drops are thicker and brighter; far ones are faint specks
+    const near = clamp(1 - d.z / RAIN_FAR, 0, 1)
+    setFill(ctx, 180, 205, 255, (0.06 + 0.3 * near * near) * daylightBoost * wet)
+    fillSegment(ctx, sx0, sy0, sx1, sy1, 0.6 + 1.6 * near * near)
+  }
+  gpu.setEmissive?.(true)
+  ctx.globalCompositeOperation = 'source-over'
+}
+
+/** A line of any angle as a filled quad, `width` across */
+function fillSegment(ctx: DrawContext, x0: number, y0: number, x1: number, y1: number, width: number): void {
+  const dx = x1 - x0
+  const dy = y1 - y0
+  const len = Math.hypot(dx, dy)
+  if (len < 0.01) return
+  const nx = (-dy / len) * width * 0.5
+  const ny = (dx / len) * width * 0.5
+  const gpu = ctx as Partial<GpuContext>
+  if (gpu.fillQuad) {
+    gpu.fillQuad(x0 + nx, y0 + ny, x1 + nx, y1 + ny, x1 - nx, y1 - ny, x0 - nx, y0 - ny)
+    return
+  }
+  ctx.beginPath()
+  ctx.moveTo(x0 + nx, y0 + ny)
+  ctx.lineTo(x1 + nx, y1 + ny)
+  ctx.lineTo(x1 - nx, y1 - ny)
+  ctx.lineTo(x0 - nx, y0 - ny)
+  ctx.closePath()
+  ctx.fill()
 }
 
 /** A thin line as a filled quad (cheap on the GPU context) */
@@ -920,16 +1073,25 @@ function renderWetSheen(ctx: DrawContext, roadAt: (n: number) => RoadSegment | u
 }
 
 /**
- * Night: two warm pools of light on the road from the car's headlights. Each is a stack of
- * nested bands (wide and faint to narrow and bright) so the sides feather out instead of
- * ending in a hard edge, and many short steps so the fade along the road has no visible bands.
+ * Night: one big, soft pool of warm light on the road ahead from the car's headlights. It's
+ * a circle on the road (drawn in perspective, so an ellipse on screen) made of nested,
+ * slightly smaller circles added on top of each other, so it's brightest in the middle and
+ * feathers out at the rim. It follows the road's curve and the car's sideways position.
  */
-const HEADLIGHT_STEPS = 28
-const HEADLIGHT_LAYERS = 4
-/** How far down from the top of the car sprite the beams start (0..1 of its height) */
+const HEADLIGHT_STEPS = 36
+const HEADLIGHT_LAYERS = 12
+/** How far down from the top of the car sprite the light starts (0..1 of its height) */
 const HEADLIGHT_START_DOWN = 0.55
-/** Lamp distance from the car's centre, as a share of the car sprite's drawn width (the body fills ~60% of it) */
-const HEADLIGHT_SPACING = 0.17
+/** The pool of light: a circle on the road this big (radius, world units; the road is 4000 wide) */
+const HEADLIGHT_POOL_R = 1750
+/**
+ * Where its centre sits past the start (share of the radius). Just under 1, so at the car the
+ * circle is only about the car's width: the car hides the join and the pool opens out ahead.
+ */
+const HEADLIGHT_POOL_AHEAD = 0.96
+/** Half-width of a circle of radius `r` centred at depth `zc`, at depth `z` (road half-widths) */
+const circleHalf = (r: number, zc: number, z: number): number =>
+  Math.sqrt(Math.max(0, r * r - (z - zc) * (z - zc))) / ROAD_HALF_WIDTH
 /**
  * Depth ahead of the camera at which the visible road crosses screen row `y`, so a beam can
  * start exactly level with the car on hills as well as on the flat. Falls back to the flat-road
@@ -951,21 +1113,15 @@ function roadDepthAtScreenY(roadAt: (n: number) => RoadSegment | undefined, y: n
   return (CAMERA_DEPTH * CAMERA_HEIGHT * (SCREEN_HEIGHT / 2)) / Math.max(1, y - SCREEN_HEIGHT / 2)
 }
 
-/** How far each beam angles out to its side over its length (road half-widths) */
-const HEADLIGHT_AIM = 0.05
-/** Beam half-width along its length (0 at the car, 1 at the far end). Widens slowly near the
- *  car so the beams leave the roof line inside the car's width */
-const headlightHalfWidth = (t: number): number => 0.028 + Math.pow(t, 1.3) * 0.312
-
-/** This frame's headlight geometry, shared with the night grade so it can lift the dark there */
-const beamPool = { on: false, night: 0, near: 0, far: 0, from: 0, centre: 0, lamp: 0 }
+/** This frame's headlight pool, shared with the night grade so it can lift the dark there */
+const beamPool = { on: false, night: 0, near: 0, far: 0, from: 0, centre: 0, zc: 0 }
 
 /** Share of the night grade removed at the heart of the headlight pool */
 const BEAM_REVEAL = 0.75
 /** Soft spill outside the beams' edges (road half-widths) */
-const BEAM_POOL_MARGIN = 0.22
+const BEAM_POOL_MARGIN = 0.15
 /** Feathering: nested strips from the pool's edge to its middle */
-const BEAM_POOL_LAYERS = 7
+const BEAM_POOL_LAYERS = 10
 const BEAM_POOL_STEPS = 24
 const poolRows = Array.from({ length: BEAM_POOL_STEPS + 1 }, () => ({ y: 0, x: 0, w: 0, t: 0, lift: 0 }))
 const poolSample: RoadSample = { x: 0, y: 0, w: 0, clip: 0 }
@@ -1018,7 +1174,7 @@ function drawGradeMap(
     const row = poolRows[count++]
     row.y = y
     row.x = s.x + s.w * beamPool.centre
-    row.w = s.w * (beamPool.lamp + t * HEADLIGHT_AIM + headlightHalfWidth(t) + BEAM_POOL_MARGIN)
+    row.w = s.w * (circleHalf(HEADLIGHT_POOL_R, beamPool.zc, z) + BEAM_POOL_MARGIN)
     row.t = t
     // Eases in from the roof line, brightest just ahead of the car, gone by the end of the beams
     row.lift = BEAM_REVEAL * beamPool.night * smoothstep01(u / 0.12) * Math.pow(1 - u, 1.2)
@@ -1073,10 +1229,11 @@ function renderHeadlights(
   // Same top edge the car is drawn at (including its bounce and hill tilt), so the beams ride with it
   const carTop = SCREEN_HEIGHT - carH + 8 + playerCarBob(state, slope)
   const near = roadDepthAtScreenY(roadAt, carTop + carH * HEADLIGHT_START_DOWN)
-  const far = PLAYER_Z + 5200
-  // Lock the start to the car on screen (it shifts sideways when drifting) rather than to
-  // the road's centre line: work out where the lamps sit on the road at that distance, and
-  // keep that offset from there on so the beams then follow the road's curve
+  const zc = near + HEADLIGHT_POOL_R * HEADLIGHT_POOL_AHEAD
+  const far = zc + HEADLIGHT_POOL_R
+  // Lock the pool to the car on screen (it shifts sideways when drifting) rather than to the
+  // road's centre line: work out where the car sits on the road at that distance, and keep
+  // that offset from there on so the pool then follows the road's curve
   const start = sampleRoad(roadAt, near, bandNear)
   if (!start) {
     ctx.globalCompositeOperation = 'source-over'
@@ -1084,8 +1241,6 @@ function renderHeadlights(
   }
   const carCentreX = Math.round(SCREEN_WIDTH / 2 - (car.width * CAR_WIDTH_SCALE) / 2 + state.visualYaw * 30) +
     (car.width * CAR_WIDTH_SCALE) / 2
-  const lampPx = car.width * CAR_WIDTH_SCALE * HEADLIGHT_SPACING
-  const lampOffset = lampPx / start.w
   const centreOffset = (carCentreX - start.x) / start.w
   // Where the night grade is lifted (see renderColourGrade): from the car's roof line out
   beamPool.on = true
@@ -1094,22 +1249,19 @@ function renderHeadlights(
   beamPool.far = far
   beamPool.from = Math.max(near, roadDepthAtScreenY(roadAt, carTop))
   beamPool.centre = centreOffset
-  beamPool.lamp = lampOffset
-  for (const side of [-1, 1]) {
+  beamPool.zc = zc
+  // Nested circles, each a little smaller, added on top of each other: soft at the rim and
+  // brightest in the middle. A little brighter nearer the car.
+  for (let j = 0; j < HEADLIGHT_LAYERS; j++) {
+    const r = HEADLIGHT_POOL_R * (1 - (j / HEADLIGHT_LAYERS) * 0.85)
+    const z0 = Math.max(near, zc - r)
+    const z1 = zc + r
     for (let k = 0; k < HEADLIGHT_STEPS; k++) {
-      const t0 = k / HEADLIGHT_STEPS
-      const t1 = (k + 1) / HEADLIGHT_STEPS
-      // Brightness at the middle of the step: bright near the car, fading smoothly to nothing
-      const tm = (t0 + t1) / 2
-      const fade = Math.pow(1 - tm, 2)
-      // Each beam starts at its lamp and spreads out, aimed slightly to its side
-      const centre = centreOffset + side * (lampOffset + tm * HEADLIGHT_AIM)
-      const half = headlightHalfWidth(tm)
-      setFill(ctx, 255, 236, 196, (night * 0.05 * fade) * wetBoost())
-      for (let j = 0; j < HEADLIGHT_LAYERS; j++) {
-        const width = half * (1 - (j / HEADLIGHT_LAYERS) * 0.75)
-        fillRoadBand(ctx, roadAt, near + t0 * (far - near), near + t1 * (far - near), width, centre)
-      }
+      const za = z0 + ((z1 - z0) * k) / HEADLIGHT_STEPS
+      const zb = z0 + ((z1 - z0) * (k + 1)) / HEADLIGHT_STEPS
+      const fade = 1 - 0.55 * clamp(((za + zb) / 2 - near) / (far - near), 0, 1)
+      setFill(ctx, 255, 236, 196, night * 0.022 * fade * wetBoost())
+      fillRoadSpan(ctx, roadAt, za, zb, circleHalf(r, zc, za), circleHalf(r, zc, zb), centreOffset)
     }
   }
   ctx.globalCompositeOperation = 'source-over'
@@ -1516,6 +1668,63 @@ const ROAD_WAVE_NEAREST = SEGMENT_LENGTH * 2
  */
 const hyperBoost = (state: GameState): number =>
   isHyper(state) ? superBoost(state) : 0
+/**
+ * Overcast while it rains: a smooth grey cloud deck over the whole sky, darker overhead and
+ * paler towards the horizon (where the light gets through), with a few huge, very soft
+ * patches drifting across it so it isn't flat. The sun and moon fade behind it. A mist band
+ * at the horizon (renderStormMist) blends the mountains into it.
+ */
+const OVERCAST_TOP = [40, 44, 56] as const
+const OVERCAST_LOW = [104, 110, 124] as const
+const OVERCAST_MAX = 0.94
+/** Soft patches: count, and how much lighter or darker than the deck they are */
+const OVERCAST_PATCHES = 9
+const OVERCAST_PATCH_ALPHA = 0.1
+function renderStormSky(ctx: DrawContext, state: GameState, horizonY: number): void {
+  const wet = weather.wet
+  if (wet < 0.02) return
+  const a = OVERCAST_MAX * wet
+  const top = Math.max(0, horizonY - 330)
+  const deck = ctx.createLinearGradient(0, top, 0, horizonY + 10)
+  deck.addColorStop(0, `rgba(${OVERCAST_TOP.join(', ')}, ${a.toFixed(3)})`)
+  deck.addColorStop(1, `rgba(${OVERCAST_LOW.join(', ')}, ${a.toFixed(3)})`)
+  ctx.fillStyle = deck
+  ctx.fillRect(0, 0, SCREEN_WIDTH, horizonY + 10)
+  // Drifting soft patches: wide, flattened, barely there
+  for (let i = 0; i < OVERCAST_PATCHES; i++) {
+    const light = i % 3 !== 0
+    const rx = 160 + hash01(i * 4.1) * 220
+    const speed = 3 + hash01(i * 2.3) * 6
+    const span = SCREEN_WIDTH + rx * 2
+    const x = ((((hash01(i * 7.7) * span + state.skyOffset * 0.15 + state.time * speed) % span) + span) % span) - rx
+    const y = horizonY - 40 - hash01(i * 5.9) * (horizonY - 60)
+    const c = light ? '150, 156, 172' : '20, 22, 32'
+    const patch = ctx.createRadialGradient(x, y, 0, x, y, rx)
+    patch.addColorStop(0, `rgba(${c}, ${(OVERCAST_PATCH_ALPHA * wet).toFixed(3)})`)
+    patch.addColorStop(1, `rgba(${c}, 0)`)
+    ctx.fillStyle = patch
+    ctx.save()
+    // Flattened: clouds spread sideways
+    ctx.translate(x, y)
+    ctx.scale(1, 0.35)
+    ctx.translate(-x, -y)
+    ctx.fillRect(x - rx, y - rx, rx * 2, rx * 2)
+    ctx.restore()
+  }
+}
+
+/** Rain: mist on the horizon, so the mountains and hills fade into the overcast */
+function renderStormMist(ctx: DrawContext, horizonY: number): void {
+  const wet = weather.wet
+  if (wet < 0.02) return
+  const mist = ctx.createLinearGradient(0, horizonY - 120, 0, horizonY + 40)
+  mist.addColorStop(0, `rgba(${OVERCAST_LOW.join(', ')}, 0)`)
+  mist.addColorStop(0.72, `rgba(${OVERCAST_LOW.join(', ')}, ${(0.6 * wet).toFixed(3)})`)
+  mist.addColorStop(1, `rgba(${OVERCAST_LOW.join(', ')}, 0)`)
+  ctx.fillStyle = mist
+  ctx.fillRect(0, horizonY - 120, SCREEN_WIDTH, 160)
+}
+
 /** Hyper mode: laser beams fanning out from the sun */
 const HYPER_BEAMS = 9
 
@@ -1578,7 +1787,8 @@ function renderBackdrop(
     ctx.fillRect(0, horizonY - 240, SCREEN_WIDTH, 240)
   }
 
-  renderStars(ctx, state, atmosphere.starAlpha, horizonY, pulse)
+  // Rain clouds hide most of the stars
+  renderStars(ctx, state, atmosphere.starAlpha * (1 - 0.85 * weather.wet), horizonY, pulse)
   renderMoon(ctx, sprites.moon, state, atmosphere.sunAltitude, horizonY)
 
   const sunX = Math.round(
@@ -1609,6 +1819,9 @@ function renderBackdrop(
   const hyper = hyperBoost(state)
   drawSun(ctx, atmosphere, sunX, sunY, sunR, hyper, state.time)
   if (hyper > 0) renderLaserFan(ctx, state, sunX, horizonY, hyper)
+
+  // Rain: a darker, greyer sky (dimming the sun and moon) and banks of cloud rolling over
+  renderStormSky(ctx, state, horizonY)
 
   ctx.fillStyle = '#13424c'
   ctx.fillRect(0, horizonY, SCREEN_WIDTH, SCREEN_HEIGHT - horizonY)
@@ -1641,6 +1854,7 @@ function renderBackdrop(
     horizonY + 12,
     fx(BEAT_HILL_STRETCH, 0.6),
   )
+  renderStormMist(ctx, horizonY)
 }
 
 /** Offscreen canvas the sun is drawn on, so its bands can be cut out as real gaps */
