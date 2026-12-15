@@ -66,6 +66,26 @@ export function bindTouchControls(root: HTMLElement, input: InputController): vo
 }
 
 /**
+ * The HIDE / SHOW button: takes the touch controls off the screen (all but itself), for
+ * playing with a controller. They hide by themselves when a controller connects and come
+ * back when the last one disconnects; the button works either way.
+ */
+export function setUpControlsToggle(root: HTMLElement, button: HTMLElement | null): void {
+  if (!button) return;
+  const set = (hidden: boolean): void => {
+    if (hidden) root.dataset.hidden = '';
+    else delete root.dataset.hidden;
+    button.textContent = hidden ? 'SHOW' : 'HIDE';
+    button.setAttribute('aria-label', hidden ? 'Show touch controls' : 'Hide touch controls');
+  };
+  button.addEventListener('click', () => set(root.dataset.hidden === undefined));
+  window.addEventListener('gamepadconnected', () => set(true));
+  window.addEventListener('gamepaddisconnected', () => {
+    if (!navigator.getGamepads?.().some((p) => p?.connected)) set(false);
+  });
+}
+
+/**
  * Full screen on phones: asks for it on the first touch (browsers only allow it from a
  * tap), and wires up the toggle button. iPhone Safari has no full-screen API for pages;
  * there the button is hidden, and adding the game to the home screen runs it full screen.

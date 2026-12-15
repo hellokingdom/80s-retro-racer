@@ -211,6 +211,8 @@ export interface InputState {
   left: boolean;
   right: boolean;
   drift: boolean;
+  /** Analog steering from a controller stick, -1 (left) to 1 (right); 0 when not in use */
+  steerAxis: number;
 }
 
 export interface DriftParticle {

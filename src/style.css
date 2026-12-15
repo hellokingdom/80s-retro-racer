@@ -284,38 +284,22 @@ body {
     display: none;
   }
 
+  /* Edge to edge: the game as big as the screen allows (full width upright, full height on
+     its side), no bezel or margins; the touch controls float over everything */
   .arcade-shell {
     height: 100dvh;
-    justify-content: flex-start;
+    justify-content: center;
     gap: 0;
-    padding:
-      max(env(safe-area-inset-top), 0.75rem)
-      max(env(safe-area-inset-right), 0.75rem)
-      max(env(safe-area-inset-bottom), 0.75rem)
-      max(env(safe-area-inset-left), 0.75rem);
+    padding: 0;
+    background: #000;
   }
 
-  /* A chunky CRT: thick bezel, rounded glass, inset from the edges */
   .crt-bezel {
     flex: none;
-    width: min(92vw, calc((100dvh - 17rem) * 16 / 9));
-    margin-top: 3dvh;
-    border-width: 10px;
-    border-color: #221836;
-    border-radius: 22px;
-    box-shadow:
-      0 0 0 2px #0c0817,
-      0 0 0 4px rgba(44, 246, 255, 0.3),
-      0 0 34px rgba(255, 42, 133, 0.28),
-      0 18px 40px rgba(0, 0, 0, 0.8);
-  }
-
-  #game-canvas {
-    border-radius: 12px;
-  }
-
-  .connect {
-    border-radius: 12px;
+    width: min(100vw, calc(100dvh * 16 / 9));
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
   }
 
   .connect-text {
@@ -332,16 +316,31 @@ body {
   }
 
   .touch-controls {
-    flex: 1;
-    width: 100%;
-    max-width: 560px;
+    position: fixed;
+    inset: 0;
+    z-index: 3;
     display: grid;
     grid-template-columns: 1fr 1fr;
     grid-template-rows: auto 1fr;
     align-items: end;
     gap: 1rem;
-    padding-top: 1.25rem;
+    padding:
+      max(env(safe-area-inset-top), 0.75rem)
+      max(env(safe-area-inset-right), 1rem)
+      max(env(safe-area-inset-bottom), 1.25rem)
+      max(env(safe-area-inset-left), 1rem);
+    pointer-events: none;
     touch-action: none;
+  }
+
+  .touch-controls > * {
+    pointer-events: auto;
+  }
+
+  /* Playing with a controller: everything but the SHOW button goes */
+  .touch-controls[data-hidden] .touch-pad,
+  .touch-controls[data-hidden] .touch-utility > :not(#touch-toggle) {
+    display: none !important;
   }
 
   .touch-utility {
@@ -468,31 +467,9 @@ body {
     pointer-events: none;
   }
 
-  /* Phone on its side: the screen as big as fits, controls overlaid on it at the edges */
+  /* Phone on its side: the controls sit over the picture, so they're see-through */
   @media (orientation: landscape) {
-    .arcade-shell {
-      justify-content: center;
-    }
-
-    .crt-bezel {
-      width: min(100%, calc((100dvh - 1.5rem) * 16 / 9));
-      margin-top: 0;
-    }
-
-    .touch-controls {
-      position: fixed;
-      inset: 0;
-      max-width: none;
-      padding:
-        max(env(safe-area-inset-top), 0.75rem)
-        max(env(safe-area-inset-right), 1rem)
-        max(env(safe-area-inset-bottom), 1rem)
-        max(env(safe-area-inset-left), 1rem);
-      pointer-events: none;
-    }
-
     .touch-controls > * {
-      pointer-events: auto;
       opacity: 0.6;
     }
 
@@ -523,18 +500,9 @@ body {
   }
 }
 
-/* Portrait phone: screen centred in the space above the controls, controls at the bottom */
+/* Upright phone: the game full width in the middle, the controls over the space below it */
 @media (pointer: coarse) and (orientation: portrait) {
-  .arcade-shell {
-    justify-content: space-between;
-  }
-
-  .crt-bezel {
-    margin-block: auto;
-  }
-
   .touch-controls {
-    flex: none;
     gap: 1.25rem;
   }
 }

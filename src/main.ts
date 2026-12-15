@@ -48,7 +48,7 @@ import { BeatClock } from './engine/beatClock';
 import { fetchTempo } from './spotify/tempo';
 import { hasAllScopes } from './spotify/auth';
 import { createConnectScreen } from './spotify/connectScreen';
-import { bindTouchControls, setUpFullscreen } from './touchControls';
+import { bindTouchControls, setUpFullscreen, setUpControlsToggle } from './touchControls';
 import { MusicSelect } from './spotify/musicSelect';
 import { SpotifyNowPlaying } from './spotify/nowPlaying';
 import { FINISH_ROUTES, forkOffset, isOffRoad, isOnPathTo, nextRouteId } from './engine/route';
@@ -507,7 +507,10 @@ async function bootstrap(): Promise<void> {
   });
 
   const touchRoot = document.querySelector<HTMLElement>('.touch-controls');
-  if (touchRoot) bindTouchControls(touchRoot, input);
+  if (touchRoot) {
+    bindTouchControls(touchRoot, input);
+    setUpControlsToggle(touchRoot, document.getElementById('touch-toggle'));
+  }
   setUpFullscreen(document.getElementById('fullscreen-button'), () => coarsePointer.matches);
 
   /**
@@ -573,6 +576,9 @@ async function bootstrap(): Promise<void> {
       fpsLastSample = now;
       updateAutoQuality(now);
     }
+
+    // Controller: read it once a frame (on the menus its d-pad and A / B drive the menu)
+    input.pollGamepads(state.phase === 'connect' || state.phase === 'select', state.phase === 'finished');
 
     // (Browsing the music list with the arrows shouldn't take over from the demo driver)
     if (state.autopilot && state.phase !== 'select' && state.phase !== 'connect' && input.hasDrivingInput()) {
@@ -808,7 +814,8 @@ function stepSimulation(
     wantsDrift = command.drift;
     autopilotTargetSpeed = command.targetSpeed;
   } else {
-    rawSteer = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    // A controller stick steers by how far it's pushed; keys, touch and d-pad are full lock
+    rawSteer = input.steerAxis !== 0 ? input.steerAxis : (input.right ? 1 : 0) - (input.left ? 1 : 0);
     wantsDrift = input.drift;
     wantsGas = input.accelerate;
     wantsBrake = input.brake;
