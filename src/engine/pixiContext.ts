@@ -165,14 +165,23 @@ const SOLID = -1;
  */
 const crispSources = new WeakSet<TextureSource>();
 function crisp<T extends TextureSource>(source: T): T {
-  crispSources.add(source);
+  // ?legacy: plain nearest sampling, as before pixel-art filtering
+  if (LEGACY_GFX) source.scaleMode = 'nearest';
+  else crispSources.add(source);
   return source;
 }
+
+/**
+ * Debug switch (?legacy in the page URL): draws sprites the way the game did before
+ * antialiasing (GLSL ES 1 quad shader, nearest sampling, no pixel-art maths, MSAA off), to
+ * tell whether a GPU glitch on a device comes from that change.
+ */
+const LEGACY_GFX = typeof location !== 'undefined' && new URLSearchParams(location.search).has('legacy');
 
 /** Textures one batch can sample (WebGL guarantees at least 8 per draw) */
 const SLOTS = 8;
 
-const QUAD_VERTEX = /* glsl */ `#version 300 es
+const QUAD_VERTEX = /* glsl */ `${LEGACY_GFX ? '' : '#version 300 es'}
 in vec2 aPosition;
 in vec2 aUV;
 in vec4 aColor;
@@ -198,7 +207,7 @@ void main(void) {
 }`;
 
 // GLSL ES 3.0 (textureSize, fwidth), at high precision so texel maths holds on 2048 pages
-const QUAD_FRAGMENT = /* glsl */ `#version 300 es
+const QUAD_FRAGMENT = /* glsl */ `${LEGACY_GFX ? '' : '#version 300 es'}
 in vec2 vUV;
 in vec4 vColor;
 in float vTex;
@@ -218,8 +227,8 @@ out vec4 finalColor;
  * Smooth textures (gradients, offscreen canvases) are sampled as they are.
  */
 vec4 sampleTex(sampler2D s, vec2 uv, vec2 duv, bool crisp) {
-  if (crisp) {
-    vec2 size = vec2(textureSize(s, 0));
+  if (${LEGACY_GFX ? 'false' : 'crisp'}) {
+    vec2 size = ${LEGACY_GFX ? 'vec2(1.0)' : 'vec2(textureSize(s, 0))'};
     vec2 p = uv * size;
     if (uPixelAA > 0.5) {
       vec2 seam = floor(p + 0.5);
@@ -234,7 +243,7 @@ vec4 sampleTex(sampler2D s, vec2 uv, vec2 duv, bool crisp) {
 }
 void main(void) {
   // Screen-pixel footprint in uv, worked out before any branching (derivatives need that)
-  vec2 duv = fwidth(vUV);
+  vec2 duv = ${LEGACY_GFX ? 'vec2(0.0)' : 'fwidth(vUV)'};
   bool crisp = vTex > 9.5;
   float slot = crisp ? vTex - 10.0 : vTex;
   vec4 t;
@@ -843,7 +852,7 @@ export class PixiContext implements GpuContext {
     vertex: QUAD_VERTEX,
     fragment: QUAD_FRAGMENT,
     name: 'game-quads',
-    preferredFragmentPrecision: 'highp',
+    preferredFragmentPrecision: LEGACY_GFX ? 'mediump' : 'highp',
   });
   private readonly batchPool: QuadBatch[] = [];
   private batchesUsed = 0;
@@ -900,7 +909,7 @@ export class PixiContext implements GpuContext {
   private bloomOn = false;
   private bloom: BloomPass | null = null;
   /** Antialiasing: 4x MSAA on the frame plus pixel-art edge filtering (X toggles) */
-  private aaOn = true;
+  private aaOn = !LEGACY_GFX;
   /** The finished frame, before the CRT pass */
   private sceneRT: RenderTexture | null = null;
   /** Replaced render targets, freed once the next frame no longer samples them */
@@ -935,7 +944,6 @@ export class PixiContext implements GpuContext {
       // glyph pages go unused that long all the time, and on mobile the re-upload showed as
       // sprites and text briefly turning to blocks. Everything here is made once and kept.
       gcActive: false,
-      textureGCActive: false,
     });
     return new PixiContext(renderer, resolution);
   }
@@ -977,6 +985,8 @@ export class PixiContext implements GpuContext {
   }
 
   setAntialias(on: boolean): void {
+    // ?legacy keeps antialiasing off (auto-quality would turn it back on)
+    if (LEGACY_GFX) on = false;
     if (on === this.aaOn) return;
     this.aaOn = on;
     // The frame's render target is made with or without multisampling. The final pass still

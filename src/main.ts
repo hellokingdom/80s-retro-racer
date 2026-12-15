@@ -96,7 +96,10 @@ async function bootstrap(): Promise<void> {
   const sprites = buildSpriteAtlas();
   // Most sprites onto a few shared GPU pages so they draw in long batches (mountains and
   // hills stay separate: they're also copied into offscreen canvases, which need real ones)
-  ctx.packImages(sprites, new Set([sprites.mountains, sprites.hills]));
+  // Debug switch (?nopack in the page URL): every sprite keeps its own texture
+  if (!new URLSearchParams(location.search).has('nopack')) {
+    ctx.packImages(sprites, new Set([sprites.mountains, sprites.hills]));
+  }
   loading.setProgress(0.7);
   await nextFrame();
   // The hand-made course, used when no song was picked; song courses replace it per race

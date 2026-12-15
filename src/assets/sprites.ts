@@ -2080,6 +2080,9 @@ export function buildSpriteAtlas(): SpriteAtlas {
   const car = buildCarSpriteSet();
   // Traffic is the same car seen from further away, in other paints
   const trafficBase = buildCarSpriteSet(TRAFFIC_CAR_CAM_Z);
+  // Debug switch (?lite in the page URL): one traffic paint and no Porsche (it isn't
+  // spawned), about 60 MB less sprite memory on the GPU
+  const lite = typeof location !== 'undefined' && new URLSearchParams(location.search).has('lite');
 
   return {
     roadLight: createRoadSprite(true),
@@ -2088,8 +2091,8 @@ export function buildSpriteAtlas(): SpriteAtlas {
     moon: createMoonSprite(),
     hills: createHillsSprite(),
     car,
-    trafficCars: buildPaintedCarSpriteSets(trafficBase, TRAFFIC_PAINTS),
-    trafficCarGreen: buildGreenPorscheSpriteSet(),
+    trafficCars: buildPaintedCarSpriteSets(trafficBase, lite ? TRAFFIC_PAINTS.slice(0, 1) : TRAFFIC_PAINTS),
+    trafficCarGreen: lite ? car : buildGreenPorscheSpriteSet(),
     props,
     propVariants,
     propGlow,
