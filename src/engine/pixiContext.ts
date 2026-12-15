@@ -159,10 +159,20 @@ const RADIAL_SIZE = 128;
 /** uv.x below this means "solid colour, don't sample" */
 const SOLID = -1;
 
+/**
+ * Pixel-art textures. They're sampled with linear filtering, and the quad shader keeps
+ * their texels sharp (antialiasing only the edges between them, see sampleTex).
+ */
+const crispSources = new WeakSet<TextureSource>();
+function crisp<T extends TextureSource>(source: T): T {
+  crispSources.add(source);
+  return source;
+}
+
 /** Textures one batch can sample (WebGL guarantees at least 8 per draw) */
 const SLOTS = 8;
 
-const QUAD_VERTEX = /* glsl */ `
+const QUAD_VERTEX = /* glsl */ `#version 300 es
 in vec2 aPosition;
 in vec2 aUV;
 in vec4 aColor;
@@ -187,7 +197,8 @@ void main(void) {
   vScreen = aPosition / vec2(${SCREEN_WIDTH}.0, ${SCREEN_HEIGHT}.0);
 }`;
 
-const QUAD_FRAGMENT = /* glsl */ `
+// GLSL ES 3.0 (textureSize, fwidth), at high precision so texel maths holds on 2048 pages
+const QUAD_FRAGMENT = /* glsl */ `#version 300 es
 in vec2 vUV;
 in vec4 vColor;
 in float vTex;
@@ -198,11 +209,37 @@ uniform float uGain;
 uniform float uOcclude;
 uniform float uGrade;
 uniform sampler2D uGradeMap;
+uniform float uPixelAA;
 out vec4 finalColor;
+/**
+ * Pixel art (crisp textures, sampled with linear filtering): with uPixelAA on, each texel is
+ * drawn solid and only blended across its edge, over about one screen pixel, so scaled
+ * sprites stay sharp without crawling. Off: snapped to the texel centre, like nearest.
+ * Smooth textures (gradients, offscreen canvases) are sampled as they are.
+ */
+vec4 sampleTex(sampler2D s, vec2 uv, vec2 duv, bool crisp) {
+  if (crisp) {
+    vec2 size = vec2(textureSize(s, 0));
+    vec2 p = uv * size;
+    if (uPixelAA > 0.5) {
+      vec2 seam = floor(p + 0.5);
+      vec2 w = max(duv * size, vec2(1e-4));
+      p = seam + clamp((p - seam) / w, -0.5, 0.5);
+    } else {
+      p = floor(p) + 0.5;
+    }
+    uv = p / size;
+  }
+  return texture(s, uv);
+}
 void main(void) {
+  // Screen-pixel footprint in uv, worked out before any branching (derivatives need that)
+  vec2 duv = fwidth(vUV);
+  bool crisp = vTex > 9.5;
+  float slot = crisp ? vTex - 10.0 : vTex;
   vec4 t;
   if (vUV.x < -0.5) t = vec4(1.0);
-${Array.from({ length: 8 }, (_, i) => `  else if (vTex < ${i}.5) t = texture(uTex${i}, vUV);`).join('\n')}
+${Array.from({ length: 8 }, (_, i) => `  else if (slot < ${i}.5) t = sampleTex(uTex${i}, vUV, duv, crisp);`).join('\n')}
   else t = vec4(1.0);
   vec4 c = t * vColor;
   // Distance fog: towards the fog colour (premultiplied, so it keeps the shape's alpha)
@@ -632,6 +669,8 @@ class QuadBatch {
     uOcclude: { value: 0, type: 'f32' },
     // 1: colour graded by the grade map (see gradeScene)
     uGrade: { value: 0, type: 'f32' },
+    // 1: pixel art is antialiased at texel edges (see sampleTex)
+    uPixelAA: { value: 1, type: 'f32' },
   });
   quads = 0;
   private pos: Float32Array;
@@ -666,7 +705,12 @@ class QuadBatch {
     this.mesh = new Mesh({ geometry: this.geometry, shader: this.shader });
   }
 
-  reset(blend: BLEND_MODES, emissive: number): void {
+  reset(blend: BLEND_MODES, emissive: number, pixelAA: boolean): void {
+    const aa = pixelAA ? 1 : 0;
+    if (this.gain.uniforms.uPixelAA !== aa) {
+      this.gain.uniforms.uPixelAA = aa;
+      this.gain.update();
+    }
     if (this.gain.uniforms.uGrade !== 0) {
       this.gain.uniforms.uGrade = 0;
       this.gain.update();
@@ -701,8 +745,9 @@ class QuadBatch {
     return this.sources.length - 1;
   }
 
-  /** Texture slot for the next quad pushed */
+  /** Texture slot for the next quad pushed, and whether that texture is pixel art */
   slot = 0;
+  crisp = false;
   /** Fog for the next quad pushed: colour (0..1) and amount */
   fogR = 0;
   fogG = 0;
@@ -731,7 +776,8 @@ class QuadBatch {
       col[c] = ra; col[c + 1] = ga; col[c + 2] = ba; col[c + 3] = a;
     }
     const t = this.quads * 4;
-    const slot = this.slot;
+    // Pixel art is flagged by adding 10 to the slot (see QUAD_FRAGMENT)
+    const slot = this.slot + (this.crisp ? 10 : 0);
     this.tex[t] = slot; this.tex[t + 1] = slot; this.tex[t + 2] = slot; this.tex[t + 3] = slot;
     const fog = this.fog;
     // Added light fades out in fog rather than turning fog-coloured
@@ -793,7 +839,12 @@ class QuadBatch {
 export class PixiContext implements GpuContext {
   private readonly stage = new Container();
   private items: Container[] = [];
-  private readonly program = new GlProgram({ vertex: QUAD_VERTEX, fragment: QUAD_FRAGMENT, name: 'game-quads' });
+  private readonly program = new GlProgram({
+    vertex: QUAD_VERTEX,
+    fragment: QUAD_FRAGMENT,
+    name: 'game-quads',
+    preferredFragmentPrecision: 'highp',
+  });
   private readonly batchPool: QuadBatch[] = [];
   private batchesUsed = 0;
   private batch: QuadBatch | null = null;
@@ -845,10 +896,15 @@ export class PixiContext implements GpuContext {
   private crtOn = false;
   private outScale = 1;
   private crt: CrtPass | null = null;
-  private bloomOn = true;
+  /** Off by default; L turns it on */
+  private bloomOn = false;
   private bloom: BloomPass | null = null;
+  /** Antialiasing: 4x MSAA on the frame plus pixel-art edge filtering (X toggles) */
+  private aaOn = true;
   /** The finished frame, before the CRT pass */
   private sceneRT: RenderTexture | null = null;
+  /** Replaced render targets, freed once the next frame no longer samples them */
+  private retired: RenderTexture[] = [];
   /** Colour grade map for this frame (see gradeScene), at quarter resolution, and what draws it */
   private gradeRT: RenderTexture | null = null;
   private gradeItems: Container[] = [];
@@ -908,6 +964,19 @@ export class PixiContext implements GpuContext {
 
   setBloom(on: boolean): void {
     this.bloomOn = on;
+  }
+
+  get antialiasEnabled(): boolean {
+    return this.aaOn;
+  }
+
+  setAntialias(on: boolean): void {
+    if (on === this.aaOn) return;
+    this.aaOn = on;
+    // The frame's render target is made with or without multisampling. The final pass still
+    // samples the old one, so it's freed after the next frame has moved off it
+    if (this.sceneRT) this.retired.push(this.sceneRT);
+    this.sceneRT = null;
   }
 
   /**
@@ -1104,6 +1173,7 @@ export class PixiContext implements GpuContext {
       const slot = source ? b.slotOf(source) : 0;
       if (slot >= 0) {
         b.slot = slot;
+        b.crisp = source !== null && crispSources.has(source);
         this.applyFog(b);
         return b;
       }
@@ -1116,9 +1186,10 @@ export class PixiContext implements GpuContext {
       this.batchPool.push(next);
     }
     this.batchesUsed += 1;
-    next.reset(blend, this.emissiveOn);
+    next.reset(blend, this.emissiveOn, this.aaOn);
     this.meshBatch.set(next.mesh, next);
     next.slot = source ? next.slotOf(source) : 0;
+    next.crisp = source !== null && crispSources.has(source);
     this.applyFog(next);
     this.items.push(next.mesh);
     if (this.emissiveOn < 1) this.dimEmissive.set(next.mesh, this.emissiveOn);
@@ -1504,7 +1575,7 @@ export class PixiContext implements GpuContext {
         source = undefined;
       }
       if (!source) {
-        source = new CanvasSource({ resource: image, scaleMode: 'nearest' });
+        source = crisp(new CanvasSource({ resource: image, scaleMode: 'linear' }));
         this.sources.set(image, source);
         changedCanvases.delete(image);
       } else if (changedCanvases.has(image)) {
@@ -1516,7 +1587,7 @@ export class PixiContext implements GpuContext {
     if (image instanceof HTMLImageElement) {
       if (!image.complete) return null;
       if (!source) {
-        source = new ImageSource({ resource: image, scaleMode: 'nearest' });
+        source = crisp(new ImageSource({ resource: image, scaleMode: 'linear' }));
         this.sources.set(image, source);
       }
       return source;
@@ -1562,7 +1633,7 @@ export class PixiContext implements GpuContext {
           canvas: pageCanvas,
           g,
           packer: new ShelfPacker(SPRITE_PAGE),
-          source: new CanvasSource({ resource: pageCanvas, scaleMode: 'nearest' }),
+          source: crisp(new CanvasSource({ resource: pageCanvas, scaleMode: 'linear' })),
         };
         pages.push(fresh);
         page = fresh;
@@ -1742,8 +1813,9 @@ export class PixiContext implements GpuContext {
         width: SCREEN_WIDTH,
         height: SCREEN_HEIGHT,
         resolution: this.gameRes,
-        scaleMode: 'nearest',
+        scaleMode: 'linear',
       });
+      crisp(rt.source);
       this.screenCopies[index] = rt;
     }
     this.renderItems(rt);
@@ -1840,14 +1912,15 @@ export class PixiContext implements GpuContext {
   private present(): void {
     this.presentQueued = false;
     this.drawCalls = 0;
-    if (this.crtOn || this.bloomOn || this.screenFx.shimmer > 0) {
-      // Draw the frame at game resolution, then through the final pass (CRT and / or
-      // bloom) at screen resolution
+    if (this.crtOn || this.bloomOn || this.aaOn || this.screenFx.shimmer > 0) {
+      // Draw the frame at game resolution (4x multisampled with antialiasing on), then
+      // through the final pass (CRT and / or bloom) at screen resolution
       this.sceneRT ??= RenderTexture.create({
         width: SCREEN_WIDTH,
         height: SCREEN_HEIGHT,
         resolution: this.gameRes,
         scaleMode: 'linear',
+        antialias: this.aaOn,
       });
       if (this.bloomOn) this.bloom ??= new BloomPass(this.gameRes);
       this.renderItems(this.sceneRT, this.bloomOn ? this.bloom!.emissive : undefined);
@@ -1856,6 +1929,8 @@ export class PixiContext implements GpuContext {
       this.crt.prepare(this.sceneRT.source, this.crtOn ? this.outScale : this.gameRes, this.crtOn, glow, this.screenFx);
       this.renderer.render({ container: this.crt.stage, clear: true });
       this.drawCalls += this.bloomOn ? 6 : 1;
+      for (const rt of this.retired) rt.destroy(true);
+      this.retired.length = 0;
     } else {
       this.renderItems();
     }

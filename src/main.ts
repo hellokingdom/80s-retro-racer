@@ -396,6 +396,7 @@ async function bootstrap(): Promise<void> {
       bloom: ctx.bloomEnabled,
       bounce: state.sceneryBounce,
       night: state.forceNight,
+      aa: ctx.antialiasEnabled,
       guide: guide?.isOpen() ?? false,
     };
     for (const [key, entry] of footerKeys) {
@@ -432,6 +433,12 @@ async function bootstrap(): Promise<void> {
     onToggleSceneryBounce: () => {
       state.sceneryBounce = !state.sceneryBounce;
       showHint(state.sceneryBounce ? 'SCENERY BOUNCE ON' : 'SCENERY BOUNCE OFF');
+    },
+    onToggleAntialias: () => {
+      ctx.setAntialias(!ctx.antialiasEnabled);
+      // Your choice from now on: automatic quality stops
+      autoQuality.manual = true;
+      showHint(ctx.antialiasEnabled ? 'ANTIALIASING ON' : 'ANTIALIASING OFF');
     },
     onToggleNight: () => {
       state.forceNight = !state.forceNight;
@@ -494,24 +501,25 @@ async function bootstrap(): Promise<void> {
   setUpFullscreen(document.getElementById('fullscreen-button'), () => coarsePointer.matches);
 
   /**
-   * Automatic quality, in steps: bloom on at full resolution, then bloom off, then low
-   * resolution (the CRT effect is off by default and only C turns it on). If the frame rate stays below AUTO_LOW_FPS for a while, step down; after a
+   * Automatic quality, in steps: antialiasing on at full resolution, then antialiasing off,
+   * then low resolution (bloom and the CRT effect are off by default and only L and C turn
+   * them on). If the frame rate stays below AUTO_LOW_FPS for a while, step down; after a
    * long stretch at full speed, try a step up. If a step up is too slow again soon after,
-   * stay at the lower step for the rest of the session. Pressing L, C or R turns this off.
+   * stay at the lower step for the rest of the session. Pressing L, C, R or X turns this off.
    */
   const AUTO_LOW_FPS = 50;
   const AUTO_DROP_AFTER = 1500;
   const AUTO_RETRY_AFTER = 20000;
   const QUALITY_STEPS = [
-    { bloom: true, resolution: 'high', hint: '' },
-    { bloom: false, resolution: 'high', hint: 'BLOOM OFF FOR SMOOTHER FRAMES (L TO CHANGE)' },
-    { bloom: false, resolution: 'low', hint: 'LOW RESOLUTION FOR SMOOTHER FRAMES (R TO CHANGE)' },
+    { aa: true, resolution: 'high', hint: '' },
+    { aa: false, resolution: 'high', hint: 'ANTIALIASING OFF FOR SMOOTHER FRAMES (X TO CHANGE)' },
+    { aa: false, resolution: 'low', hint: 'LOW RESOLUTION FOR SMOOTHER FRAMES (R TO CHANGE)' },
   ] as const;
   const autoQuality = { manual: false, step: 0, best: 0, slowSince: 0, fastSince: 0, raisedAt: -Infinity };
   const setQualityStep = (step: number): void => {
     autoQuality.step = step;
     const q = QUALITY_STEPS[step];
-    ctx.setBloom(q.bloom);
+    ctx.setAntialias(q.aa);
     resolution = q.resolution;
     applyResolution();
     if (q.hint) showHint(q.hint);
