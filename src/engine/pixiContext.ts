@@ -172,11 +172,19 @@ function crisp<T extends TextureSource>(source: T): T {
 }
 
 /**
- * Debug switch (?legacy in the page URL): draws sprites the way the game did before
- * antialiasing (GLSL ES 1 quad shader, nearest sampling, no pixel-art maths, MSAA off), to
- * tell whether a GPU glitch on a device comes from that change.
+ * The simpler graphics path, as before antialiasing: GLSL ES 1 quad shader, nearest
+ * sampling, no pixel-art maths and no MSAA. Phones and tablets get it: on mobile Chrome the
+ * antialiased path (GLSL ES 3 at high precision, linear sampling, a multisampled frame) made
+ * sprites and text read the wrong texture data at times, and tested fine this way.
+ * In the page URL, ?legacy forces it and ?modern turns it off (for testing).
  */
-const LEGACY_GFX = typeof location !== 'undefined' && new URLSearchParams(location.search).has('legacy');
+const LEGACY_GFX = (() => {
+  if (typeof location === 'undefined') return false;
+  const params = new URLSearchParams(location.search);
+  if (params.has('legacy')) return true;
+  if (params.has('modern')) return false;
+  return typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+})();
 
 /** Textures one batch can sample (WebGL guarantees at least 8 per draw) */
 const SLOTS = 8;
@@ -984,8 +992,13 @@ export class PixiContext implements GpuContext {
     return this.aaOn;
   }
 
+  /** False on the simpler graphics path (phones and tablets), where antialiasing stays off */
+  get antialiasAvailable(): boolean {
+    return !LEGACY_GFX;
+  }
+
   setAntialias(on: boolean): void {
-    // ?legacy keeps antialiasing off (auto-quality would turn it back on)
+    // The simpler graphics path keeps antialiasing off (auto-quality would turn it back on)
     if (LEGACY_GFX) on = false;
     if (on === this.aaOn) return;
     this.aaOn = on;

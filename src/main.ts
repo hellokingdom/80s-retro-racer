@@ -96,10 +96,7 @@ async function bootstrap(): Promise<void> {
   const sprites = buildSpriteAtlas();
   // Most sprites onto a few shared GPU pages so they draw in long batches (mountains and
   // hills stay separate: they're also copied into offscreen canvases, which need real ones)
-  // Debug switch (?nopack in the page URL): every sprite keeps its own texture
-  if (!new URLSearchParams(location.search).has('nopack')) {
-    ctx.packImages(sprites, new Set([sprites.mountains, sprites.hills]));
-  }
+  ctx.packImages(sprites, new Set([sprites.mountains, sprites.hills]));
   loading.setProgress(0.7);
   await nextFrame();
   // The hand-made course, used when no song was picked; song courses replace it per race
@@ -387,6 +384,10 @@ async function bootstrap(): Promise<void> {
   });
 
   // Footer keys (and touch buttons) that are switches show filled while their option is on
+  // No antialiasing on the simpler graphics path (phones and tablets): hide its controls
+  if (!ctx.antialiasAvailable) {
+    document.querySelectorAll<HTMLElement>('[data-key="aa"]').forEach((el) => (el.hidden = true));
+  }
   const footerKeys = new Map<string, { els: Element[]; on: boolean }>();
   document.querySelectorAll('[data-key]').forEach((el) => {
     const key = el.getAttribute('data-key')!;
