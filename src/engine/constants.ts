@@ -40,11 +40,12 @@ export const OFF_ROAD_DECEL = -MAX_SPEED / 2.2;
 export const OFF_ROAD_LIMIT = MAX_SPEED / 3.6;
 /**
  * How hard bends push the car outward (road half-widths per second, per unit of curve, at
- * top speed). Steering alone (STEER_SPEED) holds bends up to a curve of about 3.6 flat out;
- * sharper ones need a lift, a brake, or a drift.
+ * top speed). Steering alone (STEER_SPEED) holds bends up to a curve of about 3 flat out, so
+ * most bends want real steering and the sharper ones a lift, a brake, or a drift.
  */
-export const CENTRIFUGAL_FORCE = 0.62;
-export const STEER_SPEED = 2.25;
+export const CENTRIFUGAL_FORCE = 1.0;
+/** Sideways speed at full lock (road half-widths per second, at top speed) */
+export const STEER_SPEED = 3.0;
 
 /** Arcade drifting & mini-turbo tuning (Mario Kart style) */
 export const DRIFT_MIN_SPEED_RATIO = 0.42;

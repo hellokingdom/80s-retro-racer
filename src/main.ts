@@ -799,7 +799,7 @@ function stepSimulation(
   state.isBraking = wantsBrake && state.speed > 200;
 
   // Smooth steering ramp for responsive, non-twitchy handling
-  const steerLerpRate = rawSteer !== 0 ? 9.5 : 11.0;
+  const steerLerpRate = rawSteer !== 0 ? 14 : 13;
   state.steerAmount += (rawSteer - state.steerAmount) * Math.min(1, dt * steerLerpRate);
   if (Math.abs(state.steerAmount) < 0.01 && rawSteer === 0) {
     state.steerAmount = 0;
@@ -929,7 +929,7 @@ function stepSimulation(
   const centrifugal =
     activeSpeedFactor * activeSpeedFactor * currentSegment.curve * CENTRIFUGAL_FORCE * centrifugalMult;
 
-  const responseRate = state.driftDir !== 0 ? 5.2 : 10.5;
+  const responseRate = state.driftDir !== 0 ? 5.2 : 14;
   // While crashed the car just slides where the impact threw it
   if (!crashed) {
     state.lateralVelocity += (targetLatVel - centrifugal - state.lateralVelocity) * Math.min(1, dt * responseRate);
