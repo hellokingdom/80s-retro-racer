@@ -28,6 +28,8 @@ export interface InputCallbacks {
   onTap?: (shift: boolean) => void;
   /** N: connect Spotify / show-hide the card. Shift+N: disconnect */
   onSpotify?: (shift: boolean) => void;
+  /** The controller's on-screen cursor: View opens / closes it; d-pad moves, A presses, B closes */
+  onPadUi?: (action: 'toggle' | 'left' | 'right' | 'up' | 'down' | 'select' | 'back') => void;
 }
 
 export class InputController {
@@ -151,14 +153,17 @@ export class InputController {
 
   /**
    * Reads the first connected controller (Gamepad API, standard layout: Backbone, Xbox,
-   * PlayStation, Switch Pro...). Call once a frame. `menu` is true on the menus (connect and
-   * music select), where the d-pad / stick move through them, A picks and B goes back;
-   * `finished` is the finish screen, where A races again.
+   * PlayStation, Switch Pro...). Call once a frame.
+   *
+   * - `menu`: the music select, where the d-pad / stick move through it, A picks and B goes back.
+   * - `finished`: the finish screen, where A races again.
+   * - `ui`: the on-screen cursor is open (see PadUi). The d-pad / stick move it, A presses
+   *   the button under it, B or View closes it, and nothing drives the car.
    *
    * Racing: left stick (analog) or d-pad steer, RT or A gas, LT or X brake, RB, LB or B drift.
-   * Start is Enter (restart, race again), View / Select toggles the autopilot.
+   * Start is Enter (restart, race again), View opens the cursor, L3 toggles the autopilot.
    */
-  pollGamepads(menu: boolean, finished = false): void {
+  pollGamepads(menu: boolean, finished = false, ui = false): void {
     const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : [];
     let gp: Gamepad | null = null;
     for (const p of pads) {
@@ -192,26 +197,38 @@ export class InputController {
     // New presses: buttons 0-17, then the stick pushed left, right, up, down (menus)
     const now = [...Array.from({ length: 18 }, (_, i) => held(i)), lx < -0.6, lx > 0.6, ly < -0.6, ly > 0.6];
     const pressedNow = (i: number): boolean => now[i] && !this.padWas[i];
-    if (menu) {
-      if (pressedNow(14) || pressedNow(18)) this.callbacks.onMenu?.('left');
-      if (pressedNow(15) || pressedNow(19)) this.callbacks.onMenu?.('right');
-      if (pressedNow(12) || pressedNow(20)) this.callbacks.onMenu?.('up');
-      if (pressedNow(13) || pressedNow(21)) this.callbacks.onMenu?.('down');
-      if (pressedNow(0)) this.callbacks.onRestart?.();
-      if (pressedNow(1)) this.callbacks.onBack?.();
+    const dirs: Array<[number, number, 'left' | 'right' | 'up' | 'down']> = [
+      [14, 18, 'left'],
+      [15, 19, 'right'],
+      [12, 20, 'up'],
+      [13, 21, 'down'],
+    ];
+    if (ui) {
+      for (const [b, s, d] of dirs) if (pressedNow(b) || pressedNow(s)) this.callbacks.onPadUi?.(d);
+      if (pressedNow(0)) this.callbacks.onPadUi?.('select');
+      if (pressedNow(1)) this.callbacks.onPadUi?.('back');
+      if (pressedNow(8)) this.callbacks.onPadUi?.('toggle');
+    } else {
+      if (menu) {
+        for (const [b, s, d] of dirs) if (pressedNow(b) || pressedNow(s)) this.callbacks.onMenu?.(d);
+        if (pressedNow(0)) this.callbacks.onRestart?.();
+        if (pressedNow(1)) this.callbacks.onBack?.();
+      }
+      // A on the finish screen races again, like Enter
+      if (pressedNow(9) || (finished && pressedNow(0))) this.callbacks.onRestart?.();
+      if (pressedNow(8)) this.callbacks.onPadUi?.('toggle');
+      if (pressedNow(10)) this.callbacks.onToggleAutopilot?.();
     }
-    // A on the finish screen races again, like Enter
-    if (pressedNow(9) || (finished && pressedNow(0))) this.callbacks.onRestart?.();
-    if (pressedNow(8)) this.callbacks.onToggleAutopilot?.();
     this.padWas = now;
 
-    // Held controls (not on the menus, where the same buttons pick and go back)
-    pad.gas = !menu && (held(7) || held(0));
-    pad.brake = !menu && (held(6) || held(2));
-    pad.drift = !menu && (held(5) || held(4) || held(1));
-    pad.left = !menu && (dpadLeft || stick < -0.5);
-    pad.right = !menu && (dpadRight || stick > 0.5);
-    this.state.steerAxis = menu || dpadLeft || dpadRight ? 0 : stick;
+    // Held controls (not on the menus or with the cursor open, where the same buttons pick and go back)
+    const drive = !menu && !ui;
+    pad.gas = drive && (held(7) || held(0));
+    pad.brake = drive && (held(6) || held(2));
+    pad.drift = drive && (held(5) || held(4) || held(1));
+    pad.left = drive && (dpadLeft || stick < -0.5);
+    pad.right = drive && (dpadRight || stick > 0.5);
+    this.state.steerAxis = !drive || dpadLeft || dpadRight ? 0 : stick;
     this.syncState();
   }
 

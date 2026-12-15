@@ -9,7 +9,7 @@
  */
 import './gallery.css';
 import { buildSpriteAtlas } from '../assets/sprites';
-import { CAR_MAX_YAW_RAD, TRAFFIC_PAINTS, type CarSpriteSet } from '../assets/carSprite';
+import { TRAFFIC_PAINTS, type CarSpriteSet } from '../assets/carSprite';
 import { allZoneIds, buildDemoTrack, zoneInfo, type ZoneId } from '../engine/track';
 import { ALL_ROUTES, ROUTE_NAMES } from '../engine/route';
 import type { RoadsideSpriteKind, RouteId, SpriteAtlas } from '../types';
@@ -251,7 +251,7 @@ function biomePage(main: HTMLElement, use: BiomeUse): void {
 
 function carSet(main: HTMLElement, title: string, id: string, set: CarSpriteSet): void {
   const mid = (set.count - 1) / 2;
-  const step = ((CAR_MAX_YAW_RAD * 2) / (set.count - 1) / Math.PI) * 180;
+  const step = ((set.maxYawRad * 2) / (set.count - 1) / Math.PI) * 180;
   const frames: Asset[] = set.frames.map((pair, i) => ({
     ref: `car.${id}.y${String(i).padStart(2, '0')}`,
     image: pair[settings.wheel],

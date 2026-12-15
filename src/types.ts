@@ -346,9 +346,17 @@ export interface GameState {
   steerAmount: number;
   /** Active drift lock direction (-1 = drifting left, 0 = grip, +1 = drifting right) */
   driftDir: -1 | 0 | 1;
-  /** Visual tail-out slip angle (-1..+1) */
+  /** Tail-out slip angle while drifting (-1..+1 of the player car's 42° frames) */
   driftAngle: number;
-  /** Spring-smoothed car body yaw (-1..+1 -> -28°..+28°) for accurate 3D rotation */
+  /** True when the drift was started with a brake tap (it holds until you counter-steer) */
+  driftByBrake: boolean;
+  /** Seconds since the brake was last pressed (a tap and steer starts a drift) */
+  brakeTapAge: number;
+  /** Brake held last frame, for spotting a fresh press */
+  brakeWasHeld: boolean;
+  /** How long the player has been counter-steering a brake drift (long enough ends it) */
+  counterSteerTime: number;
+  /** Spring-smoothed car body yaw (-1..+1 -> -42°..+42°) for accurate 3D rotation */
   visualYaw: number;
   /** Angular velocity for natural chassis settle out of drifts */
   visualYawVel: number;

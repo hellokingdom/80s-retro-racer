@@ -47,14 +47,72 @@ export const CENTRIFUGAL_FORCE = 1.0;
 /** Sideways speed at full lock (road half-widths per second, at top speed) */
 export const STEER_SPEED = 3.0;
 
-/** Arcade drifting & mini-turbo tuning (Mario Kart style) */
+/**
+ * Arcade drifting, after OutRun 2 (tap the brake and steer to throw the car sideways, then
+ * steer to hold the angle) with Mario Kart's mini-turbo on the way out.
+ *
+ * Start a drift at speed by steering with the drift button held, or by tapping the brake and
+ * steering within DRIFT_BRAKE_TAP_WINDOW. A button drift lasts while the button is held; a
+ * brake drift lasts until you counter-steer for DRIFT_COUNTER_EXIT seconds.
+ *
+ * With the button held, counter-steering hard flicks the drift the other way, keeping the
+ * charge, so S-bends chain into one long drift.
+ *
+ * In the drift, steering sets the slip angle and the line together: steer into the bend for
+ * a deep angle and a tighter line, let go to hold about DRIFT_NEUTRAL_ANGLE and the line, or
+ * counter-steer to straighten up and run wide. The slide cancels most of the bend's outward
+ * push, so a drift takes bends flat out that grip can only take by braking.
+ */
 export const DRIFT_MIN_SPEED_RATIO = 0.42;
+/** Steering needed to start a drift */
+export const DRIFT_ENTRY_STEER = 0.3;
+/** A brake press this recent (seconds) plus steering starts a drift */
+export const DRIFT_BRAKE_TAP_WINDOW = 0.35;
+/** Counter-steering a brake drift this long (seconds) ends it */
+export const DRIFT_COUNTER_EXIT = 0.18;
+/** Slip angle (share of the car's 42° frames) with the steering centred, at full lock in, and at full counter */
+export const DRIFT_NEUTRAL_ANGLE = 0.6;
+export const DRIFT_MAX_ANGLE = 1.0;
+export const DRIFT_MIN_ANGLE = 0.2;
+/** Sideways speed at full lock into a drift, as a multiple of STEER_SPEED */
 export const DRIFT_STEER_MULT = 1.38;
 /** Drifting cancels most of the outward push, so a drift holds a line grip can't */
-export const DRIFT_CENTRIFUGAL_MULT = 0.3;
-export const DRIFT_DRAG = -MAX_SPEED / 18; // Slight speed scrub while sliding
-/** Charge per second (scaled 0.65x neutral to 1.3x steering into the drift) */
-export const DRIFT_CHARGE_RATE = 0.6;
+export const DRIFT_CENTRIFUGAL_MULT = 0.15;
+/** Speed scrubbed at full angle (only the part past the neutral angle drags) */
+export const DRIFT_DRAG = -MAX_SPEED / 14;
+/**
+ * Charge per second (scaled 0.65x neutral to 1.3x steering into the drift). Bends at full
+ * speed last well under a second, so the first level comes in about half a second.
+ */
+export const DRIFT_CHARGE_RATE = 1.1;
+/** Counter-steering a button drift this hard for this long flicks it the other way, charge kept (a shorter tap just runs wide) */
+export const DRIFT_SWITCH_STEER = 0.6;
+export const DRIFT_SWITCH_TIME = 0.25;
+/** Groove for releasing a drift at each mini-turbo level (feeds the score tiers) */
+export const DRIFT_GROOVE = [4, 8, 14] as const;
+
+/**
+ * Line through a drift for a steering input into it (-1 full counter .. +1 full lock in):
+ * +1 = tightest, 0 = hold, below 0 = run wide.
+ */
+export function driftLine(intoDrift: number): number {
+  return intoDrift >= 0 ? intoDrift : intoDrift * 1.1;
+}
+
+/** Slip angle for a steering input into the drift (-1..+1) */
+export function driftTargetAngle(intoDrift: number): number {
+  return intoDrift >= 0
+    ? DRIFT_NEUTRAL_ANGLE + (DRIFT_MAX_ANGLE - DRIFT_NEUTRAL_ANGLE) * intoDrift
+    : DRIFT_NEUTRAL_ANGLE + (DRIFT_NEUTRAL_ANGLE - DRIFT_MIN_ANGLE) * intoDrift;
+}
+
+/**
+ * The player car's frames go out to 42°, traffic's to 28°. In grip the body turns as it
+ * always did, so grip yaw is scaled down to the wider frames by this.
+ */
+export const GRIP_YAW_SCALE = 28 / 42;
+/** Screen pixels the car shifts sideways at full yaw (the tail swings out in a drift) */
+export const CAR_YAW_SHIFT = 45;
 /**
  * Mini-turbo levels, like Mario Kart's blue / orange / pink sparks: hold the drift longer
  * (and steer into it to charge faster) for a longer boost on release.

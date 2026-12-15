@@ -17,6 +17,7 @@ import {
   CAMERA_DEPTH,
   CAMERA_HEIGHT,
   CAR_HEIGHT_SCALE,
+  CAR_YAW_SHIFT,
   CAR_WIDTH_SCALE,
   COUNTDOWN_SECONDS,
   DRAW_DISTANCE,
@@ -1239,7 +1240,7 @@ function renderHeadlights(
     ctx.globalCompositeOperation = 'source-over'
     return
   }
-  const carCentreX = Math.round(SCREEN_WIDTH / 2 - (car.width * CAR_WIDTH_SCALE) / 2 + state.visualYaw * 30) +
+  const carCentreX = Math.round(SCREEN_WIDTH / 2 - (car.width * CAR_WIDTH_SCALE) / 2 + state.visualYaw * CAR_YAW_SHIFT) +
     (car.width * CAR_WIDTH_SCALE) / 2
   const centreOffset = (carCentreX - start.x) / start.w
   // Where the night grade is lifted (see renderColourGrade): from the car's roof line out
@@ -2234,7 +2235,7 @@ function renderPlayerCar(
   const car = sprites.car.frames[frameIdx][wheelFrame]
   const anchors = sprites.car.anchors[frameIdx]
 
-  const driftScreenShift = state.visualYaw * 30
+  const driftScreenShift = state.visualYaw * CAR_YAW_SHIFT
   const carDrawW = car.width * CAR_WIDTH_SCALE
   const carX = Math.round(SCREEN_WIDTH / 2 - carDrawW / 2 + driftScreenShift)
   const carDrawH = car.height * CAR_HEIGHT_SCALE
@@ -3073,11 +3074,11 @@ function renderHud(
   if (!state.autopilot && state.phase === 'racing' && state.speed < 200) {
     if (Math.floor(state.time * 2.5) % 2 === 0) {
       ctx.fillStyle = 'rgba(10, 6, 22, 0.74)'
-      ctx.fillRect(SCREEN_WIDTH / 2 - 210, SCREEN_HEIGHT / 2 - 40, 420, 44)
+      ctx.fillRect(SCREEN_WIDTH / 2 - 270, SCREEN_HEIGHT / 2 - 40, 540, 44)
       ctx.fillStyle = '#ffe96b'
       ctx.textAlign = 'center'
       ctx.fillText(
-        state.touchControls ? 'HOLD GAS  •  DRIFT IN BENDS' : 'HOLD ↑/W GAS  •  SPACE DRIFT',
+        state.touchControls ? 'HOLD GAS  •  TAP BRAKE + STEER TO DRIFT' : 'HOLD ↑ GAS  •  TAP ↓ + STEER TO DRIFT',
         SCREEN_WIDTH / 2,
         SCREEN_HEIGHT / 2 - 18,
       )

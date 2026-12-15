@@ -70,6 +70,15 @@ export function scorePerfectBeat(state: GameState): number {
   return points;
 }
 
+/** Scores releasing a drift at a mini-turbo level (1..3): groove and points, with the "+N" pop-up. */
+export function scoreDrift(state: GameState, groove: number): void {
+  const points = groove * POINTS_PER_GROOVE * tierMultiplier(state);
+  state.score += points;
+  state.lastPickupPoints = points;
+  state.lastPickupAge = 0;
+  addGroove(state, groove);
+}
+
 /** Fills the groove meter, moving up a tier when it's full (HYPER doesn't need groove). */
 function addGroove(state: GameState, groove: number): void {
   if (isHyper(state)) return;

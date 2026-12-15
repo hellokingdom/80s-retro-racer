@@ -22,6 +22,12 @@ export const CAR_CANVAS_WIDTH = 340;
 export const CAR_CANVAS_HEIGHT = 172;
 export const CAR_YAW_STEPS = 17; // -28° to +28° in crisp 3.5° steps
 export const CAR_MAX_YAW_RAD = (28 * Math.PI) / 180;
+/**
+ * The player's car turns further, so a drift can swing the tail right out. Same 3.5° steps
+ * as traffic, out to 42° (traffic never needs more than 28°, so it keeps fewer frames).
+ */
+export const PLAYER_YAW_STEPS = 25;
+export const PLAYER_MAX_YAW_RAD = (42 * Math.PI) / 180;
 
 export interface Vec3 {
   x: number;
@@ -1124,14 +1130,18 @@ function renderCarAngle(
   };
 }
 
-/** Pre-bakes all 17 smooth 3D yaw angles × 2 wheel tread frames once at startup */
-export function buildCarSpriteSet(camZ = PLAYER_CAR_CAM_Z): CarSpriteSet {
+/** Pre-bakes every 3D yaw angle × 2 wheel tread frames once at startup */
+export function buildCarSpriteSet(
+  camZ = PLAYER_CAR_CAM_Z,
+  steps = CAR_YAW_STEPS,
+  maxYawRad = CAR_MAX_YAW_RAD,
+): CarSpriteSet {
   const frames: Array<[HTMLCanvasElement, HTMLCanvasElement]> = [];
   const anchors: CarAnchors[] = [];
 
-  for (let i = 0; i < CAR_YAW_STEPS; i++) {
-    const t = (i / (CAR_YAW_STEPS - 1)) * 2 - 1; // -1..+1
-    const yawRad = t * CAR_MAX_YAW_RAD;
+  for (let i = 0; i < steps; i++) {
+    const t = (i / (steps - 1)) * 2 - 1; // -1..+1
+    const yawRad = t * maxYawRad;
     const f0 = renderCarAngle(yawRad, 0, camZ);
     const f1 = renderCarAngle(yawRad, 1, camZ);
     frames.push([f0.canvas, f1.canvas]);
@@ -1139,8 +1149,8 @@ export function buildCarSpriteSet(camZ = PLAYER_CAR_CAM_Z): CarSpriteSet {
   }
 
   return {
-    count: CAR_YAW_STEPS,
-    maxYawRad: CAR_MAX_YAW_RAD,
+    count: steps,
+    maxYawRad,
     frames,
     anchors,
   };

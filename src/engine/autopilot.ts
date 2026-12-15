@@ -109,8 +109,10 @@ export function computeAutopilot(state: GameState, track: Track): AutopilotComma
 
   let steer: number;
   if (drifting) {
-    const gain = STEER_SPEED * DRIFT_STEER_MULT * speedFactor;
-    steer = (needed / gain - 0.55 * state.driftDir) / 0.72;
+    // Invert driftLine: line = steer into the drift (x1.1 when counter-steering)
+    const gain = STEER_SPEED * DRIFT_STEER_MULT * Math.max(0.05, speedFactor);
+    const line = (needed / gain) * state.driftDir;
+    steer = (line >= 0 ? line : line / 1.1) * state.driftDir;
   } else {
     steer = needed / (STEER_SPEED * speedFactor);
   }

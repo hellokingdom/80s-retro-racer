@@ -339,8 +339,13 @@ body {
 
   /* Playing with a controller: everything but the SHOW button goes */
   .touch-controls[data-hidden] .touch-pad,
-  .touch-controls[data-hidden] .touch-utility > :not(#touch-toggle) {
+  .touch-controls[data-hidden]:not([data-pad-ui]) .touch-utility > :not(#touch-toggle) {
     display: none !important;
+  }
+
+  /* The controller cursor is open: show the utility buttons at full strength so it can pick them */
+  .touch-controls[data-pad-ui] .touch-utility {
+    opacity: 1;
   }
 
   .touch-utility {
@@ -527,4 +532,12 @@ body {
     padding: 0 0.4rem;
     font-size: 0.65rem;
   }
+}
+
+/* The controller cursor (see padUi.ts): a glowing ring round the button it's on */
+.pad-focus {
+  outline: 3px solid #2cf6ff !important;
+  outline-offset: 3px;
+  box-shadow: 0 0 14px rgba(44, 246, 255, 0.8) !important;
+  border-radius: 6px;
 }

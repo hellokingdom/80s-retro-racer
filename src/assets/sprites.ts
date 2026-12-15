@@ -1,6 +1,14 @@
 import type { CollectibleKind, RoadsideSpriteKind, SpriteAtlas } from '../types';
 import { AUTUMN_TREE_KINDS, ROAD_SPRITE_WIDTH_RATIO, SCREEN_WIDTH } from '../engine/constants';
-import { buildCarSpriteSet, buildPaintedCarSpriteSets, TRAFFIC_CAR_CAM_Z, TRAFFIC_PAINTS } from './carSprite';
+import {
+  buildCarSpriteSet,
+  buildPaintedCarSpriteSets,
+  PLAYER_CAR_CAM_Z,
+  PLAYER_MAX_YAW_RAD,
+  PLAYER_YAW_STEPS,
+  TRAFFIC_CAR_CAM_Z,
+  TRAFFIC_PAINTS,
+} from './carSprite';
 import { buildGreenPorscheSpriteSet } from './porscheSprite';
 import { createBeachHutSprite, createBeachUmbrellaSprite, createLifeguardTowerSprite, createSurfboardsSprite, createTikiBarSprite, createVolleyballNetSprite } from './sprites/beach';
 import { NEON_TOWER_COLOURS, NEON_TOWER_STYLES, createColumnSprite, createForkGantrySprite, createNeonSignSprite, createNeonTowerSprite, createStreetLightSprite } from './sprites/city';
@@ -2077,7 +2085,7 @@ export function buildSpriteAtlas(): SpriteAtlas {
     }
   }
 
-  const car = buildCarSpriteSet();
+  const car = buildCarSpriteSet(PLAYER_CAR_CAM_Z, PLAYER_YAW_STEPS, PLAYER_MAX_YAW_RAD);
   // Traffic is the same car seen from further away, in other paints
   const trafficBase = buildCarSpriteSet(TRAFFIC_CAR_CAM_Z);
 
