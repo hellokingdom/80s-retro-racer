@@ -930,6 +930,12 @@ export class PixiContext implements GpuContext {
       background: '#000000',
       preference: 'webgl', // the quad shader is GLSL only
       powerPreference: 'high-performance',
+      // No garbage collection: Pixi would free any texture, buffer or render target unused
+      // for a minute and re-upload it on next use. Biome sprite pages, spare batches and
+      // glyph pages go unused that long all the time, and on mobile the re-upload showed as
+      // sprites and text briefly turning to blocks. Everything here is made once and kept.
+      gcActive: false,
+      textureGCActive: false,
     });
     return new PixiContext(renderer, resolution);
   }
