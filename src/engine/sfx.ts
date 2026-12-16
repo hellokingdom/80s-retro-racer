@@ -1,10 +1,8 @@
 import type { CollectibleKind } from '../types';
-import yeahUrl from '../assets/voices/yeah.mp3';
 import ohYeahUrl from '../assets/voices/oh_yeah.mp3';
-import letsGoUrl from '../assets/voices/lets_go.mp3';
 import partyTimeUrl from '../assets/voices/party_time.mp3';
-import allRightUrl from '../assets/voices/all_right.mp3';
-import woohooUrl from '../assets/voices/woohoo.mp3';
+import awesomeUrl from '../assets/voices/awesome.mp3';
+import feelTheBeatUrl from '../assets/voices/feel_the_beat.mp3';
 
 /**
  * Lightweight WebAudio 80s synthwave SFX:
@@ -778,17 +776,15 @@ export function updateCarAudio(input: CarAudioInput): void {
   s.gravelGain.gain.setTargetAtTime(gravelLevel * 0.085, now, 0.04);
 }
 
-// --- Arcade Announcer Streak Vocals ("YEAH!", "LET'S GO!", "PARTY TIME!", etc.) ---
+// --- Arcade Announcer Streak Vocals ("OH YEAH!", "PARTY TIME!", "AWESOME!", "FEEL THE BEAT, BABY!") ---
 
-export type VocalCallout = 'yeah' | 'oh_yeah' | 'lets_go' | 'party_time' | 'all_right' | 'woohoo';
+export type VocalCallout = 'oh_yeah' | 'party_time' | 'awesome' | 'feel_the_beat';
 
 const VOCAL_URLS: Record<VocalCallout, string> = {
-  yeah: yeahUrl,
   oh_yeah: ohYeahUrl,
-  lets_go: letsGoUrl,
   party_time: partyTimeUrl,
-  all_right: allRightUrl,
-  woohoo: woohooUrl,
+  awesome: awesomeUrl,
+  feel_the_beat: feelTheBeatUrl,
 };
 
 const vocalRawCache = new Map<VocalCallout, Promise<ArrayBuffer | null>>();
@@ -831,7 +827,7 @@ function playDecodedVocal(ac: AudioContext, buf: AudioBuffer, priority: boolean)
   const src = ac.createBufferSource();
   src.buffer = buf;
   const gain = ac.createGain();
-  gain.gain.value = 0.52;
+  gain.gain.value = 0.65;
   src.connect(gain).connect(ac.destination);
   src.onended = () => {
     if (activeVocalSrc === src) activeVocalSrc = null;

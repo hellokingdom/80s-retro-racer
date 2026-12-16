@@ -65,6 +65,7 @@ import { collectPickups } from './engine/pickups';
 import { spawnTraffic, updateTraffic } from './engine/traffic';
 import { MicBeat } from './engine/beat';
 import { BeatClock } from './engine/beatClock';
+import { LocalTrackPlayer } from './engine/localMusic';
 import { fetchTempo } from './spotify/tempo';
 import { hasAllScopes } from './spotify/auth';
 import { createConnectScreen } from './spotify/connectScreen';
@@ -236,6 +237,7 @@ async function bootstrap(): Promise<void> {
   const spotify = new SpotifyNowPlaying();
   const spotifyReady = spotify.start();
   const musicSelect = new MusicSelect();
+  const localMusic = new LocalTrackPlayer();
 
   /** Seconds of expected pace blended into the average early in the race */
   const PACE_WARMUP = 10;
@@ -246,10 +248,12 @@ async function bootstrap(): Promise<void> {
   const toGrid = (withMusicSelect: boolean): void => {
     resetToGrid(state);
     state.traffic = spawnTraffic(track);
-  preloadVocals();
     if (withMusicSelect && spotify.signedIn) {
+      localMusic.stop();
       state.phase = 'select';
       musicSelect.open();
+    } else if (localMusic.active) {
+      localMusic.start();
     }
   };
 
@@ -295,6 +299,7 @@ async function bootstrap(): Promise<void> {
   const confirmMusic = async (): Promise<void> => {
     const picked = musicSelect.selectedTrack;
     if (!picked || !(await musicSelect.confirm()) || state.phase !== 'select') return;
+    localMusic.stop();
     const startedAt = performance.now() / 1000;
     spotify.expect(picked);
 
@@ -312,7 +317,6 @@ async function bootstrap(): Promise<void> {
     songRace = { id: picked.id, endsAt: startedAt + picked.durationMs / 1000, startedAt: null };
     resetToGrid(state);
     state.traffic = spawnTraffic(track);
-  preloadVocals();
     // The beat clock can use the song's BPM straight away
     tempoTrackId = picked.id;
     clock.setSong(musicSelect.bpmOf(picked.id));
@@ -346,14 +350,16 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  /** Race the hand-made course without changing the music */
+  /** Race the hand-made course with the built-in Pacific Mile soundtrack instead of Spotify */
   const raceWithoutSong = (): void => {
     if (track !== defaultTrack) {
       track = defaultTrack;
       state.traffic = spawnTraffic(track);
-  preloadVocals();
     }
     songRace = null;
+    localMusic.start();
+    tempoTrackId = localMusic.id;
+    clock.setSong(localMusic.bpm);
     state.phase = 'countdown';
     state.phaseTime = 0;
   };
@@ -406,6 +412,7 @@ async function bootstrap(): Promise<void> {
       raceWithoutSong();
       return;
     }
+    localMusic.stop();
     resetToGrid(state);
     state.phase = 'connect';
     connectScreen.setConnectEnabled(spotify.status !== 'not-configured');
@@ -776,14 +783,14 @@ async function bootstrap(): Promise<void> {
           // Arcade announcer callouts on note streaks & vinyl finishers
           const streak = state.pickupStreak;
           if (state.lastPickupKind === 'vinyl' && streak >= 3) {
-            playVocalCallout(['party_time', 'oh_yeah', 'yeah']);
+            playVocalCallout(['party_time', 'feel_the_beat', 'oh_yeah']);
           } else if (streak >= 5 && streak % 5 === 0) {
             if (streak >= 15) {
-              playVocalCallout(['party_time', 'lets_go', 'woohoo', 'oh_yeah']);
+              playVocalCallout(['party_time', 'feel_the_beat', 'awesome']);
             } else if (streak >= 10) {
-              playVocalCallout(['lets_go', 'oh_yeah', 'woohoo']);
+              playVocalCallout(['awesome', 'feel_the_beat', 'oh_yeah']);
             } else {
-              playVocalCallout(['yeah', 'lets_go', 'all_right']);
+              playVocalCallout(['oh_yeah', 'awesome']);
             }
           }
         }
@@ -793,9 +800,9 @@ async function bootstrap(): Promise<void> {
           if (isHyperTier) {
             playVocalCallout(['party_time'], true);
           } else if (state.boostTier === 2) {
-            playVocalCallout(['oh_yeah', 'woohoo', 'party_time'], true);
+            playVocalCallout(['feel_the_beat', 'awesome'], true);
           } else {
-            playVocalCallout(['lets_go', 'yeah'], true);
+            playVocalCallout(['oh_yeah', 'awesome'], true);
           }
         }
         if (state.stripeBumpAge === 0) {
@@ -807,17 +814,17 @@ async function bootstrap(): Promise<void> {
           ) {
             playVocalCallout(
               state.perfectStreak >= 8
-                ? ['party_time', 'oh_yeah', 'woohoo']
-                : ['yeah', 'lets_go', 'all_right'],
+                ? ['feel_the_beat', 'party_time']
+                : ['feel_the_beat', 'oh_yeah', 'awesome'],
             );
           }
         }
         // Big drift exit turbo (SUPER / ULTRA drift levels)
         if (state.phase === 'racing' && state.boostTimer > prevBoostTimer + 0.1) {
           if (state.boostDuration >= 1.5) {
-            playVocalCallout(['party_time', 'lets_go', 'woohoo']);
+            playVocalCallout(['party_time', 'awesome', 'oh_yeah']);
           } else if (state.boostDuration >= 0.95) {
-            playVocalCallout(['yeah', 'all_right', 'oh_yeah']);
+            playVocalCallout(['oh_yeah', 'awesome']);
           }
         }
       }
@@ -858,25 +865,33 @@ async function bootstrap(): Promise<void> {
     if (songRace) keepFinishWithSong(now / 1000);
 
     // --- Music beat sync ---
-    // Song tempo: look it up when the Spotify track changes
-    const trackId = spotify.track?.id ?? '';
-    if (trackId !== tempoTrackId) {
-      tempoTrackId = trackId;
-      clock.setSong(null);
-      if (trackId) {
-        fetchTempo(trackId)
-          .then((tempo) => {
-            if (tempoTrackId === trackId) clock.setSong(tempo?.bpm ?? null);
-          })
-          .catch(() => {
-            // Lookup failed (offline?): the mic or taps can still set the tempo
-          });
-      }
-    }
     const nowS = now / 1000;
-    clock.setSongStart(
-      spotify.status === 'playing' && spotify.track ? nowS - spotify.positionMs(now) / 1000 : null,
-    );
+    if (localMusic.active) {
+      if (tempoTrackId !== localMusic.id) {
+        tempoTrackId = localMusic.id;
+        clock.setSong(localMusic.bpm);
+      }
+      clock.setSongStart(localMusic.songStartSec(nowS));
+    } else {
+      // Song tempo: look it up when the Spotify track changes
+      const trackId = spotify.track?.id ?? '';
+      if (trackId !== tempoTrackId) {
+        tempoTrackId = trackId;
+        clock.setSong(null);
+        if (trackId) {
+          fetchTempo(trackId)
+            .then((tempo) => {
+              if (tempoTrackId === trackId) clock.setSong(tempo?.bpm ?? null);
+            })
+            .catch(() => {
+              // Lookup failed (offline?): the mic or taps can still set the tempo
+            });
+        }
+      }
+      clock.setSongStart(
+        spotify.status === 'playing' && spotify.track ? nowS - spotify.positionMs(now) / 1000 : null,
+      );
+    }
 
     const micBeat = mic.update(rawDt);
     if (micBeat) clock.micBeat(nowS);
@@ -929,14 +944,23 @@ async function bootstrap(): Promise<void> {
     state.micLevel = mic.level;
     state.micGate = mic.gate;
 
-    // Spotify now-playing card
+    // Now-playing card (local Pacific Mile soundtrack when Spotify is skipped, otherwise Spotify)
     const music = state.music;
-    music.status = spotify.status;
-    music.title = spotify.track?.title ?? '';
-    music.artist = spotify.track?.artist ?? '';
-    music.cover = spotify.cover;
-    music.progress = spotify.track ? spotify.positionMs(now) / Math.max(1, spotify.track.durationMs) : 0;
-    music.changedAge = (now - spotify.changedAt) / 1000;
+    if (localMusic.active) {
+      music.status = localMusic.isPlaying ? 'playing' : 'paused';
+      music.title = localMusic.title;
+      music.artist = localMusic.artist;
+      music.cover = localMusic.cover;
+      music.progress = localMusic.progress;
+      music.changedAge = (now - localMusic.changedAt) / 1000;
+    } else {
+      music.status = spotify.status;
+      music.title = spotify.track?.title ?? '';
+      music.artist = spotify.track?.artist ?? '';
+      music.cover = spotify.cover;
+      music.progress = spotify.track ? spotify.positionMs(now) / Math.max(1, spotify.track.durationMs) : 0;
+      music.changedAge = (now - spotify.changedAt) / 1000;
+    }
     music.hintAge += rawDt;
     state.select = state.phase === 'select' ? musicSelect.view() : null;
 
