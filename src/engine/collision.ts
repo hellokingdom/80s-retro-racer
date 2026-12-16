@@ -64,6 +64,36 @@ export function checkTrafficCollisions(state: GameState, track: Track): Impact {
   return null;
 }
 
+/**
+ * Checks for a stylish mid-skid near-miss past traffic on the same road.
+ * Returns the side (-1 left, +1 right) the passed car was on, or 0 if none.
+ */
+export function checkDriftNearMiss(state: GameState, track: Track): -1 | 0 | 1 {
+  if (
+    state.phase !== 'racing' ||
+    state.crash ||
+    state.ghostTimer > 0 ||
+    state.driftDir === 0 ||
+    Math.abs(state.driftAngle) < 0.34 ||
+    state.speed < MAX_SPEED * 0.45
+  ) {
+    return 0;
+  }
+  const playerZ = progressOf(track, state.routeId, state.position + PLAYER_Z);
+  for (const car of state.traffic) {
+    if (car.nearMissed || car.route !== state.routeId || !onYourRoad(state, track, car)) continue;
+    const gap = progressOf(track, car.route, car.z) - playerZ;
+    if (gap < -CAR_LENGTH * 0.9 || gap > CAR_LENGTH * 0.75) continue;
+    const dx = state.playerX - trafficCarX(track, car);
+    const absDx = Math.abs(dx);
+    if (absDx >= CAR_HALF_WIDTH * 2 && absDx <= 0.62) {
+      car.nearMissed = true;
+      return dx > 0 ? -1 : 1;
+    }
+  }
+  return 0;
+}
+
 function hit(state: GameState, car: TrafficCar, gap: number, dx: number): Impact {
   const away: -1 | 1 = dx > 0 ? 1 : dx < 0 ? -1 : Math.random() < 0.5 ? -1 : 1;
   // How far the boxes overlap along and across the road (0 = just touching, 1 = fully)
@@ -138,6 +168,7 @@ export function updateCrash(state: GameState, dt: number, forkShift: number): bo
   state.driftDir = 0;
   state.driftCharge = 0;
   state.driftDepth = 0;
+  state.driftChain = 0;
   state.brakeExitArmed = false;
   state.steerAmount = 0;
 

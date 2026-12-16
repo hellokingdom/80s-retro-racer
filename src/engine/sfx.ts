@@ -31,6 +31,13 @@ import routeDowntownUrl from '../assets/voices/route_downtown.mp3';
 import routeCausewayUrl from '../assets/voices/route_causeway.mp3';
 import routeDesertUrl from '../assets/voices/route_desert.mp3';
 import routeSurfUrl from '../assets/voices/route_surf.mp3';
+import chainDriftUrl from '../assets/voices/chain_drift.mp3';
+import doubleDriftUrl from '../assets/voices/double_drift.mp3';
+import tripleChainUrl from '../assets/voices/triple_chain.mp3';
+import closeCallUrl from '../assets/voices/close_call.mp3';
+import tooCloseUrl from '../assets/voices/too_close.mp3';
+import perfectBoostUrl from '../assets/voices/perfect_boost.mp3';
+import onBeatTurboUrl from '../assets/voices/on_beat_turbo.mp3';
 
 /**
  * Lightweight WebAudio 80s synthwave SFX:
@@ -529,6 +536,10 @@ export interface CarAudioInput {
   braking: boolean;
   /** Absolute drift slip angle (0..~0.85) */
   absDrift: number;
+  /** Sustained drift depth (0..1) — escalates tire howl and harmonic grit */
+  driftDepth: number;
+  /** Current mini-turbo charge tier (0..3) */
+  driftTier: number;
   /** True when tyres are off the tarmac */
   offRoad: boolean;
   /** True during turbo exit boost */
@@ -820,11 +831,24 @@ export function updateCarAudio(input: CarAudioInput): void {
       : 0;
   const skidLevel = Math.max(driftSlip, brakeSlip);
 
-  const f1 = 860 + Math.min(1.15, speedRatio) * 340 + Math.min(1, input.absDrift) * 240;
+  const f1 =
+    860 +
+    Math.min(1.15, speedRatio) * 320 +
+    Math.min(1, input.absDrift) * 200 +
+    Math.min(1, input.driftDepth) * 190 +
+    input.driftTier * 55;
   s.skidBp1.frequency.setTargetAtTime(f1, now, 0.03);
   s.skidBp2.frequency.setTargetAtTime(f1 * 1.88, now, 0.03);
-  s.skidBp2Gain.gain.setTargetAtTime(0.18 + driftSlip * driftSlip * 0.58, now, 0.035);
-  s.skidGain.gain.setTargetAtTime(skidLevel * 0.068, now, 0.035);
+  s.skidBp2Gain.gain.setTargetAtTime(
+    0.18 + driftSlip * driftSlip * (0.48 + Math.min(1, input.driftDepth) * 0.28 + input.driftTier * 0.08),
+    now,
+    0.035,
+  );
+  s.skidGain.gain.setTargetAtTime(
+    skidLevel * (0.062 + Math.min(1, input.driftDepth) * 0.018),
+    now,
+    0.035,
+  );
 
   // --- Off-road Gravel / Dirt Shoulder Rumble ---
   const gravelLevel =
@@ -833,6 +857,85 @@ export function updateCarAudio(input: CarAudioInput): void {
       : 0;
   s.gravelLp.frequency.setTargetAtTime(170 + Math.min(1, speedRatio) * 230, now, 0.04);
   s.gravelGain.gain.setTargetAtTime(gravelLevel * 0.085, now, 0.04);
+}
+
+/**
+ * Fiery twin-pipe exhaust backfire pop + sharp rubber chirp when whipping into a skid swap.
+ */
+export function playSkidSwapBackfire(chain: number): void {
+  const ac = audio(true);
+  if (!ac || ac.state !== 'running') return;
+  // 1. Twin exhaust bang-pop
+  tone(ac, 145, 0, 0.07, 0.055, 'sawtooth', 42);
+  tone(ac, 118, 0.048, 0.08, 0.048, 'triangle', 38);
+  noiseTick(ac, 680, 0.048, 0.055);
+  noiseTick(ac, 1150, 0.035, 0.042);
+  // 2. Crisp rising chain confirmation ping when chaining S-bends (x2+)
+  if (chain >= 2) {
+    const pitch = midiHz(72 + Math.min(12, (chain - 2) * 2));
+    rolandVoice(ac, pitch, {
+      startOffset: 0.02,
+      duration: 0.24,
+      gain: 0.03,
+      attack: 0.006,
+      filterStart: pitch * 6.5,
+      filterEnd: pitch * 2.0,
+      filterDecay: 0.16,
+      q: 3.6,
+    });
+  }
+}
+
+/**
+ * Crisp Doppler pass whoosh + sparkling arcade bonus ding for a mid-skid near-miss past traffic.
+ */
+export function playNearMissSfx(): void {
+  const ac = audio(true);
+  if (!ac || ac.state !== 'running') return;
+  const t0 = ac.currentTime;
+  const src = ac.createBufferSource();
+  src.buffer = longNoiseBuffer(ac);
+  const bp = ac.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.Q.value = 2.4;
+  bp.frequency.setValueAtTime(1400, t0);
+  bp.frequency.exponentialRampToValueAtTime(280, t0 + 0.22);
+  const amp = ac.createGain();
+  amp.gain.setValueAtTime(0.0001, t0);
+  amp.gain.linearRampToValueAtTime(0.07, t0 + 0.035);
+  amp.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.24);
+  src.connect(bp).connect(amp).connect(ac.destination);
+  src.start(t0);
+  src.stop(t0 + 0.25);
+
+  // Sparkling arcade double-ding
+  tone(ac, 880, 0.015, 0.12, 0.05, 'triangle');
+  tone(ac, 1318.51, 0.065, 0.18, 0.055, 'sine', 1340);
+}
+
+/**
+ * Lush Roland Jupiter-8 octave-fifth power stab + turbo punch for an on-beat PERFECT BOOST exit.
+ */
+export function playPerfectBoostSfx(): void {
+  const ac = audio(true);
+  if (!ac || ac.state !== 'running') return;
+  const chord = [60, 67, 72, 76, 79];
+  chord.forEach((midi, i) => {
+    const f = midiHz(midi);
+    rolandVoice(ac, f, {
+      startOffset: i * 0.012,
+      duration: 0.55,
+      gain: 0.032,
+      attack: 0.008,
+      filterStart: Math.min(6800, f * 8.5),
+      filterEnd: f * 2.2,
+      filterDecay: 0.34,
+      q: 3.8,
+      detuneCents: 10,
+      pan: (i % 2 === 0 ? -1 : 1) * 0.45,
+      subGain: i === 0 ? 0.35 : 0,
+    });
+  });
 }
 
 // --- Arcade Announcer Vocals (ElevenLabs) ---
@@ -869,7 +972,14 @@ export type VocalCallout =
   | 'route_downtown'
   | 'route_causeway'
   | 'route_desert'
-  | 'route_surf';
+  | 'route_surf'
+  | 'chain_drift'
+  | 'double_drift'
+  | 'triple_chain'
+  | 'close_call'
+  | 'too_close'
+  | 'perfect_boost'
+  | 'on_beat_turbo';
 
 const VOCAL_URLS: Record<VocalCallout, string> = {
   oh_yeah: ohYeahUrl,
@@ -904,6 +1014,13 @@ const VOCAL_URLS: Record<VocalCallout, string> = {
   route_causeway: routeCausewayUrl,
   route_desert: routeDesertUrl,
   route_surf: routeSurfUrl,
+  chain_drift: chainDriftUrl,
+  double_drift: doubleDriftUrl,
+  triple_chain: tripleChainUrl,
+  close_call: closeCallUrl,
+  too_close: tooCloseUrl,
+  perfect_boost: perfectBoostUrl,
+  on_beat_turbo: onBeatTurboUrl,
 };
 
 const ROUTE_VOCALS: Partial<Record<RouteId, VocalCallout>> = {

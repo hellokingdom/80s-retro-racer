@@ -77,14 +77,13 @@ export const DRIFT_NEUTRAL_ANGLE = 0.56;
 export const DRIFT_MAX_ANGLE = 1.0;
 export const DRIFT_MIN_ANGLE = 0.18;
 /** Sideways speed at full lock into a drift, as a multiple of STEER_SPEED */
-export const DRIFT_STEER_MULT = 1.42;
+export const DRIFT_STEER_MULT = 1.48;
 /** Drifting cancels most of the outward push, so a drift holds a line grip can't */
-export const DRIFT_CENTRIFUGAL_MULT = 0.15;
-/** Speed scrubbed at full angle (only the part past the neutral angle drags) */
-export const DRIFT_DRAG = -MAX_SPEED / 14;
+export const DRIFT_CENTRIFUGAL_MULT = 0.14;
+/** Speed scrubbed at deep inward lock (neutral and counter-steer shed drag cleanly) */
+export const DRIFT_DRAG = -MAX_SPEED / 15;
 /**
- * Charge per second (scaled 0.65x neutral to 1.3x steering into the drift). Bends at full
- * speed last well under a second, so the first level comes in about half a second.
+ * Charge per second (peaks in the 70-95% slip sweet spot).
  */
 export const DRIFT_CHARGE_RATE = 1.1;
 /** Counter-steering a button drift this hard for this long flicks it the other way, charge kept (a shorter tap just runs wide) */
@@ -92,13 +91,15 @@ export const DRIFT_SWITCH_STEER = 0.55;
 export const DRIFT_SWITCH_TIME = 0.18;
 /** Groove for releasing a drift at each mini-turbo level (feeds the score tiers) */
 export const DRIFT_GROOVE = [4, 8, 14] as const;
+/** Timing window (seconds from nearest beat) for an on-beat PERFECT BOOST drift release */
+export const PERFECT_BOOST_WINDOW = 0.125;
 
 /**
  * Line through a drift for a steering input into it (-1 full counter .. +1 full lock in):
- * +1 = tightest, 0 = hold, below 0 = run wide.
+ * +1 = tightest hairpin bite, 0 = hold, below 0 = smooth wide line-surfing around traffic.
  */
 export function driftLine(intoDrift: number): number {
-  return intoDrift >= 0 ? intoDrift : intoDrift * 1.15;
+  return intoDrift >= 0 ? intoDrift * (1 + 0.12 * intoDrift) : intoDrift * 1.25;
 }
 
 /** Slip angle for a steering input into the drift (-1..+1), deepening the longer you hold the skid */

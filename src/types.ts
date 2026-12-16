@@ -261,6 +261,8 @@ export interface TrafficCar {
   paint: number;
   /** Still in front of you (used to count overtakes) */
   ahead: boolean;
+  /** Already awarded a mid-skid near-miss bonus on this pass */
+  nearMissed?: boolean;
 }
 
 /**
@@ -361,6 +363,26 @@ export interface GameState {
   brakeExitArmed: boolean;
   /** Sustained drift depth (0..1): grows the longer you hold a skid, pulling the car deeper into the track */
   driftDepth: number;
+  /** Consecutive skid swaps chained in the current drift (1 = initial drift, 2+ = S-bend chain) */
+  driftChain: number;
+  /** Seconds since last skid-swap twin exhaust backfire flash */
+  driftBackfireAge: number;
+  /** Smooth horizon/camera roll angle (radians) leaning into deep skids */
+  cameraRoll: number;
+  /** Smooth camera zoom punch (1.0 normal, subtle pull on deep skid, punch forward on turbo exit) */
+  cameraZoom: number;
+  /** Seconds since last mid-skid near-miss bonus */
+  nearMissAge: number;
+  /** Side (-1 left, +1 right) the near-missed traffic car passed on */
+  nearMissSide: -1 | 0 | 1;
+  /** Seconds since last on-beat PERFECT BOOST drift release */
+  perfectBoostAge: number;
+  /** Short arcade callout shown near the car (CHAIN x2!, CLOSE CALL!, PERFECT BOOST!) */
+  driftCalloutText: string;
+  /** Colour palette hint for the drift callout */
+  driftCalloutKind: 'chain' | 'nearMiss' | 'perfectBoost';
+  /** Seconds since the drift callout triggered */
+  driftCalloutAge: number;
   /** Spring-smoothed car body yaw (-1..+1 -> -42°..+42°) for accurate 3D rotation */
   visualYaw: number;
   /** Angular velocity for natural chassis settle out of drifts */

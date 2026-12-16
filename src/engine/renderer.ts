@@ -116,6 +116,21 @@ export function renderFrame(
   for (let i = 0; i < 3; i++) hazeRgb[i] = lerp(hazeRgb[i], OVERCAST_LOW[i], weather.wet)
   const gpu = ctx as Partial<GpuContext>
   gpu.setScreenFx?.(weather.heat, SCREEN_HEIGHT * 0.5 + horizonShift, state.time)
+  // Subtle OutRun 2 horizon camera roll on deep skids + forward zoom punch on turbo exit
+  // Applied to the 3D world only so the arcade HUD stays rock-steady and razor-sharp.
+  const roll = state.cameraRoll
+  const camZoom = state.cameraZoom
+  const useCamFx = Math.abs(roll) > 0.0005 || Math.abs(camZoom - 1) > 0.0005
+  if (useCamFx) {
+    const overscan = 1 + Math.abs(roll) * 1.15
+    const totalZoom = Math.max(overscan, camZoom * overscan)
+    ctx.save()
+    ctx.translate(SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2)
+    if (Math.abs(roll) > 0.0005) ctx.rotate(roll)
+    ctx.scale(totalZoom, totalZoom)
+    ctx.translate(-SCREEN_WIDTH / 2, -SCREEN_HEIGHT / 2)
+  }
+
   // Forest fog swallows the backdrop first: it's the farthest thing there is
   setDistanceFog(ctx, state, Infinity)
   renderBackdrop(ctx, sprites, state, horizonShift, atmosphere)
@@ -348,6 +363,10 @@ export function renderFrame(
 
   // Day/night colour grade over the whole scene (HUD stays unaffected), lifted where the headlights reach
   renderColourGrade(ctx, atmosphere, chosen)
+  if (useCamFx) ctx.restore()
+
+  // Floating arcade skid callouts (CHAIN X2!, CLOSE CALL!, PERFECT BOOST!)
+  renderDriftCallout(ctx, state)
 
   // 6. Retro Arcade HUD (floating SEGA OutRun style), minimap, race overlays
   renderHud(ctx, state, baseSegment.zoneName, (track.depth[state.routeId] ?? 0) + 1)
@@ -2815,18 +2834,61 @@ function renderPlayerCar(
 
   // Twin neon afterburner exhaust flames locked to rotated 3D quad exhaust tips
   if (state.boostTimer > 0) {
-    const flicker = 14 + (Math.floor(state.time * 42) % 3) * 6
+    const perfectFlare = state.perfectBoostAge < 0.65 ? 8 : 0
+    const flicker = 14 + perfectFlare + (Math.floor(state.time * 42) % 3) * 6
     for (const ex of anchors.exhausts) {
       const fx = Math.round(carX + ex.x * scaleX)
       const fy = Math.round(carY + ex.y * scaleY)
-      ctx.fillStyle = '#2cf6ff'
+      ctx.fillStyle = perfectFlare > 0 ? '#ffe96b' : '#2cf6ff'
       ctx.fillRect(fx - 9, fy, 18, flicker)
       ctx.fillStyle = '#ff2a85'
       ctx.fillRect(fx - 6, fy + 3, 12, Math.max(6, flicker - 4))
       ctx.fillStyle = '#fff5a3'
       ctx.fillRect(fx - 3, fy, 6, Math.max(4, flicker - 8))
     }
+  } else if (state.driftBackfireAge < 0.22) {
+    // Fiery twin-pipe exhaust backfire pop on skid-direction swaps
+    const t = 1 - state.driftBackfireAge / 0.22
+    const popH = Math.max(6, Math.round((18 + (Math.floor(state.time * 60) % 2) * 8) * t))
+    const popW = Math.max(6, Math.round(14 * t))
+    ctx.globalCompositeOperation = 'lighter'
+    for (const ex of anchors.exhausts) {
+      const fx = Math.round(carX + ex.x * scaleX)
+      const fy = Math.round(carY + ex.y * scaleY)
+      ctx.fillStyle = `rgba(255, 110, 30, ${(0.85 * t).toFixed(3)})`
+      ctx.fillRect(fx - Math.round(popW * 0.7), fy - 1, Math.round(popW * 1.4), popH)
+      ctx.fillStyle = `rgba(255, 240, 140, ${(0.95 * t).toFixed(3)})`
+      ctx.fillRect(fx - Math.round(popW * 0.4), fy, Math.round(popW * 0.8), Math.max(4, Math.round(popH * 0.65)))
+    }
+    ctx.globalCompositeOperation = 'source-over'
   }
+}
+
+/** Crisp arcade floating callout over the Ferrari for skid chains, near-misses, and on-beat boosts */
+function renderDriftCallout(ctx: DrawContext, state: GameState): void {
+  if (state.driftCalloutAge >= 1.15 || !state.driftCalloutText || state.phase !== 'racing') return
+  const t = state.driftCalloutAge / 1.15
+  const alpha = t < 0.14 ? t / 0.14 : t > 0.72 ? (1 - t) / 0.28 : 1
+  const pop = t < 0.18 ? 1.28 - (t / 0.18) * 0.28 : 1.0
+  const place = playerCarPlacement(state.visualYaw, state.driftDepth, CAR_CANVAS_WIDTH, CAR_CANVAS_HEIGHT)
+  const cx = Math.round(place.x + place.w / 2)
+  const cy = Math.round(place.groundY - 22 - t * 34)
+  const flash = Math.floor(state.time * 16) % 2 === 0
+  const pal: HudPalette =
+    state.driftCalloutKind === 'perfectBoost'
+      ? flash
+        ? 'gold'
+        : 'pink'
+      : state.driftCalloutKind === 'nearMiss'
+        ? flash
+          ? 'cyan'
+          : 'gold'
+        : flash
+          ? 'orange'
+          : 'gold'
+  ctx.globalAlpha = clamp(alpha, 0, 1)
+  drawArcadeText(ctx, state.driftCalloutText, cx, cy, pal, 0.92 * pop, 'center')
+  ctx.globalAlpha = 1
 }
 
 /** Soft red glow sprite for the tail lights, made once */
@@ -3595,12 +3657,14 @@ function renderHud(
       const level = driftLevel(ratio)
       const colour = level > 0 ? DRIFT_LEVELS[level - 1].colour : '#d8d4f0'
       drawMiniChromeBar(ctx, gx, gy, gw, 12, ratio, colour, DRIFT_TICKS)
+      const baseLabel = level > 0 ? DRIFT_LEVELS[level - 1].name : 'DRIFT'
+      const driftLabel = state.driftChain >= 2 ? `${baseLabel} X${state.driftChain}` : baseLabel
       drawArcadeText(
         ctx,
-        level > 0 ? DRIFT_LEVELS[level - 1].name : 'DRIFT',
+        driftLabel,
         gx + gw / 2,
         gy + 17,
-        level > 0 ? DRIFT_PALETTES[level - 1] : 'white',
+        level > 0 ? DRIFT_PALETTES[level - 1] : state.driftChain >= 2 ? 'gold' : 'white',
         0.72,
         'center',
       )
