@@ -111,8 +111,11 @@ export function driftTargetAngle(intoDrift: number): number {
  * always did, so grip yaw is scaled down to the wider frames by this.
  */
 export const GRIP_YAW_SCALE = 28 / 42;
-/** Screen pixels the car shifts sideways at full yaw (the tail swings out in a drift) */
-export const CAR_YAW_SHIFT = 45;
+/** Screen pixels the car shifts sideways (opposite yaw) at full drift so its nose aims into the corner */
+export const CAR_YAW_SHIFT = 44;
+/** Perspective pull-back during a drift: shrinks car slightly and moves it deeper into the road */
+export const CAR_DRIFT_DEPTH_SCALE = 0.12;
+export const CAR_DRIFT_DEPTH_Y = 26;
 /**
  * Mini-turbo levels, like Mario Kart's blue / orange / pink sparks: hold the drift longer
  * (and steer into it to charge faster) for a longer boost on release.
@@ -145,6 +148,31 @@ export const NIGHT_BY = 0.95;
  */
 export const CAR_WIDTH_SCALE = 0.9;
 export const CAR_HEIGHT_SCALE = CAR_WIDTH_SCALE;
+
+/**
+ * Screen placement of the player car for a given visual yaw (-1..+1):
+ * - Shifts opposite the turn direction (OutRun 2 chase-cam offset) so drifting right
+ *   puts the car slightly left of centre with its nose aimed inward into the apex.
+ * - Pulls deeper into the road (smaller scale + higher Y in perspective lockstep) as
+ *   yaw increases, compensating for the wider 3/4 side silhouette during a drift.
+ */
+export function playerCarPlacement(
+  visualYaw: number,
+  spriteW: number,
+  spriteH: number,
+): { x: number; groundY: number; w: number; h: number; scaleX: number; scaleY: number } {
+  const absYaw = Math.min(1, Math.abs(visualYaw));
+  const depth = absYaw * absYaw * 0.65 + absYaw * 0.35;
+  const zoom = 1 - depth * CAR_DRIFT_DEPTH_SCALE;
+  const scaleX = CAR_WIDTH_SCALE * zoom;
+  const scaleY = CAR_HEIGHT_SCALE * zoom;
+  const w = spriteW * scaleX;
+  const h = spriteH * scaleY;
+  const shiftX = -visualYaw * CAR_YAW_SHIFT;
+  const x = Math.round(SCREEN_WIDTH / 2 - w / 2 + shiftX);
+  const groundY = Math.round(SCREEN_HEIGHT - h + 8 - depth * CAR_DRIFT_DEPTH_Y);
+  return { x, groundY, w, h, scaleX, scaleY };
+}
 
 /**
  * Fork: at full split the two roads' centre lines sit this many road-half-widths either

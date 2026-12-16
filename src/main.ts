@@ -14,13 +14,10 @@ import {
   BOOST_ACCEL,
   BOOST_MAX_SPEED,
   BRAKING,
-  CAR_HEIGHT_SCALE,
-  CAR_WIDTH_SCALE,
   CENTRIFUGAL_FORCE,
   COUNTDOWN_SECONDS,
   DECEL,
   DRAW_DISTANCE,
-  CAR_YAW_SHIFT,
   DRIFT_BRAKE_TAP_WINDOW,
   DRIFT_COUNTER_EXIT,
   DRIFT_ENTRY_STEER,
@@ -45,6 +42,7 @@ import {
   MAX_SPEED,
   OFF_ROAD_DECEL,
   OFF_ROAD_LIMIT,
+  playerCarPlacement,
   SCREEN_HEIGHT,
   SCREEN_WIDTH,
   SEGMENT_LENGTH,
@@ -1064,7 +1062,7 @@ function stepSimulation(
   updateScore(state, dt);
 
   // --- 8. Update Drift Smoke, Sparks, Off-Road Dust & Skid Marks ---
-  updateDriftEffects(state, sprites, dt, offRoad, activeSpeedFactor);
+  updateDriftEffects(state, sprites, dt, offRoad, activeSpeedFactor, currentSegment.curve);
 }
 
 /** Sparks and smoke where the car hit: a big burst for a crash, a few sparks for a bump. */
@@ -1172,28 +1170,34 @@ function updateDriftEffects(
   dt: number,
   offRoad: boolean,
   speedRatio: number,
+  roadCurve: number,
 ): void {
   const frameIdx = yawToFrameIndex(state.visualYaw, sprites.car.count);
   const anchors = sprites.car.anchors[frameIdx];
-  const driftScreenShift = state.visualYaw * CAR_YAW_SHIFT;
-  const carLeft = SCREEN_WIDTH / 2 - (CAR_CANVAS_WIDTH * CAR_WIDTH_SCALE) / 2 + driftScreenShift;
-  const carTop = SCREEN_HEIGHT - CAR_CANVAS_HEIGHT * CAR_HEIGHT_SCALE + 8;
+  const place = playerCarPlacement(state.visualYaw, CAR_CANVAS_WIDTH, CAR_CANVAS_HEIGHT);
 
-  const leftWheelX = carLeft + anchors.leftTire.x * CAR_WIDTH_SCALE;
-  const leftWheelY = carTop + anchors.leftTire.y * CAR_HEIGHT_SCALE;
-  const rightWheelX = carLeft + anchors.rightTire.x * CAR_WIDTH_SCALE;
-  const rightWheelY = carTop + anchors.rightTire.y * CAR_HEIGHT_SCALE;
-  const wheelY = (leftWheelY + rightWheelY) / 2;
+  const leftWheelX = place.x + anchors.leftTire.x * place.scaleX;
+  const leftWheelY = place.groundY + anchors.leftTire.y * place.scaleY;
+  const rightWheelX = place.x + anchors.rightTire.x * place.scaleX;
+  const rightWheelY = place.groundY + anchors.rightTire.y * place.scaleY;
 
   updateLightStreaks(state, leftWheelX, leftWheelY, rightWheelX, rightWheelY, dt, speedRatio);
 
+  const horizonY = SCREEN_HEIGHT * 0.48;
+  const cx = SCREEN_WIDTH / 2;
+  const baseDy = (230 + speedRatio * 360) * dt;
+  const lateralSweep = (state.lateralVelocity * 38 + roadCurve * speedRatio * 26) * dt;
   for (let i = state.skidMarks.length - 1; i >= 0; i--) {
     const mark = state.skidMarks[i];
-    mark.y += (230 + speedRatio * 360) * dt;
-    mark.x1 -= state.lateralVelocity * 36 * dt;
-    mark.x2 -= state.lateralVelocity * 36 * dt;
-    mark.alpha -= dt * 2.4;
-    if (mark.alpha <= 0 || mark.y > SCREEN_HEIGHT + 8) {
+    // Perspective expansion: marks closer to the camera move faster and widen outward from road centre
+    const k1 = 1 + baseDy / Math.max(40, mark.y1 - horizonY);
+    const k2 = 1 + baseDy / Math.max(40, mark.y2 - horizonY);
+    mark.y1 += baseDy * (0.85 + 0.3 * clamp((mark.y1 - horizonY) / (SCREEN_HEIGHT - horizonY), 0, 1));
+    mark.y2 += baseDy * (0.85 + 0.3 * clamp((mark.y2 - horizonY) / (SCREEN_HEIGHT - horizonY), 0, 1));
+    mark.x1 = cx + (mark.x1 - cx) * k1 - lateralSweep;
+    mark.x2 = cx + (mark.x2 - cx) * k2 - lateralSweep;
+    mark.alpha -= dt * 2.2;
+    if (mark.alpha <= 0 || (mark.y1 > SCREEN_HEIGHT + 12 && mark.y2 > SCREEN_HEIGHT + 12)) {
       state.skidMarks.splice(i, 1);
     }
   }
@@ -1202,8 +1206,9 @@ function updateDriftEffects(
   if (isSliding) {
     state.skidMarks.push({
       x1: leftWheelX,
+      y1: leftWheelY,
       x2: rightWheelX,
-      y: wheelY,
+      y2: rightWheelY,
       alpha: Math.min(0.62, Math.abs(state.driftAngle) * 0.62),
     });
 

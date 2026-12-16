@@ -26,7 +26,6 @@ import {
   CAMERA_DEPTH,
   CAMERA_HEIGHT,
   CAR_HEIGHT_SCALE,
-  CAR_YAW_SHIFT,
   CAR_WIDTH_SCALE,
   COUNTDOWN_SECONDS,
   DRAW_DISTANCE,
@@ -34,6 +33,7 @@ import {
   driftLevel,
   FORK_SEPARATION,
   MAX_SPEED,
+  playerCarPlacement,
   PLAYER_Z,
   ROAD_HALF_WIDTH,
   ROAD_SPRITE_WIDTH_RATIO,
@@ -1260,9 +1260,10 @@ function renderHeadlights(
   // start them where the road meets a point just inside the top of the car sprite, at the
   // lamps' sideways position on the car. The car is drawn after, so it covers the join.
   const car = sprites.car.frames[yawToFrameIndex(state.visualYaw, sprites.car.count)][0]
-  const carH = car.height * CAR_HEIGHT_SCALE
+  const place = playerCarPlacement(state.visualYaw, car.width, car.height)
+  const carH = place.h
   // Same top edge the car is drawn at (including its bounce and hill tilt), so the beams ride with it
-  const carTop = SCREEN_HEIGHT - carH + 8 + playerCarBob(state, slope)
+  const carTop = place.groundY + playerCarBob(state, slope)
   const near = roadDepthAtScreenY(roadAt, carTop + carH * HEADLIGHT_START_DOWN)
   const zc = near + HEADLIGHT_POOL_R * HEADLIGHT_POOL_AHEAD
   const far = zc + HEADLIGHT_POOL_R
@@ -1274,8 +1275,7 @@ function renderHeadlights(
     ctx.globalCompositeOperation = 'source-over'
     return
   }
-  const carCentreX = Math.round(SCREEN_WIDTH / 2 - (car.width * CAR_WIDTH_SCALE) / 2 + state.visualYaw * CAR_YAW_SHIFT) +
-    (car.width * CAR_WIDTH_SCALE) / 2
+  const carCentreX = place.x + place.w / 2
   const centreOffset = (carCentreX - start.x) / start.w
   // Where the night grade is lifted (see renderColourGrade): from the car's roof line out
   beamPool.on = true
@@ -2205,14 +2205,14 @@ function renderSkidMarks(
   for (let i = 1; i < state.skidMarks.length; i++) {
     const prev = state.skidMarks[i - 1]
     const curr = state.skidMarks[i]
-    if (Math.abs(curr.y - prev.y) > 44) continue
+    if (Math.abs(curr.y1 - prev.y1) > 48 || Math.abs(curr.y2 - prev.y2) > 48) continue
 
     ctx.strokeStyle = `rgba(18, 12, 26, ${curr.alpha.toFixed(2)})`
     ctx.beginPath()
-    ctx.moveTo(prev.x1, prev.y)
-    ctx.lineTo(curr.x1, curr.y)
-    ctx.moveTo(prev.x2, prev.y)
-    ctx.lineTo(curr.x2, curr.y)
+    ctx.moveTo(prev.x1, prev.y1)
+    ctx.lineTo(curr.x1, curr.y1)
+    ctx.moveTo(prev.x2, prev.y2)
+    ctx.lineTo(curr.x2, curr.y2)
     ctx.stroke()
   }
 }
@@ -2275,22 +2275,24 @@ function renderPlayerCarGroundLayer(
   carY: number,
   carDrawW: number,
   carDrawH: number,
+  scaleX: number,
+  scaleY: number,
   bob: number,
   squat: number,
   ghost: boolean,
 ): void {
   const rearL = {
-    x: carX + anchors.leftTire.x * CAR_WIDTH_SCALE,
-    y: groundY + anchors.leftTire.y * CAR_HEIGHT_SCALE,
+    x: carX + anchors.leftTire.x * scaleX,
+    y: groundY + anchors.leftTire.y * scaleY,
   }
   const rearR = {
-    x: carX + anchors.rightTire.x * CAR_WIDTH_SCALE,
-    y: groundY + anchors.rightTire.y * CAR_HEIGHT_SCALE,
+    x: carX + anchors.rightTire.x * scaleX,
+    y: groundY + anchors.rightTire.y * scaleY,
   }
   const front = anchors.frontTire
     ? {
-        x: carX + anchors.frontTire.x * CAR_WIDTH_SCALE,
-        y: groundY + anchors.frontTire.y * CAR_HEIGHT_SCALE,
+        x: carX + anchors.frontTire.x * scaleX,
+        y: groundY + anchors.frontTire.y * scaleY,
       }
     : null
 
@@ -2428,11 +2430,13 @@ function renderPlayerCar(
   const car = sprites.car.frames[frameIdx][wheelFrame]
   const anchors = sprites.car.anchors[frameIdx]
 
-  const driftScreenShift = state.visualYaw * CAR_YAW_SHIFT
-  const carDrawW = car.width * CAR_WIDTH_SCALE
-  const carX = Math.round(SCREEN_WIDTH / 2 - carDrawW / 2 + driftScreenShift)
-  const carDrawH = car.height * CAR_HEIGHT_SCALE
-  const groundY = Math.round(SCREEN_HEIGHT - carDrawH + 8)
+  const place = playerCarPlacement(state.visualYaw, car.width, car.height)
+  const carDrawW = place.w
+  const carX = place.x
+  const carDrawH = place.h
+  const groundY = place.groundY
+  const scaleX = place.scaleX
+  const scaleY = place.scaleY
   const bob = playerCarBob(state, slope)
   // Suspension squat under hard braking or turbo boost (shadow stays locked to groundY!)
   const brakeSquat = state.isBraking && state.speed > 400 ? 2.2 : 0
@@ -2480,6 +2484,8 @@ function renderPlayerCar(
     carY,
     carDrawW,
     carDrawH,
+    scaleX,
+    scaleY,
     bob,
     squat,
     ghost,
@@ -2510,8 +2516,8 @@ function renderPlayerCar(
       Math.min(1, state.superTimer) *
       (0.65 + 0.15 * Math.sin(state.time * 30) + 0.4 * state.beatPulse)
     const tyres = [anchors.leftTire, anchors.rightTire].map((tyre) => ({
-      x: carX + tyre.x * CAR_WIDTH_SCALE,
-      y: carY + tyre.y * CAR_HEIGHT_SCALE,
+      x: carX + tyre.x * scaleX,
+      y: carY + tyre.y * scaleY,
     }))
     const vpX = (tyres[0].x + tyres[1].x) / 2
     const vpY = Math.min(tyres[0].y, tyres[1].y) - STREAK_VP_ABOVE
@@ -2562,10 +2568,10 @@ function renderPlayerCar(
     const strength = nightLevel * (state.isBraking ? 1 : 0.75)
     ctx.globalCompositeOperation = 'lighter'
     for (const baseLight of [anchors.leftLight, anchors.rightLight]) {
-      const lw = baseLight.w * CAR_WIDTH_SCALE
-      const lh = baseLight.h * CAR_HEIGHT_SCALE
-      const cx = carX + baseLight.x * CAR_WIDTH_SCALE + lw / 2
-      const cy = carY + baseLight.y * CAR_HEIGHT_SCALE + lh / 2
+      const lw = baseLight.w * scaleX
+      const lh = baseLight.h * scaleY
+      const cx = carX + baseLight.x * scaleX + lw / 2
+      const cy = carY + baseLight.y * scaleY + lh / 2
       ctx.globalAlpha = strength * 0.9
       ctx.drawImage(halo, cx - lw * 1.6, cy - lh * 2.4, lw * 3.2, lh * 4.8)
       ctx.globalAlpha = strength
@@ -2589,8 +2595,8 @@ function renderPlayerCar(
       // Wet road: each tail light streaks down the tarmac below the car
       ctx.globalAlpha = strength * weather.wet * 0.6
       for (const baseLight of [anchors.leftLight, anchors.rightLight]) {
-        const lw = baseLight.w * CAR_WIDTH_SCALE
-        const cx = carX + baseLight.x * CAR_WIDTH_SCALE + lw / 2
+        const lw = baseLight.w * scaleX
+        const cx = carX + baseLight.x * scaleX + lw / 2
         ctx.drawImage(halo, cx - lw * 0.5, carY + carDrawH - 18, lw, 90)
       }
     }
@@ -2603,11 +2609,11 @@ function renderPlayerCar(
     for (const baseLight of [anchors.leftLight, anchors.rightLight]) {
       const light = {
         ...baseLight,
-        w: baseLight.w * CAR_WIDTH_SCALE,
-        h: baseLight.h * CAR_HEIGHT_SCALE,
+        w: baseLight.w * scaleX,
+        h: baseLight.h * scaleY,
       }
-      const lx = carX + baseLight.x * CAR_WIDTH_SCALE
-      const ly = carY + baseLight.y * CAR_HEIGHT_SCALE
+      const lx = carX + baseLight.x * scaleX
+      const ly = carY + baseLight.y * scaleY
       ctx.fillStyle = 'rgba(255, 28, 68, 0.45)'
       ctx.fillRect(lx - 7, ly - 6, light.w + 14, light.h + 12)
       ctx.fillStyle = '#ff6982'
@@ -2621,8 +2627,8 @@ function renderPlayerCar(
   if (state.boostTimer > 0) {
     const flicker = 14 + (Math.floor(state.time * 42) % 3) * 6
     for (const ex of anchors.exhausts) {
-      const fx = Math.round(carX + ex.x * CAR_WIDTH_SCALE)
-      const fy = Math.round(carY + ex.y * CAR_HEIGHT_SCALE)
+      const fx = Math.round(carX + ex.x * scaleX)
+      const fy = Math.round(carY + ex.y * scaleY)
       ctx.fillStyle = '#2cf6ff'
       ctx.fillRect(fx - 9, fy, 18, flicker)
       ctx.fillStyle = '#ff2a85'

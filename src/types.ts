@@ -228,10 +228,11 @@ export interface DriftParticle {
 }
 
 export interface SkidMark {
-  /** Normalized horizontal offset on screen relative to car center */
+  /** Left & right rear tire screen coordinates */
   x1: number;
+  y1: number;
   x2: number;
-  y: number;
+  y2: number;
   alpha: number;
 }
 
