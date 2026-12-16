@@ -10,7 +10,7 @@ import type {
 } from '../types';
 import { AUTUMN_TREE_KINDS, FORK_SEPARATION, ROAD_HALF_WIDTH, RUMBLE_LENGTH, SEA_EDGE, SEGMENT_LENGTH, TREE_AUTUMN, TREE_SHADES } from './constants';
 import { easeIn, easeInOut, easeOut } from './projection';
-import { ALL_ROUTES, FINISH_ROUTES, ROUTE_TREE } from './route';
+import { ALL_ROUTES, FINISH_ROUTES, ROUTE_TREE, roadDifficulty } from './route';
 import { COURSE, START_LINE_SEGMENT } from './course';
 import type { CourseStep, ForkKind } from './course';
 
@@ -328,6 +328,8 @@ const PICKUP_LANE_X = 0.6;
 const PICKUP_LINE_CLEAR = 12;
 const PICKUP_BRANCH_CLEAR = 40;
 const PICKUP_DOUBLE_CHANCE = 0.25;
+/** Hard (right-hand) roads get rows closer together: more pickups for the harder drive */
+const HARD_ROAD_PICKUP_GAP = 0.6;
 const PICKUP_VINYL_CHANCE = 0.4;
 
 /** Extra distance billboards stand back from the road (road half-widths) */
@@ -1442,7 +1444,8 @@ class TrackBuilder {
         const kind = endsInVinyl && k === count - 1 ? 'vinyl' : rowKind;
         this.segments[idx].pickups.push({ id: routeNo * 1_000_000 + idx, kind, x });
       }
-      i += len + PICKUP_GAP_MIN + Math.floor(r(7) * (PICKUP_GAP_MAX - PICKUP_GAP_MIN));
+      const gapScale = roadDifficulty(this.routeId) > 0 ? HARD_ROAD_PICKUP_GAP : 1;
+      i += len + Math.floor((PICKUP_GAP_MIN + r(7) * (PICKUP_GAP_MAX - PICKUP_GAP_MIN)) * gapScale);
     }
   }
 
@@ -1621,7 +1624,8 @@ export function buildDemoTrack(): Track {
 
 /**
  * Moves a branch's finish line (chequered line and banner) to another segment, within its
- * allowed range. Used to keep the finish in step with the song.
+ * allowed range. Song courses use it to put the line where the par driver is when the song
+ * ends (see setParFinish).
  */
 export function moveFinishLine(route: Route, index: number): void {
   const [min, max] = route.finishRange ?? [0, route.segments.length - 2];
@@ -1642,4 +1646,15 @@ export function moveFinishLine(route: Route, index: number): void {
   }
   route.segments[target]?.sprites.push({ kind: 'finishBanner', offset: 0, scale: 1 });
   route.finishIndex = target;
+}
+
+/**
+ * Fixes a song course's finish line for the race: moves it to `index` and clears the music
+ * pickups beyond it (the road was built, pickups and all, out to the furthest the finish
+ * could be).
+ */
+export function setParFinish(route: Route, index: number): void {
+  moveFinishLine(route, index);
+  const finish = route.finishIndex ?? route.segments.length;
+  for (let i = finish; i < route.segments.length; i++) route.segments[i].pickups = [];
 }

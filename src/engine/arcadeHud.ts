@@ -132,6 +132,8 @@ const GLYPHS: Record<string, readonly string[]> = {
   '·': ['..', '..', '..', '..', 'XX', 'XX', '..', '..', '..'],
   '♪': ['..XXXX', '..XX.X', '..XX..', '..XX..', '..XX..', '.XXX..', 'XXXX..', 'XXXX..', '.XX...'],
   '♫': ['..XXXX', '..XX.X', '..XX.X', '..XX.X', '.XXXXX', 'XXXX.X', 'XXXX..', '.XX...', '......'],
+  '◀': ['....XX', '...XXX', '..XXXX', '.XXXXX', 'XXXXXX', '.XXXXX', '..XXXX', '...XXX', '....XX'],
+  '▶': ['XX....', 'XXX...', 'XXXX..', 'XXXXX.', 'XXXXXX', 'XXXXX.', 'XXXX..', 'XXX...', 'XX....'],
   '↑': ['..XX..', '.XXXX.', 'XXXXXX', '..XX..', '..XX..', '..XX..', '..XX..', '..XX..', '..XX..'],
   '↓': ['..XX..', '..XX..', '..XX..', '..XX..', '..XX..', '..XX..', 'XXXXXX', '.XXXX.', '..XX..'],
   '…': ['......', '......', '......', '......', '......', '......', '......', 'X.X.X.', 'X.X.X.'],

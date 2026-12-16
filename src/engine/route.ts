@@ -18,6 +18,20 @@ export const ALL_ROUTES: RouteId[] = [
   'temple', 'autumn', 'mist', 'canyon', 'downtown', 'causeway', 'desert', 'surf',
 ];
 
+/**
+ * How hard each road is, after OutRun: at every fork the left road is the easy one (gentler
+ * bends, fewer hairpins, lighter traffic) and the right road the hard one (more hairpins,
+ * heavier traffic, but more music pickups). The shared road is in between.
+ */
+export type RoadDifficulty = -1 | 0 | 1;
+export function roadDifficulty(id: RouteId): RoadDifficulty {
+  for (const kids of Object.values(ROUTE_TREE)) {
+    if (kids?.left === id) return -1;
+    if (kids?.right === id) return 1;
+  }
+  return 0;
+}
+
 /** Routes that end in a finish line */
 export const FINISH_ROUTES: RouteId[] = ['temple', 'autumn', 'mist', 'canyon', 'downtown', 'causeway', 'desert', 'surf'];
 

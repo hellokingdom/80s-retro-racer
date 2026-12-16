@@ -11,6 +11,7 @@ import { canvasChanged } from './pixiContext'
 import type { DrawContext, GpuContext } from './pixiContext'
 import { ROAD_BEAT_AHEAD, STRIPE_BUMP_TIME } from './roadBeats'
 import { progressOf } from './traffic'
+import { formatParDelta, parDelta, parFor } from './par'
 import musicSelectDeckUrl from '../assets/musicSelectDeck.webp'
 import cockpitPipUrl from '../assets/cockpitPip.png'
 import { CAR_CANVAS_HEIGHT, CAR_CANVAS_WIDTH, yawToFrameIndex } from '../assets/carSprite'
@@ -369,7 +370,7 @@ export function renderFrame(
   renderDriftCallout(ctx, state)
 
   // 6. Retro Arcade HUD (floating SEGA OutRun style), minimap, race overlays
-  renderHud(ctx, state, baseSegment.zoneName, (track.depth[state.routeId] ?? 0) + 1)
+  renderHud(ctx, state, track, baseSegment.zoneName, (track.depth[state.routeId] ?? 0) + 1)
   if (state.phase === 'select' && state.select) {
     renderMusicSelect(ctx, state.select, state)
     return
@@ -3582,8 +3583,9 @@ function renderRaceOverlay(
   } else if (state.phase === 'racing' && state.raceTime < 1.0) {
     drawArcadeText(ctx, 'GO!', SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 - 86, 'green', 4.5, 'center')
   } else if (state.phase === 'finished') {
-    const w = 440
-    const h = 196
+    const result = state.parResult
+    const w = 460
+    const h = result ? 252 : 196
     const x = SCREEN_WIDTH / 2 - w / 2
     const y = SCREEN_HEIGHT / 2 - h / 2 - 50
     ctx.fillStyle = 'rgba(10, 6, 22, 0.82)'
@@ -3597,26 +3599,103 @@ function renderRaceOverlay(
     ctx.font = 'bold 30px ui-monospace, Menlo, Consolas, monospace'
     ctx.fillStyle = '#f8f3ff'
     ctx.fillText(formatRaceTime(state.raceTime), SCREEN_WIDTH / 2, y + 92)
+    let line = y + 124
+    if (result) {
+      // PAR and how far under (green) or over (red) it you were
+      ctx.font = 'bold 17px ui-monospace, Menlo, Consolas, monospace'
+      ctx.fillStyle = result.delta <= 0 ? '#5cff9d' : '#ff5a6e'
+      ctx.fillText(`PAR ${formatRaceTime(result.par)}   ${formatParDelta(result.delta)}`, SCREEN_WIDTH / 2, line)
+      line += 30
+      const medalText = result.medal ? `${result.medal.toUpperCase()} MEDAL` : 'NO MEDAL'
+      const medalPal: HudPalette =
+        result.medal === 'gold' ? 'gold' : result.medal === 'silver' ? 'white' : result.medal === 'bronze' ? 'orange' : 'dim'
+      const bonusText = result.bonus > 0 ? `  +${result.bonus} PAR BONUS` : ''
+      const medalW = measureArcadeText(medalText, 1.1)
+      const bonusW = bonusText ? measureArcadeText(bonusText, 0.8) : 0
+      const left = SCREEN_WIDTH / 2 - (medalW + bonusW) / 2
+      drawArcadeText(ctx, medalText, left, line - 8, medalPal, 1.1, 'left')
+      if (bonusText) drawArcadeText(ctx, bonusText, left + medalW, line - 6, 'green', 0.8, 'left')
+      line += 32
+    }
     ctx.font = 'bold 17px ui-monospace, Menlo, Consolas, monospace'
     ctx.fillStyle = '#ffe96b'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
     ctx.fillText(
       `SCORE ${String(state.score).padStart(6, '0')}  ·  ${state.pickupCount} NOTES  ·  ${TIERS[Math.min(state.boostTier, HYPER_TIER)].name}`,
       SCREEN_WIDTH / 2,
-      y + 124,
+      line,
     )
+    line += 26
     ctx.font = 'bold 16px ui-monospace, Menlo, Consolas, monospace'
     ctx.fillStyle = ROUTE_COLOURS[state.routeId]
-    ctx.fillText(
-      `${ROUTE_NAMES[state.routeId]} ROUTE`,
-      SCREEN_WIDTH / 2,
-      y + 150,
-    )
+    ctx.fillText(`${ROUTE_NAMES[state.routeId]} ROUTE`, SCREEN_WIDTH / 2, line)
+    line += 24
     ctx.fillStyle = 'rgba(243, 234, 255, 0.7)'
-    ctx.fillText(state.touchControls ? 'TAP ↻ TO RACE AGAIN' : 'ENTER TO RACE AGAIN', SCREEN_WIDTH / 2, y + 174)
+    ctx.fillText(state.touchControls ? 'TAP ↻ TO RACE AGAIN' : 'ENTER TO RACE AGAIN', SCREEN_WIDTH / 2, line)
   }
 
   ctx.textAlign = 'left'
   ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace'
+}
+
+/** Seconds a fork split stays up after you pass a junction */
+const PAR_SPLIT_SHOW = 3
+
+/**
+ * Under the race clock: PAR and how far ahead (green, -) or behind (red, +) the par driver
+ * you are. Passing a fork shows the split there for a few seconds.
+ */
+function renderParLine(ctx: DrawContext, state: GameState, track: Track, par: number | null): void {
+  if (par === null) return
+  const y = 74
+  const showSplit = state.parSplit !== null && state.parSplitAge < PAR_SPLIT_SHOW
+  const delta = showSplit ? state.parSplit : parDelta(track, state)
+  const parText = `PAR ${formatRaceTime(par).slice(0, 5)}`
+  if (delta === null) {
+    drawArcadeText(ctx, parText, SCREEN_WIDTH / 2, y, 'dim', 0.72, 'center')
+    return
+  }
+  const deltaText = `${showSplit ? 'SPLIT ' : ''}${formatParDelta(delta)}`
+  const pal: HudPalette = delta <= 0 ? 'green' : 'red'
+  const gap = 14
+  const parW = measureArcadeText(parText, 0.72)
+  const deltaScale = showSplit ? 0.9 : 0.72
+  const deltaW = measureArcadeText(deltaText, deltaScale)
+  const left = SCREEN_WIDTH / 2 - (parW + gap + deltaW) / 2
+  drawArcadeText(ctx, parText, left, y, 'dim', 0.72, 'left')
+  // The split flashes as it comes up
+  if (!showSplit || state.parSplitAge > 0.6 || Math.floor(state.parSplitAge * 10) % 2 === 0) {
+    drawArcadeText(ctx, deltaText, left + parW + gap, y - (showSplit ? 2 : 0), pal, deltaScale, 'left')
+  }
+}
+
+/** Segment index where each forking road starts to split (cached per road) */
+const forkStarts = new WeakMap<object, number>()
+function forkStartOf(segments: readonly { fork: number }[]): number {
+  let start = forkStarts.get(segments)
+  if (start === undefined) {
+    start = segments.findIndex((seg) => seg.fork > 0)
+    forkStarts.set(segments, start)
+  }
+  return start
+}
+/** The EASY / HARD sign shows from this many segments before a fork until the roads part */
+const FORK_SIGN_AHEAD = 260
+
+/** Approaching a fork: the left road is the easy one, the right road the hard one */
+function renderForkSign(ctx: DrawContext, state: GameState, track: Track): void {
+  if (state.phase !== 'racing' || !track.children[state.routeId]) return
+  const route = track.routes[state.routeId]
+  const start = forkStartOf(route.segments)
+  if (start < 0) return
+  const here = Math.floor(state.position / SEGMENT_LENGTH)
+  const seg = route.segments[here]
+  if (here < start - FORK_SIGN_AHEAD || (seg && seg.fork > 0.5)) return
+  const y = 118
+  const leaning = state.playerX < -0.5 ? -1 : state.playerX > 0.5 ? 1 : 0
+  drawArcadeText(ctx, '◀ EASY', SCREEN_WIDTH / 2 - 150, y, leaning < 0 ? 'green' : 'white', 1, 'center')
+  drawArcadeText(ctx, 'HARD ▶▶▶', SCREEN_WIDTH / 2 + 150, y, leaning > 0 ? 'red' : 'white', 1, 'center')
 }
 
 const DRIFT_PALETTES: readonly HudPalette[] = ['cyan', 'orange', 'pink']
@@ -3625,6 +3704,7 @@ const DRIFT_TICKS = DRIFT_LEVELS.map((l) => l.charge)
 function renderHud(
   ctx: DrawContext,
   state: GameState,
+  track: Track,
   zoneName: string,
   stageNumber: number,
 ): void {
@@ -3638,8 +3718,14 @@ function renderHud(
   const mins = Math.floor(state.raceTime / 60)
   const secs = Math.floor(state.raceTime % 60)
   const clockStr = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
-  drawArcadeText(ctx, 'TIME', SCREEN_WIDTH / 2, 12, 'orange', 1, 'center')
+  // Past par: OVERTIME, flashing red
+  const par = state.phase === 'racing' || state.phase === 'finished' ? parFor(track, state) : null
+  const overtime = par !== null && state.phase === 'racing' && state.raceTime > par
+  const timeLabelPal: HudPalette = overtime ? (Math.floor(state.time * 3) % 2 === 0 ? 'red' : 'pink') : 'orange'
+  drawArcadeText(ctx, overtime ? 'OVERTIME' : 'TIME', SCREEN_WIDTH / 2, 12, timeLabelPal, 1, 'center')
   drawBigArcadeDigits(ctx, clockStr, SCREEN_WIDTH / 2, 36, 0.95, 'center')
+  if (state.phase === 'racing') renderParLine(ctx, state, track, par)
+  renderForkSign(ctx, state, track)
 
   // Top-centre-right: Beat sync badge + Drift/Turbo gauge (appears while drifting or boosting)
   renderBeatBadge(ctx, state)
@@ -3689,15 +3775,26 @@ function renderHud(
   drawArcadeText(ctx, gearVal, rightEdge, 62, 'white', 1, 'right')
   drawArcadeText(ctx, 'GEAR ', rightEdge - gearValW, 62, 'gold', 1, 'right')
 
-  // Subtle FPS counter tucked in the bottom-right corner
+  // Subtle commit ID + FPS counter tucked in the bottom-right corner
+  const fpsStr = `${String(state.fps).padStart(2, '0')} FPS`
   const fpsPal: HudPalette = state.fps >= 55 ? 'green' : state.fps >= 35 ? 'gold' : 'red'
   drawArcadeText(
     ctx,
-    `${String(state.fps).padStart(2, '0')} FPS`,
+    fpsStr,
     SCREEN_WIDTH - 14,
     SCREEN_HEIGHT - 20,
     fpsPal,
     0.65,
+    'right',
+  )
+  const buildLabel = `${import.meta.env.DEV ? 'DEV ' : ''}${__APP_COMMIT__.toUpperCase()}`
+  drawArcadeText(
+    ctx,
+    buildLabel,
+    SCREEN_WIDTH - 14 - Math.round(measureArcadeText(fpsStr, 0.65)) - 12,
+    SCREEN_HEIGHT - 20,
+    'dim',
+    0.58,
     'right',
   )
 

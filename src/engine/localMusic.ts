@@ -1,3 +1,4 @@
+import type { SongShape } from './courseGen';
 import pacificMileUrl from '../assets/music/pacific_mile.mp3';
 import { COVER_PIXELS } from '../spotify/pixelArt';
 
@@ -123,6 +124,21 @@ export class LocalTrackPlayer {
         });
       }
     });
+  }
+
+  /**
+   * Pacific Mile as a song, for its course (see generateCourse): a fixed ID so the course
+   * is the same every time, its tempo, and a bright, upbeat, danceable feel.
+   */
+  get songShape(): SongShape {
+    return {
+      id: this.id,
+      durationMs: Math.round(this.durationSec * 1000),
+      bpm: this.bpm,
+      energy: 0.75,
+      danceability: 0.7,
+      valence: 0.65,
+    };
   }
 
   /** Starts (or restarts) Pacific Mile from the beginning. */

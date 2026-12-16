@@ -18,7 +18,6 @@ import {
   CENTRIFUGAL_FORCE,
   COUNTDOWN_SECONDS,
   DECEL,
-  DRAW_DISTANCE,
   DRIFT_BRAKE_BREAKOUT_MAX,
   DRIFT_BRAKE_SWAP_GRACE,
   DRIFT_BRAKE_TAP_WINDOW,
@@ -54,7 +53,8 @@ import {
   STREAK_VP_ABOVE,
 } from './engine/constants';
 import { computeAutopilot } from './engine/autopilot';
-import { HYPER_TIER, resetScore, scoreDrift, updateScore } from './engine/score';
+import { HYPER_TIER, resetScore, scoreDrift, tierMultiplier, updateScore } from './engine/score';
+import { PAR_TRACE_STEP, parDelta, parFor, parResult, type TrackPar } from './engine/par';
 import {
   playBeatLineSfx,
   playNearMissSfx,
@@ -81,7 +81,7 @@ import { bindTouchControls, setUpFullscreen, setUpControlsToggle } from './touch
 import { PadUi } from './padUi';
 import { MusicSelect } from './spotify/musicSelect';
 import { SpotifyNowPlaying } from './spotify/nowPlaying';
-import { FINISH_ROUTES, forkOffset, isOffRoad, isOnPathTo, nextRouteId } from './engine/route';
+import { choicesTo, FINISH_ROUTES, forkOffset, isOffRoad, isOnPathTo, nextRouteId } from './engine/route';
 import { checkDriftNearMiss, checkTrafficCollisions, updateCrash } from './engine/collision';
 import { resetRoadBeats, updateRoadBeats } from './engine/roadBeats';
 import type { Impact } from './engine/collision';
@@ -90,8 +90,8 @@ import { InputController } from './engine/input';
 import { clamp } from './engine/projection';
 import { renderFrame } from './engine/renderer';
 import { PixiContext } from './engine/pixiContext';
-import { EXPECTED_SEGMENTS_PER_SECOND, generateCourse } from './engine/courseGen';
-import { buildDemoTrack, buildTrack, moveFinishLine } from './engine/track';
+import { generateCourse } from './engine/courseGen';
+import { buildDemoTrack, buildTrack, setParFinish } from './engine/track';
 import type { GameState, InputState, RouteId, SpriteAtlas, Track } from './types';
 
 async function bootstrap(): Promise<void> {
@@ -134,8 +134,6 @@ async function bootstrap(): Promise<void> {
   loading.setProgress(1);
   await loading.finish();
   let track = defaultTrack;
-  /** The race's song, when the course was built for it: keeps the finish in step with it */
-  let songRace: { id: string; endsAt: number; startedAt: number | null } | null = null;
 
   const state: GameState = {
     routeId: 'trunk',
@@ -208,6 +206,9 @@ async function bootstrap(): Promise<void> {
     phase: 'countdown',
     phaseTime: 0,
     raceTime: 0,
+    parResult: null,
+    parSplit: null,
+    parSplitAge: 99,
     runCount: 0,
     showMap: false,
     sceneryBounce: false,
@@ -262,11 +263,6 @@ async function bootstrap(): Promise<void> {
   let launchCalloutDone = false;
   let forkWarnedRoute: RouteId | null = null;
 
-  /** Seconds of expected pace blended into the average early in the race */
-  const PACE_WARMUP = 10;
-  /** Segments: the finish stops moving once it's this close (just beyond the draw distance) */
-  const FINISH_LOCK = DRAW_DISTANCE + 30;
-
   /** Back to the grid: SELECT MUSIC first if Spotify is connected, otherwise the countdown */
   const toGrid = (withMusicSelect: boolean): void => {
     resetToGrid(state);
@@ -280,50 +276,11 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  /**
-   * Song courses: moves each branch's finish line so you reach it as the song ends, from
-   * the time left in the song and your average pace so far. The line only moves while it's
-   * out of sight; once it's within view it stays put.
-   */
-  const keepFinishWithSong = (nowS: number): void => {
-    if (!songRace) return;
-    if (state.phase !== 'racing') {
-      if (state.phase === 'finished') songRace = null; // done: replays keep this finish
-      return;
-    }
-    songRace.startedAt ??= nowS;
-    const elapsed = nowS - songRace.startedAt;
-    const playerSegs = state.position / SEGMENT_LENGTH;
-    const progress = track.offset[state.routeId] + playerSegs;
-    // Average pace so far, leaning on the expected pace for the first few seconds
-    const pace = (progress + EXPECTED_SEGMENTS_PER_SECOND * PACE_WARMUP) / (elapsed + PACE_WARMUP);
-
-    const song = spotify.track?.id === songRace.id && spotify.status === 'playing' ? spotify.track : null;
-    const remaining = Math.max(
-      0,
-      song ? (song.durationMs - spotify.positionMs(performance.now())) / 1000 : songRace.endsAt - nowS,
-    );
-
-    for (const id of FINISH_ROUTES) {
-      const route = track.routes[id];
-      if (!route.finishRange || route.finishIndex === undefined) continue;
-      // Only finishes you can still reach from where you are
-      if (!isOnPathTo(track, state.routeId, id)) continue;
-      const here = progress - track.offset[id]; // negative while it's still ahead of you
-      const wanted = here + pace * remaining;
-      const ahead = route.finishIndex - here;
-      if (ahead > FINISH_LOCK && wanted - here > FINISH_LOCK && Math.abs(wanted - route.finishIndex) > 3) {
-        moveFinishLine(route, wanted);
-      }
-    }
-  };
-
   /** Plays the selected song on your Spotify app, then starts the countdown */
   const confirmMusic = async (): Promise<void> => {
     const picked = musicSelect.selectedTrack;
     if (!picked || !(await musicSelect.confirm()) || state.phase !== 'select') return;
     localMusic.stop();
-    const startedAt = performance.now() / 1000;
     spotify.expect(picked);
 
     // Build this song's course: as long as the song, shaped by its tempo and mood
@@ -337,7 +294,8 @@ async function bootstrap(): Promise<void> {
       valence: features?.valence ?? null,
     });
     track = buildTrack(course);
-    songRace = { id: picked.id, endsAt: startedAt + picked.durationMs / 1000, startedAt: null };
+    // PAR is the song: each finish goes where a very good run is when the song ends
+    computePar(track, state, sprites, course.raceSeconds);
     resetToGrid(state);
     state.traffic = spawnTraffic(track);
     // The beat clock can use the song's BPM straight away
@@ -373,13 +331,28 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  /** Race the hand-made course with the built-in Pacific Mile soundtrack instead of Spotify */
+  /**
+   * The built-in Pacific Mile soundtrack gets a course built for it like any song (same
+   * every time, so it's built once), with par from its length.
+   */
+  let builtInTrack: Track | null = null;
+  const builtInSongTrack = (): Track => {
+    if (!builtInTrack) {
+      const course = generateCourse(localMusic.songShape);
+      builtInTrack = buildTrack(course);
+      computePar(builtInTrack, state, sprites, course.raceSeconds);
+    }
+    return builtInTrack;
+  };
+
+  /** Race the built-in Pacific Mile soundtrack's course instead of a Spotify song */
   const raceWithoutSong = (): void => {
-    if (track !== defaultTrack) {
-      track = defaultTrack;
+    const songTrack = builtInSongTrack();
+    if (track !== songTrack) {
+      track = songTrack;
+      resetToGrid(state);
       state.traffic = spawnTraffic(track);
     }
-    songRace = null;
     localMusic.start();
     tempoTrackId = localMusic.id;
     clock.setSong(localMusic.bpm);
@@ -794,6 +767,9 @@ async function bootstrap(): Promise<void> {
       state.autopilot = false;
     }
 
+    // Any course raced without a par yet (the hand-made one): the par driver times it on the grid
+    if (state.phase === 'countdown' && !track.par) computePar(track, state, sprites, null);
+
     while (accumulator >= FIXED_DT) {
       const prevPhase = state.phase;
       const prevRouteId = state.routeId;
@@ -958,7 +934,6 @@ async function bootstrap(): Promise<void> {
         dt: rawDt,
       });
     }
-    if (songRace) keepFinishWithSong(now / 1000);
 
     // --- Music beat sync ---
     const nowS = now / 1000;
@@ -1082,6 +1057,77 @@ async function bootstrap(): Promise<void> {
 }
 
 /** Puts the car back on the starting grid for a new run. */
+/** The par driver gives up after this long on the hand-made course (it should finish well inside it) */
+const PAR_MAX_SECONDS = 15 * 60;
+
+/**
+ * Works out PAR for a track (see engine/par.ts). The par driver (the autopilot, on its
+ * own: no traffic, no effects) drives to each finish with the game's physics, starting
+ * from GO, and its progress is kept for the HUD.
+ *
+ * - `raceSeconds` set (a song's course): par is that for every finish, and each finish
+ *   line is moved to where the par driver is when it runs out.
+ * - `raceSeconds` null (the hand-made course): the finish lines stay, and par is how long
+ *   the par driver took to each.
+ */
+function computePar(track: Track, template: GameState, sprites: SpriteAtlas, raceSeconds: number | null): void {
+  const par: TrackPar = { seconds: {}, traces: {} };
+  const idle: InputState = { accelerate: false, brake: false, left: false, right: false, drift: false, steerAxis: 0 };
+  const songCourse = raceSeconds !== null;
+  // On a song course the par driver mustn't stop at the provisional finish lines
+  const provisional = new Map<RouteId, number | undefined>();
+  if (songCourse) {
+    for (const id of FINISH_ROUTES) {
+      provisional.set(id, track.routes[id].finishIndex);
+      track.routes[id].finishIndex = undefined;
+    }
+  }
+  const limit = raceSeconds ?? PAR_MAX_SECONDS;
+  const steps = Math.ceil(limit / FIXED_DT);
+  const sampleEvery = Math.round(PAR_TRACE_STEP / FIXED_DT);
+
+  for (const finish of FINISH_ROUTES) {
+    // Fork choices to this finish, as the autopilot reads them (bit n = right at fork n)
+    const runCount = choicesTo(track, finish).reduce((bits, c, depth) => bits | ((c === 'right' ? 1 : 0) << depth), 0);
+    const sim: GameState = {
+      ...template,
+      traffic: [],
+      particles: [],
+      skidMarks: [],
+      lightStreaks: [],
+      collected: new Set(),
+      roadBeats: [],
+      crash: null,
+    };
+    resetToGrid(sim);
+    sim.autopilot = true;
+    sim.runCount = runCount;
+    sim.phase = 'racing';
+    sim.phaseTime = 0;
+    sim.beatSynced = false;
+
+    const trace: number[] = [];
+    for (let step = 0; step <= steps; step++) {
+      if (step % sampleEvery === 0) trace.push(track.offset[sim.routeId] + sim.position / SEGMENT_LENGTH);
+      if (step === steps || (sim.phase as GameState['phase']) === 'finished') break;
+      stepSimulation(sim, track, idle, sprites, FIXED_DT, true);
+    }
+    par.traces[finish] = Float32Array.from(trace);
+
+    if (songCourse) {
+      const route = track.routes[finish];
+      const range = route.finishRange ?? [0, route.segments.length - 2];
+      const reached = sim.routeId === finish ? Math.floor(sim.position / SEGMENT_LENGTH) : range[0];
+      route.finishIndex = provisional.get(finish);
+      setParFinish(route, Math.min(range[1], Math.max(range[0], reached)));
+      par.seconds[finish] = raceSeconds;
+    } else {
+      par.seconds[finish] = sim.raceTime;
+    }
+  }
+  track.par = par;
+}
+
 function resetToGrid(state: GameState): void {
   state.routeId = 'trunk';
   state.forkChoice = 'right';
@@ -1121,6 +1167,9 @@ function resetToGrid(state: GameState): void {
   state.phase = 'countdown';
   state.phaseTime = 0;
   state.raceTime = 0;
+  state.parResult = null;
+  state.parSplit = null;
+  state.parSplitAge = 99;
   state.skyProgress = 0;
   resetScore(state);
 }
@@ -1162,8 +1211,11 @@ function stepSimulation(
   input: InputState,
   sprites: SpriteAtlas,
   dt: number,
+  /** The par driver: physics only, no traffic, effects or scoring against par */
+  headless = false,
 ): void {
   state.time += dt;
+  state.parSplitAge += dt;
   state.phaseTime += dt;
   state.driftBackfireAge += dt;
   state.nearMissAge += dt;
@@ -1473,6 +1525,11 @@ function stepSimulation(
     state.routeId = next;
     // New road's centre line may be shifted sideways; keep the car where it is in the world
     state.playerX -= track.routes[state.routeId].segments[0].lateral;
+    // Through a fork: split time against the par driver
+    if (!headless && state.phase === 'racing') {
+      state.parSplit = parDelta(track, state);
+      state.parSplitAge = 0;
+    }
   }
 
   updateSky(state, track, dt);
@@ -1486,6 +1543,12 @@ function stepSimulation(
     state.phase = 'finished';
     state.phaseTime = 0;
     state.boostTimer = 0;
+    // Score the run against par: medal, and a bonus for every second under it
+    const par = headless ? null : parFor(track, state);
+    if (par !== null) {
+      state.parResult = parResult(state.raceTime, par, tierMultiplier(state));
+      state.score += state.parResult.bonus;
+    }
   }
 
   // --- 4. Lateral Steering, Drift Arc & Centrifugal Momentum ---
@@ -1555,6 +1618,12 @@ function stepSimulation(
   state.skyOffset += curveScroll * 0.4;
   state.mountainOffset += curveScroll * 1.1;
   state.hillOffset += curveScroll * 2.2;
+
+  // The par driver only needs the physics (and the pickups, which steer the autopilot)
+  if (headless) {
+    collectPickups(state, track);
+    return;
+  }
 
   // --- 7. Traffic: drive it on, check hits, and reward mid-skid near-misses ---
   if (state.phase === 'racing' || state.phase === 'finished') updateTraffic(state, track, dt);

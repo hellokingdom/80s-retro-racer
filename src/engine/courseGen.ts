@@ -1,6 +1,6 @@
 import { COURSE } from './course';
 import type { CourseStep, ForkKind, SectionStep } from './course';
-import { ALL_ROUTES, ROUTE_TREE } from './route';
+import { ALL_ROUTES, ROUTE_TREE, roadDifficulty, type RoadDifficulty } from './route';
 import type { RouteId } from '../types';
 import type { ZoneId } from './track';
 
@@ -15,8 +15,12 @@ import type { ZoneId } from './track';
  * - Mood (valence) picks the shared road's areas: happy songs get sunny seafront, darker
  *   songs get more neon and city.
  *
- * The finish line is placed for the expected arrival time and then moved during the race
- * (see moveFinishLine) so you cross it as the song ends.
+ * - At each fork the left road is easier (gentler bends, fewer hairpins) and the right road
+ *   harder (more and sharper hairpins); see roadDifficulty.
+ *
+ * The finish routes run well past where the finish is expected. Before the race the par
+ * driver (main.ts, engine/par.ts) puts each finish line where a very good run is when the
+ * song ends, so the song's length is par.
  */
 
 export interface SongShape {
@@ -64,18 +68,24 @@ const PHRASE_BARS = 8;
  */
 const FORKING_SHARE = [0.22, 0.17, 0.12];
 /**
- * How far the finish can move to match your pace, as shares of the whole expected race:
- * from 60% of it (you're about 35% slower than the autopilot) to 118% (18% faster; flat
- * out at top speed is only about 15% faster than the autopilot).
- * The eight finish routes start about half-way, so the line has room to move both ways.
+ * Where the par driver's finish can be, as shares of the whole expected race. It's
+ * normally close to 100% (the expected pace is the autopilot's); easy roads run a little
+ * faster and hard ones slower, so the road runs on to 135% to be sure it fits.
  */
 const FINISH_EARLIEST = 0.6;
-const FINISH_LATEST = 1.18;
+const FINISH_LATEST = 1.35;
 /** Straight run-off after the furthest possible finish */
 const RUNOFF = 420;
 /** Fork and branch approach lengths in segments (fixed by track.ts and course.ts) */
 const FORK_SEGMENTS = 450;
 const MAX_CURVE = 4.8;
+/**
+ * Easy (left) and hard (right) roads, by roadDifficulty: hairpin chance and bend
+ * sharpness scale by (1 + difficulty x these). Easy roads also get more straights.
+ */
+const DIFFICULTY_HAIRPINS = 0.55;
+const DIFFICULTY_SHARPNESS = 0.08;
+const EASY_EXTRA_STRAIGHTS = 0.08;
 /**
  * Hairpins: some bends turn further in a much shorter stretch, too sharp to take flat out on
  * grip alone (see CENTRIFUGAL_FORCE), so you drift or brake. More of them in energetic songs.
@@ -196,6 +206,8 @@ class SectionWriter {
     private readonly energy: number,
     private readonly hillScale: number,
     private readonly barsPerBend: number,
+    /** -1 easy (left) road, 0 the shared road, 1 hard (right) road */
+    private readonly difficulty: RoadDifficulty = 0,
   ) {}
 
   add(step: CourseStep): void {
@@ -219,8 +231,12 @@ class SectionWriter {
       len = Math.min(len, left);
 
       // Calmer songs have more straights
-      const straight = this.rand() < 0.12 - 0.08 * this.energy;
-      const hairpin = !straight && this.rand() < HAIRPIN_CHANCE + HAIRPIN_CHANCE_ENERGY * this.energy;
+      const d = this.difficulty;
+      const straight = this.rand() < 0.12 - 0.08 * this.energy + (d < 0 ? EASY_EXTRA_STRAIGHTS : 0);
+      const hairpin =
+        !straight &&
+        this.rand() < (HAIRPIN_CHANCE + HAIRPIN_CHANCE_ENERGY * this.energy) * (1 + d * DIFFICULTY_HAIRPINS);
+      const sharper = 1 + d * DIFFICULTY_SHARPNESS;
       // Energetic songs pack each bend into a shorter, sharper curve followed by a straight;
       // calm songs sweep gently through the whole section
       let bendLen = straight ? len : Math.max(Math.round(len * (1 - BEND_SQUEEZE * this.energy)), 40);
@@ -228,10 +244,11 @@ class SectionWriter {
       // Size the curve so the bend turns its target angle over its length
       const degrees = hairpin
         ? HAIRPIN_DEGREES_MIN + HAIRPIN_DEGREES_RANGE * this.rand()
-        : (BEND_DEGREES_MIN + BEND_DEGREES_RANGE * this.energy) * (0.8 + this.rand() * 0.4);
+        : (BEND_DEGREES_MIN + BEND_DEGREES_RANGE * this.energy) * (0.8 + this.rand() * 0.4) * sharper;
       const units = (degrees * Math.PI) / 180 / TURN_PER_CURVE;
       let span = bendLen * (2 / 3); // curve units turned = curve x this (ease in/out count a third)
-      let turn = hairpin ? units : Math.min(MAX_CURVE, Math.max(MIN_CURVE, units / span)) * span;
+      const maxCurve = MAX_CURVE * sharper;
+      let turn = hairpin ? units : Math.min(maxCurve, Math.max(MIN_CURVE, units / span)) * span;
       // Alternate left/right, but never let the road point more than HEADING_LIMIT away from
       // straight ahead: it snakes forward instead of looping back on itself
       let sign = -this.lastSign;
@@ -250,12 +267,12 @@ class SectionWriter {
       let sharpness: number;
       if (hairpin) {
         // Hairpins are set by how sharp they are: the bend is as short as that needs
-        sharpness = HAIRPIN_MIN_CURVE + (HAIRPIN_MAX_CURVE - HAIRPIN_MIN_CURVE) * this.rand();
+        sharpness = (HAIRPIN_MIN_CURVE + (HAIRPIN_MAX_CURVE - HAIRPIN_MIN_CURVE) * this.rand()) * sharper;
         bendLen = Math.min(len, Math.max(40, Math.round((turn / sharpness) * 1.5)));
         span = bendLen * (2 / 3);
-        sharpness = Math.min(HAIRPIN_MAX_CURVE, turn / span);
+        sharpness = Math.min(HAIRPIN_MAX_CURVE * sharper, turn / span);
       } else {
-        sharpness = Math.min(MAX_CURVE, turn / span);
+        sharpness = Math.min(maxCurve, turn / span);
       }
       const straightLen = len - bendLen;
       const curve = straight ? 0 : sign * sharpness;
@@ -297,7 +314,8 @@ export function generateCourse(song: SongShape): GeneratedCourse {
   // Danceable songs bend every bar or two; others hold long sweepers
   const barsPerBend = dance > 0.7 ? 1 : dance > 0.45 ? 1.5 : 2;
 
-  const writer = (): SectionWriter => new SectionWriter(rand, barSegs, energy, hillScale, barsPerBend);
+  const writer = (difficulty: RoadDifficulty = 0): SectionWriter =>
+    new SectionWriter(rand, barSegs, energy, hillScale, barsPerBend, difficulty);
   const leadIn = Math.round(barSegs);
   /**
    * Fills a route with areas from `from` to `to` segments along it. `start` is where the
@@ -351,7 +369,7 @@ export function generateCourse(song: SongShape): GeneratedCourse {
     const start = startOf[parent] + lengthOf[parent];
     startOf[id] = start;
     const zones = ROUTE_ZONES[id as Exclude<RouteId, 'trunk'>];
-    const w = writer();
+    const w = writer(roadDifficulty(id));
     const approach = APPROACH[id];
     let len = 0;
     if (approach) {

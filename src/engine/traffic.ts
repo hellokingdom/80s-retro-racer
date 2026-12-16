@@ -1,6 +1,6 @@
 import type { ForkChoice, GameState, RouteId, Track, TrafficCar } from '../types';
 import { MAX_SPEED, SEGMENT_LENGTH } from './constants';
-import { choicesTo, forkOffset, isOnPathTo, nextRouteId, sideOf } from './route';
+import { choicesTo, forkOffset, isOnPathTo, nextRouteId, roadDifficulty, sideOf } from './route';
 
 /** Cars kept on the road around the player at once */
 const TRAFFIC_COUNT = 10;
@@ -17,6 +17,8 @@ const RECYCLE_BEHIND = 20;
 /** ...to somewhere this far ahead (segments), beyond the draw distance */
 const RESPAWN_AHEAD_MIN = 200;
 const RESPAWN_AHEAD_MAX = 360;
+/** On a hard (right-hand) road cars come back closer, so the traffic is about half as far apart */
+const HARD_ROAD_RESPAWN_AHEAD_MAX = 280;
 /** Matches how long the renderer keeps drawing the other branch after the junction */
 const OTHER_BRANCH_VISIBLE = 380;
 /** A car counts as passed once it is this far behind you (and as ahead again once this far in front) */
@@ -124,7 +126,8 @@ export function updateTraffic(state: GameState, track: Track, dt: number): numbe
     const reachable = isOnPathTo(track, car.route, state.routeId) || isOnPathTo(track, state.routeId, car.route);
     const otherSide = !reachable && state.position > OTHER_BRANCH_VISIBLE * SEGMENT_LENGTH;
     if (behind || otherSide) {
-      const ahead = RESPAWN_AHEAD_MIN + Math.random() * (RESPAWN_AHEAD_MAX - RESPAWN_AHEAD_MIN);
+      const furthest = roadDifficulty(state.routeId) > 0 ? HARD_ROAD_RESPAWN_AHEAD_MAX : RESPAWN_AHEAD_MAX;
+      const ahead = RESPAWN_AHEAD_MIN + Math.random() * (furthest - RESPAWN_AHEAD_MIN);
       // New cars follow your road so far; at forks still ahead of you they go either way
       const path = choicesTo(track, state.routeId);
       placeAt(track, car, playerProgress + ahead * SEGMENT_LENGTH, [0, 1, 2].map((d) => path[d] ?? randomChoice()));

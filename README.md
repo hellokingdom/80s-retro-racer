@@ -122,5 +122,9 @@ Picking a song builds a course for it (`src/engine/courseGen.ts`):
   - Danceable songs bend every bar or two.
   - Mood (valence) picks the shared road's areas: sunny seafront for happy songs, neon and city for darker ones.
   - The road always snakes forward, never pointing more than 60° off straight ahead.
-- **Finish line follows the song:** During the race, the finish line moves to match the time left in the song and your average pace. You cross it as the song ends whether you're up to about 35% slower or 40% faster than the autopilot. It only moves while it's out of sight.
+- **PAR is the song:** Before the race, a par driver (the autopilot on its own, with no traffic) drives every path with the game's physics, and each finish line goes where it is when the song ends. A run as good as the par driver crosses the line on the last note. Faster and you finish early while the song plays on over the results; slower and the clock turns red for **OVERTIME** (the built-in track loops, Spotify carries on into your queue).
+  - Under the clock, `PAR` shows how far ahead (green, `-`) or behind (red, `+`) the par driver you are, with a split as you pass each fork.
+  - The results card shows your time against par and a medal: gold at par or better, silver within 5% over, bronze within 15%. Every second under par is worth 1,000 points, times your score multiplier.
+  - **Forks:** the left road is the easy one (gentler bends, fewer hairpins, lighter traffic) and the right road the hard one (more and sharper hairpins, heavier traffic, more music pickups). Both have the same par. An `◀ EASY` / `HARD ▶▶▶` sign shows as you approach.
+- **Built-in soundtrack:** racing without Spotify builds Pacific Mile its own course the same way, with par from its length. The hand-made course in `course.ts` gets a par from the par driver's time if it's raced.
 - **No song:** `Backspace` on the select screen, or racing without Spotify, uses the hand-made course in `course.ts`.

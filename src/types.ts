@@ -1,4 +1,5 @@
 import type { CarSpriteSet } from './assets/carSprite';
+import type { ParResult, TrackPar } from './engine/par';
 
 export interface WorldPoint {
   x: number;
@@ -192,6 +193,8 @@ export interface Route {
 
 export interface Track {
   routes: Record<RouteId, Route>;
+  /** PAR for each finish, from the par driver (see engine/par.ts); set before racing */
+  par?: TrackPar;
   /** The two roads each forking route splits into */
   children: Partial<Record<RouteId, { left: RouteId; right: RouteId }>>;
   /** The route each route branches off (none for the trunk) */
@@ -458,6 +461,11 @@ export interface GameState {
   phaseTime: number;
   /** Race clock (seconds since GO) */
   raceTime: number;
+  /** The finished run scored against par (medal, bonus); null until you cross the line */
+  parResult: ParResult | null;
+  /** Split against par at the last fork you passed (seconds, negative = ahead), and how long ago */
+  parSplit: number | null;
+  parSplitAge: number;
   /** Completed runs; autopilot alternates forest / beach on this */
   runCount: number;
   /** Full-screen course map toggle */
