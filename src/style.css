@@ -589,9 +589,9 @@ body {
     pointer-events: auto;
   }
 
-  /* Playing with a controller: everything but the SHOW button goes */
+  /* On-screen controls off: hide all touch pads and utility buttons unless the pad cursor is active */
   .touch-controls[data-hidden] .touch-pad,
-  .touch-controls[data-hidden]:not([data-pad-ui]) .touch-utility > :not(#touch-toggle) {
+  .touch-controls[data-hidden]:not([data-pad-ui]) .touch-utility {
     display: none !important;
   }
 

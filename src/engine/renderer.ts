@@ -12,6 +12,7 @@ import type { DrawContext, GpuContext } from './pixiContext'
 import { ROAD_BEAT_AHEAD, STRIPE_BUMP_TIME } from './roadBeats'
 import { progressOf } from './traffic'
 import musicSelectDeckUrl from '../assets/musicSelectDeck.webp'
+import cockpitPipUrl from '../assets/cockpitPip.png'
 import { CAR_CANVAS_HEIGHT, CAR_CANVAS_WIDTH, yawToFrameIndex } from '../assets/carSprite'
 import type {
   GameState,
@@ -355,6 +356,7 @@ export function renderFrame(
     return
   }
   renderMusicCard(ctx, state)
+  renderCockpitPip(ctx, state)
   // Course map and minimap are hidden for now (to be improved); flip SHOW_COURSE_MAPS to bring them back
   if (SHOW_COURSE_MAPS) {
     const courseMap = getCourseMap(track)
@@ -3328,6 +3330,125 @@ function renderMusicCard(
     ctx.fillRect(tx, y + 80, textW, 6)
     ctx.fillStyle = '#ff2a85'
     ctx.fillRect(tx, y + 80, Math.round(textW * Math.min(1, m.progress)), 6)
+  }
+
+  ctx.globalAlpha = 1
+  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace'
+}
+
+// Eagerly preload the pixel-art cockpit PiP frame
+const cockpitPipImg = new Image()
+cockpitPipImg.decoding = 'async'
+cockpitPipImg.src = cockpitPipUrl
+
+const PIP_SCALE = 2
+const PIP_IN_TIME = 0.32
+const PIP_HOLD_TIME = 4.8
+const PIP_OUT_TIME = 0.36
+const PIP_TOTAL_TIME = PIP_IN_TIME + PIP_HOLD_TIME + PIP_OUT_TIME
+
+let pipLaunched = false
+let pipStartTime = 0
+
+/**
+ * Picture-in-picture cockpit cameo in the top-right corner when setting off in a race:
+ * crisp 2x pixel-art filtered Ferrari cockpit inside a retro CRT monitor bezel with
+ * subtle road-bump vibration, scanlines, and a blinking LIVE indicator.
+ */
+function renderCockpitPip(
+  ctx: DrawContext,
+  state: GameState,
+): void {
+  if (state.phase !== 'racing') {
+    pipLaunched = false
+    return
+  }
+
+  // Trigger the exact moment the car sets off after GO
+  if (!pipLaunched) {
+    if (state.speed < 400) return
+    pipLaunched = true
+    pipStartTime = state.time
+  }
+
+  const age = state.time - pipStartTime
+  if (age < 0 || age >= PIP_TOTAL_TIME) return
+  if (!cockpitPipImg.complete || cockpitPipImg.naturalWidth === 0) return
+
+  const ease = (t: number): number => {
+    const c = clamp(t, 0, 1)
+    return c * c * (3 - 2 * c)
+  }
+
+  // Entrance & exit envelope (smooth slide + CRT vertical shutter)
+  let open = 1
+  if (age < PIP_IN_TIME) {
+    open = ease(age / PIP_IN_TIME)
+  } else if (age > PIP_IN_TIME + PIP_HOLD_TIME) {
+    open = 1 - ease((age - PIP_IN_TIME - PIP_HOLD_TIME) / PIP_OUT_TIME)
+  }
+  if (open <= 0.01) return
+
+  const fullW = cockpitPipImg.naturalWidth * PIP_SCALE
+  const fullH = cockpitPipImg.naturalHeight * PIP_SCALE
+  const drawH = Math.max(4, Math.round(fullH * (0.15 + 0.85 * open)))
+  const slideX = Math.round((1 - open) * 28)
+  const speedRatio = clamp(state.speed / MAX_SPEED, 0, 1.2)
+  // Subtle quantized 1px road/engine vibration so the cockpit feels alive at speed
+  const bobY = open > 0.9 ? Math.round(Math.sin(state.time * 26) * (0.4 + speedRatio * 0.6)) : 0
+
+  const x = SCREEN_WIDTH - 20 - fullW + slideX
+  const baseY = 88
+  const y = baseY + Math.round((fullH - drawH) / 2) + bobY
+
+  const kick = state.beatPulse
+
+  // Outer retro CRT PiP bezel
+  ctx.globalAlpha = open
+  ctx.fillStyle = 'rgba(8, 5, 18, 0.9)'
+  ctx.fillRect(x - 5, y - 5, fullW + 10, drawH + 10)
+
+  // Pixel-art cockpit frame (exact nearest-neighbour scaling for crisp pixels)
+  const smoothing = ctx.imageSmoothingEnabled
+  ctx.imageSmoothingEnabled = false
+  ctx.drawImage(cockpitPipImg, x, y, fullW, drawH)
+  ctx.imageSmoothingEnabled = smoothing
+
+  // Subtle retro CRT scanlines across the PiP image
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.16)'
+  for (let sy = y + 1; sy < y + drawH; sy += 2) {
+    ctx.fillRect(x, sy, fullW, 1)
+  }
+
+  // Brief cyan-white CRT power-on / power-off scan flash
+  if (open < 0.85) {
+    ctx.fillStyle = `rgba(180, 250, 255, ${((1 - open) * 0.65).toFixed(3)})`
+    ctx.fillRect(x, y, fullW, drawH)
+  }
+
+  // Beat-pulsing neon monitor border (cyan / hot pink)
+  const borderCol = kick > 0.35 ? '#ff2a85' : '#2cf6ff'
+  ctx.fillStyle = borderCol
+  ctx.globalAlpha = (0.72 + 0.28 * kick) * open
+  ctx.fillRect(x - 5, y - 5, fullW + 10, 2)
+  ctx.fillRect(x - 5, y + drawH + 3, fullW + 10, 2)
+  ctx.fillRect(x - 5, y - 5, 2, drawH + 10)
+  ctx.fillRect(x + fullW + 3, y - 5, 2, drawH + 10)
+
+  // Blinking red ● LIVE badge inside top-left of PiP screen
+  if (open > 0.85) {
+    ctx.globalAlpha = open
+    ctx.fillStyle = 'rgba(8, 5, 18, 0.72)'
+    ctx.fillRect(x + 5, y + 5, 48, 13)
+    if (Math.floor(state.time * 3.5) % 2 === 0) {
+      ctx.fillStyle = '#ff2a55'
+      ctx.fillRect(x + 9, y + 9, 5, 5)
+    }
+    ctx.fillStyle = '#f8f3ff'
+    ctx.font = 'bold 9px ui-monospace, Menlo, Consolas, monospace'
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('LIVE', x + 18, y + 12)
   }
 
   ctx.globalAlpha = 1

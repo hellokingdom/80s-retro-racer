@@ -363,7 +363,6 @@ async function bootstrap(): Promise<void> {
   const controlsToggle = setUpControlsToggle(
     touchRoot,
     document.getElementById('touch-toggle'),
-    () => coarsePointer.matches,
     () => optionsScreen?.refresh(),
   );
   const fullscreenApi = setUpFullscreen(
@@ -954,7 +953,7 @@ async function bootstrap(): Promise<void> {
       renderFrame(ctx, track, state, sprites);
     }
     syncFooterKeys();
-    state.touchControls = coarsePointer.matches;
+    state.touchControls = coarsePointer.matches && controlsToggle.isShown();
     if (touchRoot && touchRoot.dataset.phase !== state.phase) touchRoot.dataset.phase = state.phase;
     requestAnimationFrame(frame);
   };

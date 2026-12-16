@@ -71,24 +71,20 @@ export interface ControlsToggleApi {
 }
 
 /**
- * Controls visibility of on-screen controls:
- * - On phones/tablets (`isTouch()`): the floating `.touch-controls` pads (also wired to
- *   the HIDE/SHOW button and auto-hidden when a gamepad connects).
- * - On desktop: the bottom `.controls-bar` keyboard hints (hidden by default unless toggled
- *   ON in Options).
+ * Controls visibility of on-screen controls (off by default in all instances — desktop,
+ * mobile, and tablet — until explicitly toggled ON in Options):
+ * - On phones/tablets: the floating `.touch-controls` pads and utility buttons.
+ * - On desktop: the bottom `.controls-bar` keyboard hints.
  */
 export function setUpControlsToggle(
   root: HTMLElement | null,
   button: HTMLElement | null,
-  isTouch: () => boolean,
   onChange?: () => void,
 ): ControlsToggleApi {
   const shell = document.querySelector<HTMLElement>('.arcade-shell');
-  const saved = localStorage.getItem('beatRacer.onScreenControls');
-  let shown = saved !== null ? saved === '1' : isTouch();
-  const apply = (next: boolean, persist: boolean): void => {
+  let shown = false;
+  const apply = (next: boolean): void => {
     shown = next;
-    if (persist) localStorage.setItem('beatRacer.onScreenControls', shown ? '1' : '0');
     if (root) {
       if (shown) delete root.dataset.hidden;
       else root.dataset.hidden = '';
@@ -103,15 +99,12 @@ export function setUpControlsToggle(
     }
     onChange?.();
   };
-  apply(shown, false);
-  button?.addEventListener('click', () => apply(!shown, true));
-  window.addEventListener('gamepadconnected', () => apply(false, false));
-  window.addEventListener('gamepaddisconnected', () => {
-    if (!navigator.getGamepads?.().some((p) => p?.connected)) apply(isTouch(), false);
-  });
+  apply(false);
+  button?.addEventListener('click', () => apply(!shown));
+  window.addEventListener('gamepadconnected', () => apply(false));
   return {
     isShown: () => shown,
-    setShown: (next) => apply(next, true),
+    setShown: (next) => apply(next),
   };
 }
 
