@@ -18,9 +18,6 @@ import woohooUrl from '../assets/voices/woohoo.mp3';
  * by the Options screen's SFX toggle (plus muted automatically on menus and hidden tabs).
  */
 
-/** Temporary mix flag: mute non-engine SFX (pickups, beat lines, vocals, skid/gravel) while keeping engine sounds */
-const ENGINE_ONLY_MODE = true;
-
 let ctx: AudioContext | null = null;
 let noiseBuf: AudioBuffer | null = null;
 let loopNoiseBuf: AudioBuffer | null = null;
@@ -285,7 +282,6 @@ let lastPickupMs = -Infinity;
 let chordJustResolved = false;
 
 export function playPickupSfx(kind: CollectibleKind, pickupCount: number): void {
-  if (ENGINE_ONLY_MODE) return;
   const ac = audio();
   if (!ac) return;
 
@@ -416,7 +412,6 @@ export function playPickupSfx(kind: CollectibleKind, pickupCount: number): void 
 }
 
 export function playTierUpSfx(hyper: boolean): void {
-  if (ENGINE_ONLY_MODE) return;
   const ac = audio();
   if (!ac) return;
   // Bold 80s Roland brass fanfare chord on tier-up
@@ -445,7 +440,6 @@ export function playTierUpSfx(hyper: boolean): void {
  * subtle crystalline synth ping.
  */
 export function playBeatLineSfx(downbeat: boolean, perfect: boolean): void {
-  if (ENGINE_ONLY_MODE) return;
   const ac = audio();
   if (!ac) return;
 
@@ -773,7 +767,7 @@ export function updateCarAudio(input: CarAudioInput): void {
   s.skidBp1.frequency.setTargetAtTime(f1, now, 0.03);
   s.skidBp2.frequency.setTargetAtTime(f1 * 1.88, now, 0.03);
   s.skidBp2Gain.gain.setTargetAtTime(0.18 + driftSlip * driftSlip * 0.58, now, 0.035);
-  s.skidGain.gain.setTargetAtTime(ENGINE_ONLY_MODE ? 0 : skidLevel * 0.068, now, 0.035);
+  s.skidGain.gain.setTargetAtTime(skidLevel * 0.068, now, 0.035);
 
   // --- Off-road Gravel / Dirt Shoulder Rumble ---
   const gravelLevel =
@@ -781,7 +775,7 @@ export function updateCarAudio(input: CarAudioInput): void {
       ? Math.min(1, speedRatio * 1.15)
       : 0;
   s.gravelLp.frequency.setTargetAtTime(170 + Math.min(1, speedRatio) * 230, now, 0.04);
-  s.gravelGain.gain.setTargetAtTime(ENGINE_ONLY_MODE ? 0 : gravelLevel * 0.085, now, 0.04);
+  s.gravelGain.gain.setTargetAtTime(gravelLevel * 0.085, now, 0.04);
 }
 
 // --- Arcade Announcer Streak Vocals ("YEAH!", "LET'S GO!", "PARTY TIME!", etc.) ---
@@ -852,7 +846,6 @@ function playDecodedVocal(ac: AudioContext, buf: AudioBuffer, priority: boolean)
  * Automatically throttled so streak callouts stay punchy and never spam or talk over each other.
  */
 export function playVocalCallout(choices: readonly VocalCallout[], priority = false): void {
-  if (ENGINE_ONLY_MODE) return;
   if (choices.length === 0 || document.hidden) return;
   const ac = audio(true);
   if (!ac || ac.state !== 'running') return;
