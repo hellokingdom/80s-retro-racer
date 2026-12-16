@@ -68,10 +68,10 @@ export const DRIFT_MIN_SPEED_RATIO = 0.42;
 export const DRIFT_ENTRY_STEER = 0.24;
 /** A brake press this recent (seconds) plus steering starts a drift or swaps skid direction */
 export const DRIFT_BRAKE_TAP_WINDOW = 0.45;
-/** Counter-steering a brake drift (without tapping brake) this long (seconds) straightens up */
-export const DRIFT_COUNTER_EXIT = 0.13;
-/** Centering steering on a straightaway this long (seconds) cleanly straightens a brake drift */
-export const DRIFT_NEUTRAL_EXIT = 0.26;
+/** Brief window (seconds) after tapping brake mid-drift to detect an opposite-stick swap before breaking out */
+export const DRIFT_BRAKE_SWAP_GRACE = 0.14;
+/** Max wait (seconds) after a mid-drift brake tap before straightening up when coasting */
+export const DRIFT_BRAKE_BREAKOUT_MAX = 0.24;
 /** Slip angle (share of the car's 42° frames) with the steering centred, at full lock in, and at full counter */
 export const DRIFT_NEUTRAL_ANGLE = 0.56;
 export const DRIFT_MAX_ANGLE = 1.0;

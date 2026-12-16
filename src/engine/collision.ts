@@ -138,7 +138,7 @@ export function updateCrash(state: GameState, dt: number, forkShift: number): bo
   state.driftDir = 0;
   state.driftCharge = 0;
   state.driftDepth = 0;
-  state.neutralSteerTime = 0;
+  state.brakeExitArmed = false;
   state.steerAmount = 0;
 
   if (crash.time >= crashDuration(crash)) {

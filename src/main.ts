@@ -19,13 +19,13 @@ import {
   COUNTDOWN_SECONDS,
   DECEL,
   DRAW_DISTANCE,
+  DRIFT_BRAKE_BREAKOUT_MAX,
+  DRIFT_BRAKE_SWAP_GRACE,
   DRIFT_BRAKE_TAP_WINDOW,
-  DRIFT_COUNTER_EXIT,
   DRIFT_ENTRY_STEER,
   DRIFT_GROOVE,
   DRIFT_LEVELS,
   DRIFT_NEUTRAL_ANGLE,
-  DRIFT_NEUTRAL_EXIT,
   DRIFT_MAX_ANGLE,
   driftLine,
   driftTargetAngle,
@@ -147,7 +147,7 @@ async function bootstrap(): Promise<void> {
     brakeTapAge: 99,
     brakeWasHeld: false,
     counterSteerTime: 0,
-    neutralSteerTime: 0,
+    brakeExitArmed: false,
     driftDepth: 0,
     visualYaw: 0,
     visualYawVel: 0,
@@ -1060,7 +1060,7 @@ function resetToGrid(state: GameState): void {
   state.brakeTapAge = 99;
   state.brakeWasHeld = false;
   state.counterSteerTime = 0;
-  state.neutralSteerTime = 0;
+  state.brakeExitArmed = false;
   state.driftDepth = 0;
   state.visualYaw = 0;
   state.visualYawVel = 0;
@@ -1187,21 +1187,24 @@ function stepSimulation(
     state.steerAmount = 0;
   }
 
-  // --- 2. Drift State Machine (snappy brake-tap entry & direction swaps, deep held skids) ---
+  // --- 2. Drift State Machine ---
+  // Stick freely controls the line inside a skid without cancelling it.
+  // Tapping brake + back on gas either swaps skid direction (with opposite stick) or breaks out straight!
   const canDrift = !offRoad && speedRatio >= DRIFT_MIN_SPEED_RATIO && !crashed;
-  if (wantsBrake && !state.brakeWasHeld) state.brakeTapAge = 0;
+  const freshBrakePress = wantsBrake && !state.brakeWasHeld;
+  if (freshBrakePress) state.brakeTapAge = 0;
   else state.brakeTapAge += dt;
   state.brakeWasHeld = wantsBrake;
   const brakeTap = state.brakeTapAge < DRIFT_BRAKE_TAP_WINDOW;
 
   if (state.driftDir === 0) {
-    state.neutralSteerTime = 0;
+    state.brakeExitArmed = false;
     if (canDrift && (wantsDrift || brakeTap) && Math.abs(rawSteer) >= DRIFT_ENTRY_STEER) {
       const dir = rawSteer > 0 ? 1 : -1;
       state.driftDir = dir;
       state.driftByBrake = !wantsDrift;
       state.counterSteerTime = 0;
-      state.neutralSteerTime = 0;
+      state.brakeExitArmed = false;
       state.brakeTapAge = 99;
       // Throw the tail out: the body swings past the drift angle and settles back
       state.driftAngle = dir * Math.max(Math.abs(state.driftAngle), DRIFT_NEUTRAL_ANGLE * 0.8);
@@ -1210,10 +1213,19 @@ function stepSimulation(
   } else {
     const oppSteer = -rawSteer * state.driftDir;
     // Pressing the drift button mid-drift hands it over to the button
-    if (wantsDrift) state.driftByBrake = false;
+    if (wantsDrift) {
+      state.driftByBrake = false;
+      state.brakeExitArmed = false;
+    }
 
-    // 1. Snappy brake-tap direction swap: press brake (then back on throttle) + push stick the other way!
-    const brakeSwap = !state.autopilot && canDrift && brakeTap && oppSteer >= DRIFT_ENTRY_STEER;
+    // A fresh brake press mid-drift arms either a skid-direction swap or a brake+gas breakout
+    if (freshBrakePress && !state.autopilot) {
+      state.brakeExitArmed = true;
+    }
+
+    // 1. Snappy brake-tap direction swap: press brake + push stick the other way (before/while hitting gas)
+    const brakeSwap =
+      !state.autopilot && canDrift && (state.brakeExitArmed || brakeTap) && oppSteer >= DRIFT_ENTRY_STEER;
     // 2. Button-drift counter-flick swap
     const counter = oppSteer > 0.2;
     state.counterSteerTime = counter ? state.counterSteerTime + dt : 0;
@@ -1229,7 +1241,7 @@ function stepSimulation(
       state.driftDir = nextDir;
       state.driftByBrake = !wantsDrift;
       state.counterSteerTime = 0;
-      state.neutralSteerTime = 0;
+      state.brakeExitArmed = false;
       state.brakeTapAge = 99;
       // Keep most of the charge & track depth so chaining S-bends feels seamless
       state.driftCharge = Math.max(state.driftCharge * 0.9, 0.2);
@@ -1239,16 +1251,16 @@ function stepSimulation(
       state.visualYawVel = nextDir * 9.5;
       state.lateralVelocity *= 0.25;
     } else {
-      // On a straightaway in a brake drift, centering the stick cleanly straightens the car up
-      const neutralOnStraight =
-        state.driftByBrake && !brakeTap && Math.abs(rawSteer) < 0.14 && Math.abs(currentSegment.curve) < 0.7;
-      state.neutralSteerTime = neutralOnStraight ? state.neutralSteerTime + dt : 0;
+      // Brake + gas (without pushing stick opposite) breaks cleanly out of the skid into grip!
+      // Moving the stick on its own NEVER cancels a brake drift.
+      const brakeBreakOut =
+        state.driftByBrake &&
+        state.brakeExitArmed &&
+        !wantsBrake &&
+        ((wantsGas && state.brakeTapAge >= DRIFT_BRAKE_SWAP_GRACE) ||
+          state.brakeTapAge >= DRIFT_BRAKE_BREAKOUT_MAX);
 
-      // Without a fresh brake tap, counter-steering (or centering on a straight) ends a brake drift;
-      // letting go of the drift button ends a button drift.
-      const held = state.driftByBrake
-        ? (brakeTap || state.counterSteerTime < DRIFT_COUNTER_EXIT) && state.neutralSteerTime < DRIFT_NEUTRAL_EXIT
-        : wantsDrift;
+      const held = state.driftByBrake ? !brakeBreakOut : wantsDrift;
       if (!(canDrift && held)) {
         // Out of the drift on the road: boost and groove by the mini-turbo level reached.
         // Sliding off the road loses the charge.
@@ -1262,7 +1274,8 @@ function stepSimulation(
         state.driftCharge = 0;
         state.driftByBrake = false;
         state.counterSteerTime = 0;
-        state.neutralSteerTime = 0;
+        state.brakeExitArmed = false;
+        state.brakeTapAge = 99;
       }
     }
   }
