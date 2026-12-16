@@ -1,3 +1,11 @@
+import {
+  drawArcadeText,
+  drawBigArcadeDigits,
+  drawMiniChromeBar,
+  drawTachometerBar,
+  measureArcadeText,
+  type HudPalette,
+} from './arcadeHud'
 import { crashAirTime } from './collision'
 import { canvasChanged } from './pixiContext'
 import type { DrawContext, GpuContext } from './pixiContext'
@@ -339,8 +347,8 @@ export function renderFrame(
   // Day/night colour grade over the whole scene (HUD stays unaffected), lifted where the headlights reach
   renderColourGrade(ctx, atmosphere, chosen)
 
-  // 6. Retro Arcade HUD (with current highway zone indicator), minimap, race overlays
-  renderHud(ctx, state, baseSegment.zoneName)
+  // 6. Retro Arcade HUD (floating SEGA OutRun style), minimap, race overlays
+  renderHud(ctx, state, baseSegment.zoneName, (track.depth[state.routeId] ?? 0) + 1)
   if (state.phase === 'select' && state.select) {
     renderMusicSelect(ctx, state.select, state)
     return
@@ -2478,102 +2486,104 @@ function renderLightStreaks(
 /** Colour of each boost tier on the HUD */
 const TIER_COLOURS = ['#2cf6ff', '#ffe96b', '#ff2a85', '#b46bff']
 
-/** Score, groove meter and boost tier, +points popup and the tier-up banner. */
-function renderScore(ctx: DrawContext, state: GameState): void {
-  const x = 16
-  const y = 52
+const TIER_PALETTES: readonly HudPalette[] = ['white', 'cyan', 'purple', 'pink']
+
+/** Score, stage/zone callout, groove meter and boost tier, +points popup and tier-up banner. */
+function renderScore(
+  ctx: DrawContext,
+  state: GameState,
+  zoneName: string,
+  stageNumber: number,
+): void {
+  const x = 20
   const tier = Math.min(state.boostTier, HYPER_TIER)
   const flash = Math.floor(state.time * 10) % 2 === 0
 
-  ctx.fillStyle = 'rgba(10, 6, 22, 0.62)'
-  ctx.fillRect(x - 6, y, 196, 50)
-  ctx.textAlign = 'left'
-  ctx.textBaseline = 'middle'
-  ctx.font = 'bold 18px ui-monospace, Menlo, Consolas, monospace'
-  ctx.fillStyle = '#f8f3ff'
-  ctx.fillText(`SCORE ${String(state.score).padStart(6, '0')}`, x, y + 13)
+  // Row 1: SCORE (gold) + 000000 (white)
+  const scoreEnd = drawArcadeText(ctx, 'SCORE ', x, 14, 'gold', 1)
+  const valEnd = drawArcadeText(
+    ctx,
+    String(state.score).padStart(6, '0'),
+    scoreEnd,
+    14,
+    'white',
+    1,
+  )
 
   // "+20" pop-up after a pickup
   if (state.lastPickupAge < 0.8) {
-    ctx.font = 'bold 16px ui-monospace, Menlo, Consolas, monospace'
-    ctx.fillStyle = TIER_COLOURS[tier]
     ctx.globalAlpha = 1 - state.lastPickupAge / 0.8
-    ctx.fillText(
+    drawArcadeText(
+      ctx,
       `+${state.lastPickupPoints}`,
-      x + 196,
-      y + 13 - state.lastPickupAge * 20,
+      valEnd + 8,
+      14 - state.lastPickupAge * 20,
+      TIER_PALETTES[tier],
+      0.85,
     )
     ctx.globalAlpha = 1
   }
 
-  ctx.font = 'bold 12px ui-monospace, Menlo, Consolas, monospace'
-  const name = `${TIERS[tier].name} x${tierMultiplier(state)}`
+  // Row 2: STAGE N: <ZONE NAME> (electric cyan, scaled down slightly if extra wide so it never overlaps TIME)
+  const stageText = `STAGE ${stageNumber}: ${zoneName.toUpperCase()}`
+  const maxStageW = 355
+  const rawW = measureArcadeText(stageText, 1)
+  const stageScale = rawW > maxStageW ? maxStageW / rawW : 1
+  drawArcadeText(ctx, stageText, x, 40, 'cyan', stageScale)
+
+  // Row 3: Groove / Boost tier + compact chrome-beveled groove meter (no dark box)
+  const tierY = 66
+  const name = `${TIERS[tier].name} X${tierMultiplier(state)}`
   if (isHyper(state)) {
-    ctx.fillStyle = flash ? '#ff2a85' : '#ffe96b'
-    ctx.fillText(name, x, y + 34)
-    ctx.fillStyle = flash ? '#2cf6ff' : '#ff2a85'
-    ctx.fillText('ON TO THE END', x + 82, y + 34)
+    const end = drawArcadeText(ctx, name, x, tierY, flash ? 'pink' : 'gold', 0.72)
+    drawArcadeText(ctx, ' ON TO THE END', end, tierY, flash ? 'cyan' : 'pink', 0.72)
   } else {
-    ctx.fillStyle = tier > 0 && flash ? '#f8f3ff' : TIER_COLOURS[tier]
-    ctx.fillText(name, x, y + 34)
-    // Groove meter towards the next tier (flashes when a missed pickup costs groove)
-    const barX = x + 72
-    const barW = 76
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.15)'
-    ctx.fillRect(barX, y + 29, barW, 10)
+    const pal: HudPalette = tier > 0 && flash ? 'white' : TIER_PALETTES[tier]
+    const end = drawArcadeText(ctx, name, x, tierY, pal, 0.72)
+    const barX = Math.round(end + 10)
+    const barW = 78
     const draining = isDraining(state)
-    ctx.fillStyle = draining
+    const barColour = draining
       ? flash
         ? '#ff3b3b'
         : '#f8f3ff'
       : TIER_COLOURS[tier + 1]
-    ctx.fillRect(
+    drawMiniChromeBar(
+      ctx,
       barX,
-      y + 29,
-      Math.round(
-        barW * Math.min(1, state.groove / Math.max(1, grooveNeeded(state))),
-      ),
-      10,
+      tierY + 1,
+      barW,
+      11,
+      state.groove / Math.max(1, grooveNeeded(state)),
+      barColour,
     )
-    ctx.fillStyle = '#0d0424'
-    ctx.font = 'bold 10px ui-monospace, Menlo, Consolas, monospace'
-    ctx.fillText(
-      String(Math.floor(state.groove)).padStart(2, '0'),
-      barX + 3,
-      y + 35,
-    )
-    // Tiers reached, building to HYPER
+    // Tier pips building to HYPER
     for (let i = 1; i <= HYPER_TIER; i++) {
-      ctx.fillStyle = i <= tier ? TIER_COLOURS[i] : 'rgba(255, 255, 255, 0.2)'
-      ctx.fillRect(x + 152 + (i - 1) * 12, y + 29, 9, 10)
+      const px = barX + barW + 6 + (i - 1) * 11
+      ctx.fillStyle = '#000000'
+      ctx.fillRect(px, tierY + 1, 9, 11)
+      ctx.fillStyle = i <= tier ? TIER_COLOURS[i] : '#23263a'
+      ctx.fillRect(px + 1, tierY + 2, 7, 9)
     }
   }
 
-  // Big banner when you go up a tier
+  // Big arcade banner when you go up a tier
   if (tier > 0 && state.superAge < 1.8) {
     const t = state.superAge / 1.8
-    const size = Math.round(
-      60 * (1 + 0.25 * Math.max(0, 1 - state.superAge * 4)),
-    )
-    ctx.font = `bold ${size}px ui-monospace, Menlo, Consolas, monospace`
-    ctx.textAlign = 'center'
+    const pulse = 1 + 0.25 * Math.max(0, 1 - state.superAge * 4)
     ctx.globalAlpha = t < 0.75 ? 1 : 1 - (t - 0.75) / 0.25
-    const cy = SCREEN_HEIGHT / 2 - 90
+    const cy = SCREEN_HEIGHT / 2 - 110
     const label = isHyper(state)
       ? 'HYPER MODE!'
-      : `${TIERS[tier].name} x${TIERS[tier].multiplier}!`
-    ctx.fillStyle = '#0d0424'
-    ctx.fillText(label, SCREEN_WIDTH / 2 + 5, cy + 5)
-    ctx.fillStyle =
-      Math.floor(state.time * 12) % 2 === 0 ? '#ff2a85' : '#2cf6ff'
-    ctx.fillText(label, SCREEN_WIDTH / 2 + 2, cy + 2)
-    ctx.fillStyle =
-      TIER_COLOURS[tier] === '#b46bff' ? '#ffe96b' : TIER_COLOURS[tier]
-    ctx.fillText(label, SCREEN_WIDTH / 2, cy)
+      : `${TIERS[tier].name} X${TIERS[tier].multiplier}!`
+    const pal: HudPalette = isHyper(state)
+      ? Math.floor(state.time * 12) % 2 === 0
+        ? 'pink'
+        : 'gold'
+      : TIER_PALETTES[tier]
+    drawArcadeText(ctx, label, SCREEN_WIDTH / 2, cy, pal, 2.4 * pulse, 'center')
     ctx.globalAlpha = 1
-    ctx.textAlign = 'left'
   }
-  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace'
 }
 
 /** Sizes of the covers on the music select screen, by distance from the selected one */
@@ -2863,45 +2873,40 @@ function renderBeatBadge(
   ctx: DrawContext,
   state: GameState,
 ): void {
-  const labels: Record<GameState['micStatus'], [string, string]> = {
-    off: ['♪ OFF [B]', 'rgba(243, 234, 255, 0.45)'],
-    requesting: ['♪ MIC…', '#ffe96b'],
-    on: ['♪ BEAT [B]', state.beatPulse > 0.4 ? '#ff2a85' : '#2cf6ff'],
-    denied: ['♪ NO MIC', '#ff3355'],
-    unsupported: ['♪ NO MIC', '#ff3355'],
+  const labels: Record<GameState['micStatus'], [string, HudPalette]> = {
+    off: ['♪ OFF [B]', 'dim'],
+    requesting: ['♪ MIC…', 'gold'],
+    on: ['♪ BEAT [B]', state.beatPulse > 0.4 ? 'pink' : 'cyan'],
+    denied: ['♪ NO MIC', 'red'],
+    unsupported: ['♪ NO MIC', 'red'],
   }
-  let [text, colour] = labels[state.micStatus]
+  let [text, palette] = labels[state.micStatus]
   // Steady beat clock running: show its tempo and what it's lined up with
   if (state.beatSynced && state.beatLabel) {
     text = `♪ ${state.beatLabel}`
-    colour =
+    palette =
       state.beatPulse > 0.4
-        ? '#ff2a85'
+        ? 'pink'
         : state.beatLabel.endsWith('LOCK')
-          ? '#5cff9d'
-          : '#2cf6ff'
+          ? 'green'
+          : 'cyan'
   }
-  ctx.font = 'bold 16px ui-monospace, Menlo, Consolas, monospace'
-  ctx.fillStyle = colour
-  ctx.fillText(text, 712, 22)
+  const bx = 576
+  drawArcadeText(ctx, text, bx, 15, palette, 0.78)
   if (state.micStatus === 'on') {
     // Meter: cyan = bass the mic hears right now, white tick = loudness a beat must reach,
     // pink = beat kick
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.15)'
-    ctx.fillRect(712, 32, 96, 4)
+    ctx.fillStyle = '#000000'
+    ctx.fillRect(bx - 1, 32, 98, 7)
+    ctx.fillStyle = '#181c2e'
+    ctx.fillRect(bx, 33, 96, 5)
     ctx.fillStyle = '#2cf6ff'
-    ctx.fillRect(712, 32, Math.round(96 * Math.min(1, state.micLevel)), 2)
+    ctx.fillRect(bx, 33, Math.round(96 * Math.min(1, state.micLevel)), 2)
     ctx.fillStyle = '#ff2a85'
-    ctx.fillRect(712, 34, Math.round(96 * state.beatPulse), 2)
+    ctx.fillRect(bx, 36, Math.round(96 * state.beatPulse), 2)
     ctx.fillStyle = '#ffffff'
-    ctx.fillRect(
-      712 + Math.round(96 * Math.min(1, state.micGate)) - 1,
-      30,
-      2,
-      8,
-    )
+    ctx.fillRect(bx + Math.round(96 * Math.min(1, state.micGate)) - 1, 31, 2, 9)
   }
-  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace'
 }
 
 export function formatRaceTime(seconds: number): string {
@@ -2924,18 +2929,10 @@ function renderRaceOverlay(
     const label = left > 0 ? String(Math.ceil(left)) : ''
     if (label) {
       const pulse = 1 + (Math.ceil(left) - left) * 0.35
-      ctx.font = `bold ${Math.round(96 * pulse)}px ui-monospace, Menlo, Consolas, monospace`
-      ctx.fillStyle = '#0d0424'
-      ctx.fillText(label, SCREEN_WIDTH / 2 + 5, SCREEN_HEIGHT - 72 + 5)
-      ctx.fillStyle = '#ffe96b'
-      ctx.fillText(label, SCREEN_WIDTH / 2, SCREEN_HEIGHT - 72)
+      drawBigArcadeDigits(ctx, label, SCREEN_WIDTH / 2, SCREEN_HEIGHT - 122, 2.2 * pulse, 'center')
     }
   } else if (state.phase === 'racing' && state.raceTime < 1.0) {
-    ctx.font = 'bold 110px ui-monospace, Menlo, Consolas, monospace'
-    ctx.fillStyle = '#0d0424'
-    ctx.fillText('GO!', SCREEN_WIDTH / 2 + 5, SCREEN_HEIGHT / 2 - 40 + 5)
-    ctx.fillStyle = '#5cff9d'
-    ctx.fillText('GO!', SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 - 40)
+    drawArcadeText(ctx, 'GO!', SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 - 86, 'green', 4.5, 'center')
   } else if (state.phase === 'finished') {
     const w = 440
     const h = 196
@@ -2948,9 +2945,7 @@ function renderRaceOverlay(
     ctx.fillStyle = '#2cf6ff'
     ctx.fillRect(x, y + h - 4, w, 4)
 
-    ctx.font = 'bold 54px ui-monospace, Menlo, Consolas, monospace'
-    ctx.fillStyle = '#ffe96b'
-    ctx.fillText('FINISH', SCREEN_WIDTH / 2, y + 44)
+    drawArcadeText(ctx, 'FINISH', SCREEN_WIDTH / 2, y + 22, 'gold', 2.2, 'center')
     ctx.font = 'bold 30px ui-monospace, Menlo, Consolas, monospace'
     ctx.fillStyle = '#f8f3ff'
     ctx.fillText(formatRaceTime(state.raceTime), SCREEN_WIDTH / 2, y + 92)
@@ -2976,113 +2971,100 @@ function renderRaceOverlay(
   ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace'
 }
 
+const DRIFT_PALETTES: readonly HudPalette[] = ['cyan', 'orange', 'pink']
+const DRIFT_TICKS = DRIFT_LEVELS.map((l) => l.charge)
+
 function renderHud(
   ctx: DrawContext,
   state: GameState,
   zoneName: string,
+  stageNumber: number,
 ): void {
   const kmh = Math.round((state.speed / MAX_SPEED) * 290)
   const gear = kmh < 45 ? 1 : kmh < 105 ? 2 : kmh < 170 ? 3 : kmh < 235 ? 4 : 5
 
-  // Top translucent arcade HUD bar
-  ctx.fillStyle = 'rgba(10, 6, 22, 0.62)'
-  ctx.fillRect(0, 0, SCREEN_WIDTH, 44)
+  // Top-left: SCORE + STAGE / ZONE + Groove tier
+  renderScore(ctx, state, zoneName, stageNumber)
 
-  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace'
-  ctx.textBaseline = 'middle'
+  // Top-centre: TIME (orange) + big 3D-beveled gold-orange MM:SS digits
+  const mins = Math.floor(state.raceTime / 60)
+  const secs = Math.floor(state.raceTime % 60)
+  const clockStr = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
+  drawArcadeText(ctx, 'TIME', SCREEN_WIDTH / 2, 12, 'orange', 1, 'center')
+  drawBigArcadeDigits(ctx, clockStr, SCREEN_WIDTH / 2, 36, 0.95, 'center')
 
-  // Speedometer
-  ctx.fillStyle = state.boostTimer > 0 ? '#ffe96b' : '#2cf6ff'
-  ctx.fillText(`SPD ${String(kmh).padStart(3, '0')} KM/H`, 16, 22)
-
-  // Gear
-  ctx.fillStyle = '#ffe96b'
-  ctx.fillText(`G${gear}`, 196, 22)
-
-  // Race clock
-  ctx.fillStyle = '#ff4fa3'
-  ctx.font = 'bold 18px ui-monospace, Menlo, Consolas, monospace'
-  ctx.fillText(formatRaceTime(state.raceTime), 232, 22)
-  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace'
-
-  // Drift / Boost Gauge Bar
-  const barX = 342
-  const barY = 12
-  const barW = 194
-  const barH = 20
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.15)'
-  ctx.fillRect(barX, barY, barW, barH)
-
-  if (state.boostTimer > 0) {
-    const ratio = clamp(state.boostTimer / Math.max(0.01, state.boostDuration), 0, 1)
-    ctx.fillStyle =
-      Math.floor(state.time * 18) % 2 === 0 ? '#ffe96b' : '#ff2a85'
-    ctx.fillRect(barX, barY, Math.round(barW * ratio), barH)
-    ctx.fillStyle = '#0d0424'
-    ctx.fillText('TURBO!', barX + 56, 22)
-  } else {
-    // Charge bar coloured by mini-turbo level, with a tick at each level
-    const ratio = state.driftCharge
-    const level = driftLevel(ratio)
-    ctx.fillStyle = level > 0 ? DRIFT_LEVELS[level - 1].colour : 'rgba(232, 228, 247, 0.75)'
-    ctx.fillRect(barX, barY, Math.round(barW * ratio), barH)
-    ctx.fillStyle = '#fff'
-    for (const l of DRIFT_LEVELS) {
-      if (l.charge < 1) ctx.fillRect(barX + Math.round(barW * l.charge), barY, 2, barH)
+  // Top-centre-right: Beat sync badge + Drift/Turbo gauge (appears while drifting or boosting)
+  renderBeatBadge(ctx, state)
+  if (state.boostTimer > 0 || state.driftCharge > 0.01) {
+    const gx = 576
+    const gy = 42
+    const gw = 128
+    if (state.boostTimer > 0) {
+      const ratio = clamp(state.boostTimer / Math.max(0.01, state.boostDuration), 0, 1)
+      const flash = Math.floor(state.time * 18) % 2 === 0
+      drawMiniChromeBar(ctx, gx, gy, gw, 12, ratio, flash ? '#ffe96b' : '#ff2a85')
+      drawArcadeText(ctx, 'TURBO!', gx + gw / 2, gy + 17, flash ? 'gold' : 'pink', 0.72, 'center')
+    } else {
+      const ratio = state.driftCharge
+      const level = driftLevel(ratio)
+      const colour = level > 0 ? DRIFT_LEVELS[level - 1].colour : '#d8d4f0'
+      drawMiniChromeBar(ctx, gx, gy, gw, 12, ratio, colour, DRIFT_TICKS)
+      drawArcadeText(
+        ctx,
+        level > 0 ? DRIFT_LEVELS[level - 1].name : 'DRIFT',
+        gx + gw / 2,
+        gy + 17,
+        level > 0 ? DRIFT_PALETTES[level - 1] : 'white',
+        0.72,
+        'center',
+      )
     }
-    ctx.fillStyle = level > 0 ? '#0d0424' : 'rgba(243, 234, 255, 0.82)'
-    ctx.fillText(level > 0 ? DRIFT_LEVELS[level - 1].name : 'DRIFT', barX + 8, 22)
   }
 
-  // Autopilot / Manual status badge
-  ctx.fillStyle = state.autopilot ? '#5cff9d' : 'rgba(243, 234, 255, 0.78)'
-  ctx.fillText(state.autopilot ? 'DEMO [P]' : 'MANUAL [P]', 560, 22)
+  // Top-right: SPEED 000 KM/H -> chrome-beveled segmented tachometer -> GEAR N / MANUAL (or DEMO)
+  const rightEdge = SCREEN_WIDTH - 20
+  const speedText = `${String(kmh).padStart(3, '0')} KM/H`
+  const speedW = measureArcadeText(speedText, 1)
+  const speedValPal: HudPalette =
+    state.boostTimer > 0 && Math.floor(state.time * 16) % 2 === 0 ? 'gold' : 'white'
+  drawArcadeText(ctx, speedText, rightEdge, 14, speedValPal, 1, 'right')
+  drawArcadeText(ctx, 'SPEED ', rightEdge - speedW, 14, 'gold', 1, 'right')
 
-  renderScore(ctx, state)
+  const tachW = 204
+  const tachX = rightEdge - tachW
+  drawTachometerBar(ctx, tachX, 38, tachW, 18, state.speed / MAX_SPEED, state.boostTimer > 0, state.time)
 
-  // Music beat sync badge (B toggles the microphone)
-  renderBeatBadge(ctx, state)
+  const gearVal = `${gear} / ${state.autopilot ? 'DEMO' : 'MANUAL'}`
+  const gearValW = measureArcadeText(gearVal, 1)
+  drawArcadeText(ctx, gearVal, rightEdge, 62, 'white', 1, 'right')
+  drawArcadeText(ctx, 'GEAR ', rightEdge - gearValW, 62, 'gold', 1, 'right')
 
-  // Real-time FPS counter (color-coded)
-  ctx.textAlign = 'right'
-  ctx.fillStyle =
-    state.fps >= 55 ? '#5cff9d' : state.fps >= 35 ? '#ffe96b' : '#ff3355'
-  ctx.fillText(
+  // Subtle FPS counter tucked in the bottom-right corner
+  const fpsPal: HudPalette = state.fps >= 55 ? 'green' : state.fps >= 35 ? 'gold' : 'red'
+  drawArcadeText(
+    ctx,
     `${String(state.fps).padStart(2, '0')} FPS`,
-    SCREEN_WIDTH - 16,
-    22,
+    SCREEN_WIDTH - 14,
+    SCREEN_HEIGHT - 20,
+    fpsPal,
+    0.65,
+    'right',
   )
-  ctx.textAlign = 'left'
-
-  // Highway district / zone callout pill (retro Miami coastal road sign below HUD)
-  const pillW = Math.max(196, zoneName.length * 11 + 36)
-  const pillX = Math.round(SCREEN_WIDTH / 2 - pillW / 2)
-  ctx.fillStyle = 'rgba(13, 8, 28, 0.62)'
-  ctx.fillRect(pillX, 52, pillW, 24)
-  ctx.fillStyle = '#2cf6ff'
-  ctx.fillRect(pillX, 52, 4, 24)
-  ctx.fillStyle = '#ff2a85'
-  ctx.fillRect(pillX + pillW - 4, 52, 4, 24)
-  ctx.font = 'bold 14px ui-monospace, Menlo, Consolas, monospace'
-  ctx.fillStyle = '#f8f3ff'
-  ctx.textAlign = 'center'
-  ctx.fillText(`▸ ${zoneName}`, SCREEN_WIDTH / 2, 64)
-  ctx.textAlign = 'left'
-  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace'
 
   // Prompt when stopped in manual mode
   if (!state.autopilot && state.phase === 'racing' && state.speed < 200) {
     if (Math.floor(state.time * 2.5) % 2 === 0) {
-      ctx.fillStyle = 'rgba(10, 6, 22, 0.74)'
-      ctx.fillRect(SCREEN_WIDTH / 2 - 270, SCREEN_HEIGHT / 2 - 40, 540, 44)
-      ctx.fillStyle = '#ffe96b'
-      ctx.textAlign = 'center'
-      ctx.fillText(
-        state.touchControls ? 'HOLD GAS  •  TAP BRAKE + STEER TO DRIFT' : 'HOLD ↑ GAS  •  TAP ↓ + STEER TO DRIFT',
+      drawArcadeText(
+        ctx,
+        state.touchControls
+          ? 'HOLD GAS · TAP BRAKE + STEER TO DRIFT'
+          : 'HOLD ↑ GAS · TAP ↓ + STEER TO DRIFT',
         SCREEN_WIDTH / 2,
-        SCREEN_HEIGHT / 2 - 18,
+        SCREEN_HEIGHT / 2 - 26,
+        'gold',
+        0.9,
+        'center',
       )
-      ctx.textAlign = 'left'
     }
   }
 }
