@@ -2,6 +2,8 @@ export interface CarAnchors {
   /** Relative to the car sprite's top-left corner */
   leftTire: { x: number; y: number };
   rightTire: { x: number; y: number };
+  /** Exposed front tire ground contact point on turned frames */
+  frontTire?: { x: number; y: number };
   leftLight: { x: number; y: number; w: number; h: number };
   rightLight: { x: number; y: number; w: number; h: number };
   exhausts: Array<{ x: number; y: number }>;
@@ -26,7 +28,7 @@ export const CAR_MAX_YAW_RAD = (28 * Math.PI) / 180;
  * The player's car turns further, so a drift can swing the tail right out. Same 3.5° steps
  * as traffic, out to 42° (traffic never needs more than 28°, so it keeps fewer frames).
  */
-export const PLAYER_YAW_STEPS = 21;
+export const PLAYER_YAW_STEPS = 17;
 export const PLAYER_MAX_YAW_RAD = (42 * Math.PI) / 180;
 
 export interface Vec3 {

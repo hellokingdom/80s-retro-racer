@@ -7,38 +7,34 @@ import {
   type CarSpriteSet,
 } from './carSprite';
 
-export const FERRARI_YAW_STEPS = 21;
-const FERRARI_SHEET_COLS = 7;
-/** Traffic uses the inner 15 turn angles (±29.4°), matching its narrower yaw range */
-const TRAFFIC_SLICE_START = 3;
-const TRAFFIC_SLICE_END = 18; // exclusive -> 15 frames (y03..y17)
+export const FERRARI_YAW_STEPS = 17;
+const FERRARI_SHEET_COLS = 6;
+/** Traffic uses the inner 13 turn angles (±31.5°), matching its narrower yaw range */
+const TRAFFIC_SLICE_START = 2;
+const TRAFFIC_SLICE_END = 15; // exclusive -> 13 frames (y02..y14)
 
 /**
  * Exact 2D anchor positions (in 340×172 sprite coordinates) for every turn angle
- * of the Nano Banana 3 Ferrari Testarossa sprite sheet (y00 full left .. y10 straight .. y20 full right).
+ * of the Nano Banana 3 Ferrari Testarossa sprite sheet (y00 full left .. y08 straight .. y16 full right).
  */
 const FERRARI_ANCHORS: CarAnchors[] = [
-  { leftTire: { x: 129.6, y: 133 }, rightTire: { x: 275.9, y: 128 }, leftLight: { x: 149, y: 66, w: 44, h: 16 }, rightLight: { x: 262, y: 64, w: 38, h: 19 }, exhausts: [{ x: 183.2, y: 109 }, { x: 275, y: 106.4 }] },
-  { leftTire: { x: 125.3, y: 133 }, rightTire: { x: 276.9, y: 128 }, leftLight: { x: 143, y: 66, w: 46, h: 16 }, rightLight: { x: 260, y: 65, w: 40, h: 19 }, exhausts: [{ x: 178.3, y: 109 }, { x: 273.8, y: 106.8 }] },
-  { leftTire: { x: 123, y: 133 }, rightTire: { x: 275, y: 129 }, leftLight: { x: 138, y: 66, w: 47, h: 16 }, rightLight: { x: 257, y: 65, w: 41, h: 19 }, exhausts: [{ x: 173.1, y: 108.9 }, { x: 271.6, y: 107.2 }] },
-  { leftTire: { x: 115.6, y: 133 }, rightTire: { x: 271.5, y: 129 }, leftLight: { x: 122, y: 64, w: 56, h: 18 }, rightLight: { x: 252, y: 65, w: 44, h: 19 }, exhausts: [{ x: 165.3, y: 109.5 }, { x: 266.6, y: 107.8 }] },
-  { leftTire: { x: 109.7, y: 134 }, rightTire: { x: 269, y: 130 }, leftLight: { x: 123, y: 65, w: 50, h: 17 }, rightLight: { x: 249, y: 65, w: 43, h: 19 }, exhausts: [{ x: 158.8, y: 109.9 }, { x: 262.7, y: 108 }] },
-  { leftTire: { x: 107.5, y: 133 }, rightTire: { x: 265.7, y: 130 }, leftLight: { x: 114, y: 66, w: 51, h: 16 }, rightLight: { x: 243, y: 65, w: 45, h: 16 }, exhausts: [{ x: 151.1, y: 109.5 }, { x: 257.3, y: 108.6 }] },
-  { leftTire: { x: 104.1, y: 133 }, rightTire: { x: 261.3, y: 130 }, leftLight: { x: 107, y: 66, w: 51, h: 16 }, rightLight: { x: 238, y: 65, w: 47, h: 16 }, exhausts: [{ x: 143.5, y: 109.6 }, { x: 252.6, y: 108.7 }] },
-  { leftTire: { x: 93.7, y: 133 }, rightTire: { x: 257.2, y: 131 }, leftLight: { x: 92, y: 66, w: 53, h: 16 }, rightLight: { x: 228, y: 65, w: 50, h: 20 }, exhausts: [{ x: 129.6, y: 109.5 }, { x: 243.3, y: 108.7 }] },
-  { leftTire: { x: 85.4, y: 133 }, rightTire: { x: 254.1, y: 132 }, leftLight: { x: 85, y: 65, w: 52, h: 20 }, rightLight: { x: 223, y: 65, w: 51, h: 16 }, exhausts: [{ x: 121.6, y: 109.2 }, { x: 238.4, y: 109 }] },
-  { leftTire: { x: 87.9, y: 132 }, rightTire: { x: 253.8, y: 132 }, leftLight: { x: 80, y: 65, w: 52, h: 16 }, rightLight: { x: 219, y: 65, w: 52, h: 16 }, exhausts: [{ x: 116.3, y: 109.1 }, { x: 234.1, y: 109.2 }] },
-  { leftTire: { x: 83.8, y: 132 }, rightTire: { x: 254.5, y: 131 }, leftLight: { x: 73, y: 65, w: 53, h: 16 }, rightLight: { x: 214, y: 65, w: 54, h: 16 }, exhausts: [{ x: 109.9, y: 109.1 }, { x: 228.8, y: 109.1 }] },
-  { leftTire: { x: 81.5, y: 131 }, rightTire: { x: 248.5, y: 133 }, leftLight: { x: 65, y: 65, w: 51, h: 16 }, rightLight: { x: 202, y: 65, w: 53, h: 20 }, exhausts: [{ x: 100.8, y: 109.2 }, { x: 217.3, y: 109.3 }] },
-  { leftTire: { x: 83.5, y: 131 }, rightTire: { x: 249.5, y: 133 }, leftLight: { x: 63, y: 65, w: 51, h: 16 }, rightLight: { x: 199, y: 65, w: 53, h: 20 }, exhausts: [{ x: 98.6, y: 109.1 }, { x: 214.3, y: 109.2 }] },
-  { leftTire: { x: 90.9, y: 131 }, rightTire: { x: 238.4, y: 133 }, leftLight: { x: 58, y: 65, w: 47, h: 20 }, rightLight: { x: 184, y: 66, w: 51, h: 16 }, exhausts: [{ x: 90.8, y: 108.7 }, { x: 198.2, y: 109.7 }] },
-  { leftTire: { x: 72.9, y: 130 }, rightTire: { x: 225.7, y: 134 }, leftLight: { x: 50, y: 65, w: 46, h: 16 }, rightLight: { x: 173, y: 66, w: 49, h: 16 }, exhausts: [{ x: 80.9, y: 108.4 }, { x: 186, y: 109.7 }] },
-  { leftTire: { x: 68.6, y: 128 }, rightTire: { x: 220, y: 134 }, leftLight: { x: 47, y: 65, w: 43, h: 16 }, rightLight: { x: 163, y: 66, w: 48, h: 16 }, exhausts: [{ x: 75.9, y: 108 }, { x: 176.2, y: 109.7 }] },
-  { leftTire: { x: 64.7, y: 128 }, rightTire: { x: 210.2, y: 131 }, leftLight: { x: 42, y: 65, w: 41, h: 16 }, rightLight: { x: 154, y: 66, w: 47, h: 16 }, exhausts: [{ x: 69.3, y: 107.8 }, { x: 166, y: 109.6 }] },
-  { leftTire: { x: 65, y: 128 }, rightTire: { x: 212, y: 133 }, leftLight: { x: 42, y: 65, w: 41, h: 16 }, rightLight: { x: 153, y: 66, w: 46, h: 17 }, exhausts: [{ x: 68.4, y: 107.2 }, { x: 163.8, y: 109.6 }] },
-  { leftTire: { x: 61.5, y: 127 }, rightTire: { x: 206.6, y: 133 }, leftLight: { x: 40, y: 65, w: 38, h: 16 }, rightLight: { x: 146, y: 66, w: 46, h: 17 }, exhausts: [{ x: 64.2, y: 107.1 }, { x: 156.6, y: 109.7 }] },
-  { leftTire: { x: 61.1, y: 128 }, rightTire: { x: 202.4, y: 133 }, leftLight: { x: 40, y: 65, w: 36, h: 15 }, rightLight: { x: 141, y: 66, w: 44, h: 17 }, exhausts: [{ x: 62, y: 106.7 }, { x: 150.5, y: 109.5 }] },
-  { leftTire: { x: 57.9, y: 127 }, rightTire: { x: 193.5, y: 133 }, leftLight: { x: 36, y: 64, w: 35, h: 16 }, rightLight: { x: 132, y: 66, w: 42, h: 19 }, exhausts: [{ x: 57.6, y: 106.3 }, { x: 140.1, y: 109.3 }] },
+  { leftTire: { x: 123.6, y: 135.0 }, rightTire: { x: 275.3, y: 124.4 }, frontTire: { x: 48.8, y: 127.0 }, leftLight: { x: 136, y: 66, w: 47, h: 17 }, rightLight: { x: 255, y: 60, w: 41, h: 20 }, exhausts: [{ x: 172.6, y: 108.8 }, { x: 270.9, y: 102.8 }] },
+  { leftTire: { x: 116.1, y: 135.1 }, rightTire: { x: 271.8, y: 125.1 }, frontTire: { x: 50.8, y: 126.0 }, leftLight: { x: 120, y: 64, w: 56, h: 19 }, rightLight: { x: 250, y: 61, w: 44, h: 20 }, exhausts: [{ x: 164.9, y: 109.7 }, { x: 266.1, y: 104.1 }] },
+  { leftTire: { x: 110.2, y: 136.0 }, rightTire: { x: 269.3, y: 126.8 }, frontTire: { x: 50.9, y: 126.0 }, leftLight: { x: 122, y: 65, w: 50, h: 18 }, rightLight: { x: 248, y: 61, w: 43, h: 20 }, exhausts: [{ x: 158.5, y: 110.3 }, { x: 262.3, y: 105.0 }] },
+  { leftTire: { x: 107.9, y: 134.7 }, rightTire: { x: 265.9, y: 127.4 }, frontTire: { x: 51.9, y: 126.0 }, leftLight: { x: 113, y: 66, w: 51, h: 17 }, rightLight: { x: 242, y: 62, w: 45, h: 17 }, exhausts: [{ x: 150.8, y: 110.0 }, { x: 257.0, y: 106.2 }] },
+  { leftTire: { x: 104.4, y: 134.4 }, rightTire: { x: 261.5, y: 128.0 }, frontTire: { x: 53.0, y: 125.0 }, leftLight: { x: 106, y: 66, w: 51, h: 17 }, rightLight: { x: 237, y: 62, w: 47, h: 17 }, exhausts: [{ x: 143.3, y: 110.2 }, { x: 252.3, y: 106.9 }] },
+  { leftTire: { x: 93.9, y: 134.2 }, rightTire: { x: 257.4, y: 129.6 }, frontTire: { x: 58.0, y: 126.0 }, leftLight: { x: 91, y: 66, w: 53, h: 17 }, rightLight: { x: 227, y: 64, w: 50, h: 20 }, exhausts: [{ x: 129.4, y: 110.2 }, { x: 243.1, y: 107.5 }] },
+  { leftTire: { x: 85.5, y: 133.9 }, rightTire: { x: 254.2, y: 131.1 }, leftLight: { x: 84, y: 66, w: 52, h: 20 }, rightLight: { x: 222, y: 64, w: 51, h: 16 }, exhausts: [{ x: 121.5, y: 109.7 }, { x: 238.3, y: 108.3 }] },
+  { leftTire: { x: 88.0, y: 132.4 }, rightTire: { x: 253.9, y: 131.5 }, leftLight: { x: 80, y: 65, w: 52, h: 16 }, rightLight: { x: 219, y: 65, w: 52, h: 16 }, exhausts: [{ x: 116.2, y: 109.4 }, { x: 234.0, y: 108.9 }] },
+  { leftTire: { x: 83.8, y: 132.0 }, rightTire: { x: 254.5, y: 131.0 }, leftLight: { x: 73, y: 65, w: 53, h: 16 }, rightLight: { x: 214, y: 65, w: 54, h: 16 }, exhausts: [{ x: 109.9, y: 109.1 }, { x: 228.8, y: 109.1 }] },
+  { leftTire: { x: 81.4, y: 130.5 }, rightTire: { x: 248.4, y: 133.4 }, leftLight: { x: 65, y: 65, w: 51, h: 16 }, rightLight: { x: 202, y: 65, w: 53, h: 20 }, exhausts: [{ x: 100.9, y: 108.8 }, { x: 217.4, y: 109.6 }] },
+  { leftTire: { x: 83.4, y: 130.1 }, rightTire: { x: 249.4, y: 133.9 }, leftLight: { x: 64, y: 64, w: 51, h: 16 }, rightLight: { x: 200, y: 66, w: 53, h: 20 }, exhausts: [{ x: 98.7, y: 108.3 }, { x: 214.4, y: 109.7 }] },
+  { leftTire: { x: 90.7, y: 129.7 }, rightTire: { x: 238.2, y: 134.1 }, frontTire: { x: 283.2, y: 125.0 }, leftLight: { x: 59, y: 64, w: 47, h: 20 }, rightLight: { x: 185, y: 66, w: 51, h: 17 }, exhausts: [{ x: 91.0, y: 107.4 }, { x: 198.4, y: 110.2 }] },
+  { leftTire: { x: 72.7, y: 127.9 }, rightTire: { x: 225.4, y: 135.2 }, frontTire: { x: 287.8, y: 125.0 }, leftLight: { x: 51, y: 62, w: 46, h: 17 }, rightLight: { x: 174, y: 66, w: 49, h: 17 }, exhausts: [{ x: 81.2, y: 106.5 }, { x: 186.2, y: 110.1 }] },
+  { leftTire: { x: 68.4, y: 125.2 }, rightTire: { x: 219.6, y: 135.4 }, frontTire: { x: 289.4, y: 126.0 }, leftLight: { x: 48, y: 62, w: 43, h: 17 }, rightLight: { x: 164, y: 66, w: 48, h: 17 }, exhausts: [{ x: 76.3, y: 105.4 }, { x: 176.5, y: 109.9 }] },
+  { leftTire: { x: 64.5, y: 124.6 }, rightTire: { x: 209.8, y: 132.3 }, frontTire: { x: 289.2, y: 126.0 }, leftLight: { x: 44, y: 61, w: 41, h: 17 }, rightLight: { x: 156, y: 66, w: 47, h: 17 }, exhausts: [{ x: 69.8, y: 104.5 }, { x: 166.3, y: 109.5 }] },
+  { leftTire: { x: 64.8, y: 124.0 }, rightTire: { x: 211.5, y: 134.6 }, frontTire: { x: 289.9, y: 126.0 }, leftLight: { x: 44, y: 60, w: 41, h: 17 }, rightLight: { x: 155, y: 66, w: 46, h: 18 }, exhausts: [{ x: 69.0, y: 103.3 }, { x: 164.2, y: 109.4 }] },
+  { leftTire: { x: 61.3, y: 122.3 }, rightTire: { x: 206.0, y: 134.6 }, frontTire: { x: 290.8, y: 126.0 }, leftLight: { x: 42, y: 60, w: 38, h: 17 }, rightLight: { x: 148, y: 66, w: 46, h: 18 }, exhausts: [{ x: 64.9, y: 102.5 }, { x: 157.1, y: 109.1 }] },
 ];
 
 function loadImage(url: string): Promise<HTMLImageElement> {

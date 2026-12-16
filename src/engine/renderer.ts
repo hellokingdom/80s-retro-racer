@@ -11,6 +11,7 @@ import { canvasChanged } from './pixiContext'
 import type { DrawContext, GpuContext } from './pixiContext'
 import { ROAD_BEAT_AHEAD, STRIPE_BUMP_TIME } from './roadBeats'
 import { progressOf } from './traffic'
+import musicSelectDeckUrl from '../assets/musicSelectDeck.webp'
 import { yawToFrameIndex } from '../assets/carSprite'
 import type {
   GameState,
@@ -775,6 +776,31 @@ function renderTraffic(
     const visibleH = Math.min(h, seg.clip - top)
     if (visibleH <= 0) continue
     if (weather.dust > 0.01) renderTrafficDust(ctx, x, groundY, w, car, state)
+    // Road-locked contact shadow under traffic cars (since the Ferrari sprite is shadowless)
+    if (visibleH >= h * 0.76 && w >= 10) {
+      const a = set.anchors[frame]
+      const sx = x - w / 2
+      const kx = w / img.width
+      const ky = h / img.height
+      const lx = sx + a.leftTire.x * kx
+      const ly = top + a.leftTire.y * ky
+      const rx = sx + a.rightTire.x * kx
+      const ry = top + a.rightTire.y * ky
+      const cx = (lx + rx) / 2
+      const cy = (ly + ry) / 2
+      const shadowAlpha = 0.44 * (1 - nightLevel * 0.35)
+      ctx.fillStyle = `rgba(6, 3, 14, ${shadowAlpha.toFixed(3)})`
+      ctx.beginPath()
+      ctx.ellipse(cx, cy, Math.max(4, w * 0.38), Math.max(1.5, h * 0.065), 0, 0, Math.PI * 2)
+      ctx.fill()
+      if (a.frontTire) {
+        const fx = sx + a.frontTire.x * kx
+        const fy = top + a.frontTire.y * ky
+        ctx.beginPath()
+        ctx.ellipse(fx, fy, Math.max(2.5, w * 0.1), Math.max(1.2, h * 0.04), 0, 0, Math.PI * 2)
+        ctx.fill()
+      }
+    }
     ctx.drawImage(
       img,
       0,
@@ -2232,6 +2258,165 @@ function playerCarBob(state: GameState, slope: number): number {
   return bounce + slopeOffset + stripeBump
 }
 
+/**
+ * Draws the road-locked ground contact layer beneath the player car:
+ * - Sun-angled daytime cast shadow + deep under-chassis floor-pan shadow (decoupled from bob/squat)
+ * - Inverted wet-asphalt car reflection in rain
+ * - Crisp per-tire rubber contact occlusion pads (rear left, rear right, and exposed front tire)
+ * - Continuous wet-road tire spray plumes in rain and warm dust wisps on desert roads
+ */
+function renderPlayerCarGroundLayer(
+  ctx: DrawContext,
+  state: GameState,
+  car: HTMLCanvasElement,
+  anchors: SpriteAtlas['car']['anchors'][number],
+  carX: number,
+  groundY: number,
+  carY: number,
+  carDrawW: number,
+  carDrawH: number,
+  bob: number,
+  squat: number,
+  ghost: boolean,
+): void {
+  const rearL = {
+    x: carX + anchors.leftTire.x * CAR_WIDTH_SCALE,
+    y: groundY + anchors.leftTire.y * CAR_HEIGHT_SCALE,
+  }
+  const rearR = {
+    x: carX + anchors.rightTire.x * CAR_WIDTH_SCALE,
+    y: groundY + anchors.rightTire.y * CAR_HEIGHT_SCALE,
+  }
+  const front = anchors.frontTire
+    ? {
+        x: carX + anchors.frontTire.x * CAR_WIDTH_SCALE,
+        y: groundY + anchors.frontTire.y * CAR_HEIGHT_SCALE,
+      }
+    : null
+
+  // Build the 4-corner perspective floor-pan footprint on the tarmac
+  let frontL: { x: number; y: number }
+  let frontR: { x: number; y: number }
+  if (front) {
+    const isLeftExposed = front.x < rearL.x
+    if (isLeftExposed) {
+      frontL = front
+      frontR = {
+        x: front.x + (rearR.x - rearL.x) * 0.88,
+        y: front.y + (rearR.y - rearL.y) * 0.88,
+      }
+    } else {
+      frontR = front
+      frontL = {
+        x: front.x - (rearR.x - rearL.x) * 0.88,
+        y: front.y - (rearR.y - rearL.y) * 0.88,
+      }
+    }
+  } else {
+    frontL = { x: rearL.x + 8, y: rearL.y - 16 }
+    frontR = { x: rearR.x - 8, y: rearR.y - 16 }
+  }
+
+  // Suspension compression (positive = closer to road = darker, tighter shadow)
+  const compress = clamp((bob + squat) / 8, -1, 1)
+  const daylight = (1 - nightLevel) * (1 - weather.wet * 0.45)
+  const ghostScale = ghost ? 0.35 : 1
+
+  // 1. Soft directional sun cast shadow (daytime) + outer ambient penumbra
+  const castDx = 12 * daylight
+  const castDy = 5 * daylight
+  const penumbraAlpha = (0.28 + 0.1 * daylight + 0.04 * compress) * ghostScale
+  ctx.fillStyle = `rgba(6, 3, 14, ${penumbraAlpha.toFixed(3)})`
+  ctx.beginPath()
+  ctx.moveTo(rearL.x - 10 + castDx * 0.4, rearL.y + 4 + castDy)
+  ctx.lineTo(rearR.x + 10 + castDx, rearR.y + 4 + castDy)
+  ctx.lineTo(frontR.x + 8 + castDx, frontR.y + 2 + castDy * 0.6)
+  ctx.lineTo(frontL.x - 8 + castDx * 0.4, frontL.y + 2 + castDy * 0.6)
+  ctx.closePath()
+  ctx.fill()
+
+  // 2. Wet-asphalt inverted reflection of the car body in rain
+  if (weather.wet > 0.01) {
+    const axisY = (rearL.y + rearR.y) / 2
+    ctx.save()
+    ctx.translate(0, axisY)
+    ctx.scale(1, -0.46)
+    ctx.translate(0, -axisY)
+    ctx.globalAlpha = weather.wet * (0.16 + nightLevel * 0.14) * ghostScale
+    ctx.drawImage(car, carX, carY, carDrawW, carDrawH)
+    ctx.restore()
+  }
+
+  // 3. Deep under-chassis floor-pan ambient occlusion (glued to groundY)
+  const coreAlpha = (0.48 + 0.1 * compress) * ghostScale
+  ctx.fillStyle = `rgba(4, 2, 10, ${coreAlpha.toFixed(3)})`
+  ctx.beginPath()
+  ctx.moveTo(rearL.x - 4, rearL.y + 2)
+  ctx.lineTo(rearR.x + 4, rearR.y + 2)
+  ctx.lineTo(frontR.x + 3, frontR.y + 1)
+  ctx.lineTo(frontL.x - 3, frontL.y + 1)
+  ctx.closePath()
+  ctx.fill()
+
+  // 4. Crisp per-tire rubber contact occlusion pads right where each wheel presses the tarmac
+  const padAlpha = (0.68 + 0.08 * compress) * ghostScale
+  ctx.fillStyle = `rgba(3, 1, 8, ${padAlpha.toFixed(3)})`
+  for (const [pt, rx, ry] of [
+    [rearL, 21, 5.5],
+    [rearR, 21, 5.5],
+    ...(front ? ([[front, 14, 4.2]] as const) : []),
+  ] as const) {
+    ctx.beginPath()
+    ctx.ellipse(pt.x, pt.y + 1, rx, ry, 0, 0, Math.PI * 2)
+    ctx.fill()
+  }
+
+  // 5. Continuous road-contact tire spray (rain) and dust wisps (desert) at speed
+  const speedRatio = clamp(state.speed / MAX_SPEED, 0, 1.2)
+  if (weather.wet > 0.05 && speedRatio > 0.12) {
+    const sprayStrength = weather.wet * Math.min(1, speedRatio * 1.15)
+    const tires = [
+      { pt: rearL, side: -1, scale: 1 },
+      { pt: rearR, side: 1, scale: 1 },
+      ...(front ? [{ pt: front, side: front.x < rearL.x ? -1 : 1, scale: 0.6 }] : []),
+    ]
+    for (const { pt, side, scale } of tires) {
+      for (let i = 0; i < 4; i++) {
+        const phase = (state.time * (3.6 + speedRatio * 2.4) + i / 4 + (side > 0 ? 0.37 : 0)) % 1
+        const px = pt.x + side * (4 + phase * 26 * scale) - state.visualYaw * phase * 18
+        const py = pt.y + 1 - phase * 18 * scale + phase * phase * 12 * scale
+        const r = (5 + phase * 13) * scale
+        const a = sprayStrength * (1 - phase) * 0.24
+        const mist = ctx.createRadialGradient(px, py, 0, px, py, r)
+        mist.addColorStop(0, `rgba(205, 228, 250, ${a.toFixed(3)})`)
+        mist.addColorStop(1, 'rgba(205, 228, 250, 0)')
+        ctx.fillStyle = mist
+        ctx.fillRect(px - r, py - r, r * 2, r * 2)
+      }
+    }
+  }
+  if (weather.dust > 0.05 && speedRatio > 0.15) {
+    const dustStrength = weather.dust * Math.min(1, speedRatio)
+    for (const [pt, side] of [
+      [rearL, -1],
+      [rearR, 1],
+    ] as const) {
+      for (let i = 0; i < 3; i++) {
+        const phase = (state.time * (2.4 + speedRatio * 1.6) + i / 3 + (side > 0 ? 0.5 : 0)) % 1
+        const px = pt.x + side * (6 + phase * 30) - state.visualYaw * phase * 16
+        const py = pt.y + 1 - phase * 12
+        const r = 7 + phase * 16
+        const a = dustStrength * (1 - phase) * 0.22
+        const puff = ctx.createRadialGradient(px, py, 0, px, py, r)
+        puff.addColorStop(0, `rgba(218, 182, 132, ${a.toFixed(3)})`)
+        puff.addColorStop(1, 'rgba(218, 182, 132, 0)')
+        ctx.fillStyle = puff
+        ctx.fillRect(px - r, py - r, r * 2, r * 2)
+      }
+    }
+  }
+}
+
 function renderPlayerCar(
   ctx: DrawContext,
   state: GameState,
@@ -2247,7 +2432,13 @@ function renderPlayerCar(
   const carDrawW = car.width * CAR_WIDTH_SCALE
   const carX = Math.round(SCREEN_WIDTH / 2 - carDrawW / 2 + driftScreenShift)
   const carDrawH = car.height * CAR_HEIGHT_SCALE
-  const carY = Math.round(SCREEN_HEIGHT - carDrawH + 8 + playerCarBob(state, slope))
+  const groundY = Math.round(SCREEN_HEIGHT - carDrawH + 8)
+  const bob = playerCarBob(state, slope)
+  // Suspension squat under hard braking or turbo boost (shadow stays locked to groundY!)
+  const brakeSquat = state.isBraking && state.speed > 400 ? 2.2 : 0
+  const boostSquat = state.boostTimer > 0 ? 1.6 : 0
+  const squat = brakeSquat + boostSquat
+  const carY = Math.round(groundY + bob + squat)
 
   // Rolling over: spin the car about its middle (from behind, a barrel roll is a turn in
   // the screen plane) while it hops up and comes back down, with its shadow left on the road
@@ -2265,7 +2456,7 @@ function renderPlayerCar(
     const midY = carY + carDrawH * 0.62
     ctx.fillStyle = `rgba(6, 3, 14, ${(0.5 * (1 - (hop / 160) * 0.6)).toFixed(3)})`
     ctx.beginPath()
-    ctx.ellipse(midX, carY + carDrawH - 18, carDrawW * 0.34 * (1 - hop / 400), 12, 0, 0, Math.PI * 2)
+    ctx.ellipse(midX, groundY + carDrawH - 34, carDrawW * 0.36 * (1 - hop / 400), 11, 0, 0, Math.PI * 2)
     ctx.fill()
     ctx.save()
     ctx.translate(midX, midY - hop)
@@ -2277,8 +2468,39 @@ function renderPlayerCar(
 
   // Ghosting after a crash: the car blinks and traffic passes through it
   const ghost = state.ghostTimer > 0 && Math.floor(state.ghostTimer * 12) % 2 === 0
+
+  // Road-locked shadow, wet reflection, tire contact pads, and rain/desert tire spray
+  renderPlayerCarGroundLayer(
+    ctx,
+    state,
+    car,
+    anchors,
+    carX,
+    groundY,
+    carY,
+    carDrawW,
+    carDrawH,
+    bob,
+    squat,
+    ghost,
+  )
+
+  // Subtle continuous inter-frame suspension body roll so steering between discrete angles feels silky
+  const frameYaw = (frameIdx / Math.max(1, sprites.car.count - 1)) * 2 - 1
+  const subRoll = clamp((state.visualYaw - frameYaw) * 0.08 + state.driftAngle * 0.012, -0.022, 0.022)
+
   if (ghost) ctx.globalAlpha = 0.35
-  ctx.drawImage(car, carX, carY, carDrawW, carDrawH)
+  if (Math.abs(subRoll) > 0.002) {
+    const pivotX = carX + carDrawW / 2
+    const pivotY = carY + carDrawH * 0.76
+    ctx.save()
+    ctx.translate(pivotX, pivotY)
+    ctx.rotate(subRoll)
+    ctx.drawImage(car, -carDrawW / 2, -carDrawH * 0.76, carDrawW, carDrawH)
+    ctx.restore()
+  } else {
+    ctx.drawImage(car, carX, carY, carDrawW, carDrawH)
+  }
   ctx.globalAlpha = 1
 
   // Super mode: a light beam runs back from each rear tyre towards the camera (widening
@@ -2586,159 +2808,175 @@ function renderScore(
   }
 }
 
-/** Sizes of the covers on the music select screen, by distance from the selected one */
+/** Sizes of the 3 visible covers inside the car-stereo carousel display */
 const SELECT_CARD = [
   { size: COVER_PIXELS * 3, x: 0, alpha: 1 },
-  { size: COVER_PIXELS * 2, x: 150, alpha: 0.75 },
-  { size: COVER_PIXELS * 1.5, x: 262, alpha: 0.45 },
+  { size: COVER_PIXELS * 2, x: 148, alpha: 0.8 },
 ]
 
+// Eagerly preload the 80s car-stereo head unit artwork so it is ready immediately
+const musicDeckImg = new Image()
+musicDeckImg.decoding = 'async'
+musicDeckImg.src = musicSelectDeckUrl
+
 /**
- * SELECT MUSIC screen before the race (like OutRun's radio): a carousel of pixel-art
- * covers from your top tracks or a playlist, with each song's BPM.
+ * SELECT MUSIC screen before the race (80s Ferrari car-stereo head unit): a carousel of
+ * pixel-art covers inside the recessed glass display, glowing VFD playlist & track readout,
+ * and a live mini spectrum equalizer.
  */
 function renderMusicSelect(
   ctx: DrawContext,
   view: SelectView,
   state: GameState,
 ): void {
-  const px = 120
-  const py = 70
-  const pw = SCREEN_WIDTH - 240
-  const ph = 400
-  const cx = SCREEN_WIDTH / 2
-  const coverY = 262
+  const pw = 720
+  const ph = 398
+  const px = Math.round((SCREEN_WIDTH - pw) / 2)
+  const py = 90
+  const cx = px + pw / 2
+  const coverY = py + 188
   const mono = (size: number): string =>
     `bold ${size}px ui-monospace, Menlo, Consolas, monospace`
 
-  ctx.fillStyle = 'rgba(8, 4, 20, 0.88)'
-  ctx.fillRect(px, py, pw, ph)
-  ctx.fillStyle = '#2cf6ff'
-  ctx.fillRect(px, py, pw, 3)
-  ctx.fillStyle = '#ff2a85'
-  ctx.fillRect(px, py + ph - 3, pw, 3)
+  // Drop shadow + car-stereo dashboard head unit
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.48)'
+  ctx.fillRect(px + 6, py + 8, pw, ph)
+  if (musicDeckImg.complete && musicDeckImg.naturalWidth > 0) {
+    ctx.drawImage(musicDeckImg, px, py, pw, ph)
+  } else {
+    ctx.fillStyle = 'rgba(18, 22, 28, 0.94)'
+    ctx.fillRect(px, py, pw, ph)
+  }
 
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
 
-  // Title
-  ctx.font = mono(34)
-  ctx.fillStyle = '#ff2a85'
-  ctx.fillText('SELECT MUSIC', cx + 3, py + 34 + 3)
-  ctx.fillStyle = '#ffe96b'
-  ctx.fillText('SELECT MUSIC', cx, py + 34)
-
-  // Which list (▲ ▼ to change)
-  ctx.font = mono(15)
-  ctx.fillStyle = '#2cf6ff'
+  // Top VFD display: playlist / source name (amber) + song index (cyan) between >>> and <<<
+  ctx.font = mono(13)
+  ctx.fillStyle = '#ffbe55'
   const many = view.sourceCount > 1
-  ctx.fillText(
-    `${many ? '▲  ' : ''}${view.sourceName.toUpperCase()}${many ? '  ▼' : ''}`,
-    cx,
-    py + 74,
-  )
-  ctx.font = mono(11)
-  ctx.fillStyle = 'rgba(243, 234, 255, 0.6)'
-  if (view.total)
-    ctx.fillText(`SONG ${view.position} OF ${view.total}`, cx, py + 94)
+  const srcName = fitText(ctx, view.sourceName.toUpperCase(), 176)
+  ctx.fillText(`${many ? '▲  ' : ''}${srcName}${many ? '  ▼' : ''}`, cx, py + 71)
+  if (view.total) {
+    ctx.font = mono(10)
+    ctx.fillStyle = '#72e8ff'
+    ctx.fillText(`SONG ${view.position} OF ${view.total}`, cx, py + 90)
+  }
 
-  // Cover carousel: furthest first so the selected one sits on top
+  // Main cover carousel inside the recessed dark glass display (offset -1, 0, +1)
   const smoothing = ctx.imageSmoothingEnabled
   ctx.imageSmoothingEnabled = false
-  const cards = [...view.cards].sort(
-    (a, b) => Math.abs(b.offset) - Math.abs(a.offset),
-  )
-  for (const card of cards) {
-    const look =
-      SELECT_CARD[Math.min(SELECT_CARD.length - 1, Math.abs(card.offset))]
-    const x = cx + Math.sign(card.offset) * look.x - look.size / 2
-    const y = coverY - look.size / 2
+  const visibleCards = view.cards
+    .filter((c) => Math.abs(c.offset) <= 1)
+    .sort((a, b) => Math.abs(b.offset) - Math.abs(a.offset))
+  for (const card of visibleCards) {
+    const look = SELECT_CARD[Math.abs(card.offset)]
+    const x = Math.round(cx + Math.sign(card.offset) * look.x - look.size / 2)
+    const y = Math.round(coverY - look.size / 2)
     ctx.globalAlpha = look.alpha
     if (card.cover) {
       ctx.drawImage(card.cover, x, y, look.size, look.size)
     } else {
-      ctx.fillStyle = '#1a0b3d'
+      ctx.fillStyle = '#121828'
       ctx.fillRect(x, y, look.size, look.size)
-      ctx.fillStyle = '#ff2a85'
+      ctx.fillStyle = '#2cf6ff'
       ctx.font = mono(Math.round(look.size * 0.4))
       ctx.fillText('♫', x + look.size / 2, y + look.size / 2)
     }
     ctx.globalAlpha = 1
     if (card.offset === 0) {
-      // Neon frame around the selected song, breathing slowly
-      const glow = 0.6 + 0.4 * Math.sin(state.time * 5)
-      ctx.strokeStyle = `rgba(44, 246, 255, ${glow.toFixed(3)})`
-      ctx.lineWidth = 3
-      ctx.strokeRect(x - 6, y - 6, look.size + 12, look.size + 12)
-      ctx.strokeStyle = `rgba(255, 42, 133, ${(1 - glow * 0.6).toFixed(3)})`
-      ctx.lineWidth = 2
-      ctx.strokeRect(x - 10, y - 10, look.size + 20, look.size + 20)
+      // Glowing cyan VFD frame around the selected album cover
+      const glow = 0.7 + 0.3 * Math.sin(state.time * 4.5)
+      ctx.strokeStyle = `rgba(92, 248, 255, ${glow.toFixed(3)})`
+      ctx.lineWidth = 2.5
+      ctx.strokeRect(x - 2, y - 2, look.size + 4, look.size + 4)
+      ctx.strokeStyle = `rgba(44, 246, 255, ${(glow * 0.32).toFixed(3)})`
+      ctx.lineWidth = 5
+      ctx.strokeRect(x - 4, y - 4, look.size + 8, look.size + 8)
     }
   }
   ctx.imageSmoothingEnabled = smoothing
 
+  // Amber navigation arrows right beside the centre cover
   if (view.cards.length > 1) {
-    ctx.font = mono(26)
-    ctx.fillStyle = Math.floor(state.time * 3) % 2 === 0 ? '#ffe96b' : '#ff2a85'
-    ctx.fillText('◀', px + 34, coverY)
-    ctx.fillText('▶', px + pw - 34, coverY)
+    const arrowGlow = 0.72 + 0.28 * Math.sin(state.time * 5)
+    ctx.globalAlpha = arrowGlow
+    ctx.font = mono(18)
+    ctx.fillStyle = '#ffd060'
+    ctx.fillText('◀', cx - 76, coverY)
+    ctx.fillText('▶', cx + 76, coverY)
+    ctx.globalAlpha = 1
   }
 
-  // Selected song details
+  // Right-side mini square OLED display: animated cyan/pink equalizer spectrum
+  const eqX = px + 609
+  const eqY = py + 178
+  const eqH = 26
+  const bars = 6
+  const barW = 3
+  for (let i = 0; i < bars; i++) {
+    const wave =
+      0.28 +
+      0.32 * Math.sin(state.time * (5.2 + i * 1.1) + i * 1.4) +
+      0.22 * Math.cos(state.time * (3.1 + i * 0.7) - i) +
+      state.beatPulse * 0.35
+    const h = Math.max(3, Math.min(eqH - 2, Math.round(eqH * clamp(wave, 0.12, 1))))
+    const bx = eqX + i * 4 + 1
+    const by = eqY + eqH - h
+    ctx.fillStyle = h > eqH * 0.72 ? '#ff4fa3' : '#3ef2ff'
+    ctx.fillRect(bx, by, barW, h)
+    ctx.fillStyle = '#d4ffff'
+    ctx.fillRect(bx, by, barW, 2)
+  }
+
+  // Bottom VFD display: song title (cyan-white), artist (cyan), BPM / length / course (amber)
   const chosen = view.cards.find((c) => c.offset === 0)
+  const infoMaxW = 388
   if (chosen) {
-    ctx.font = mono(19)
-    ctx.fillStyle = '#f8f3ff'
+    ctx.font = mono(17)
+    ctx.fillStyle = '#e4fbff'
     ctx.fillText(
-      fitText(ctx, chosen.title.toUpperCase(), pw - 80),
+      fitText(ctx, chosen.title.toUpperCase(), infoMaxW),
       cx,
-      coverY + 92,
+      py + 279,
     )
-    ctx.font = mono(13)
-    ctx.fillStyle = '#2cf6ff'
+    ctx.font = mono(12)
+    ctx.fillStyle = '#8ef4ff'
     ctx.fillText(
-      fitText(ctx, chosen.artist.toUpperCase(), pw - 80),
+      fitText(ctx, chosen.artist.toUpperCase(), infoMaxW),
       cx,
-      coverY + 116,
+      py + 302,
     )
-    // Course preview: this song gets its own course, as long as the song
-    const secs = Math.round(chosen.durationMs / 1000)
-    const length = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`
-    const bpm = chosen.bpm ? `${Math.round(chosen.bpm)} BPM` : 'BPM ?'
-    ctx.font = mono(15)
-    ctx.fillStyle = '#ffe96b'
-    ctx.fillText(
-      `${bpm}   ·   ${length}   ·   ${courseKm(chosen.durationMs).toFixed(1)} KM COURSE`,
-      cx,
-      coverY + 140,
-    )
+    if (view.message) {
+      ctx.font = mono(13)
+      ctx.fillStyle = view.busy ? '#5cff9d' : '#ffcb5c'
+      ctx.fillText(fitText(ctx, view.message.toUpperCase(), infoMaxW), cx, py + 324)
+    } else {
+      const secs = Math.round(chosen.durationMs / 1000)
+      const length = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`
+      const bpm = chosen.bpm ? `${Math.round(chosen.bpm)} BPM` : 'BPM ?'
+      ctx.font = mono(13)
+      ctx.fillStyle = '#ffcb5c'
+      ctx.fillText(
+        `${bpm}   ·   ${length}   ·   ${courseKm(chosen.durationMs).toFixed(1)} KM COURSE`,
+        cx,
+        py + 324,
+      )
+    }
   } else {
-    ctx.font = mono(16)
-    ctx.fillStyle = 'rgba(243, 234, 255, 0.7)'
+    ctx.font = mono(15)
+    ctx.fillStyle = '#72e8ff'
     ctx.fillText(
       view.loading ? 'LOADING SONGS…' : 'NO SONGS TO SHOW',
       cx,
       coverY,
     )
+    if (view.message) {
+      ctx.font = mono(13)
+      ctx.fillStyle = view.busy ? '#5cff9d' : '#ffcb5c'
+      ctx.fillText(fitText(ctx, view.message.toUpperCase(), infoMaxW), cx, py + 302)
+    }
   }
-
-  // Status / problems (e.g. no Spotify app open)
-  if (view.message) {
-    ctx.font = mono(13)
-    ctx.fillStyle = view.busy ? '#5cff9d' : '#ffe96b'
-    ctx.fillText(view.message, cx, py + ph - 50)
-  }
-
-  // Controls
-  ctx.font = mono(11)
-  ctx.fillStyle = 'rgba(243, 234, 255, 0.75)'
-  ctx.fillText(
-    state.touchControls
-      ? '◀ ▶ SONG    ▲ ▼ LIST    PLAY  PLAY & RACE    SKIP  NO MUSIC'
-      : '◀ ▶ SONG    ▲ ▼ LIST    ENTER  PLAY & RACE    BACKSPACE  SKIP',
-    cx,
-    py + ph - 22,
-  )
 
   ctx.textAlign = 'left'
   ctx.font = mono(20)
