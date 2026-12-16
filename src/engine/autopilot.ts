@@ -4,6 +4,7 @@ import {
   DRIFT_CENTRIFUGAL_MULT,
   DRIFT_MIN_SPEED_RATIO,
   DRIFT_STEER_MULT,
+  invertDriftLine,
   MAX_SPEED,
   SEGMENT_LENGTH,
   STEER_SPEED,
@@ -109,10 +110,10 @@ export function computeAutopilot(state: GameState, track: Track): AutopilotComma
 
   let steer: number;
   if (drifting) {
-    // Invert driftLine: line = steer into the drift (x1.1 when counter-steering)
+    // Invert Ridge Racer carving arc so autopilot still tracks the exact racing line cleanly
     const gain = STEER_SPEED * DRIFT_STEER_MULT * Math.max(0.05, speedFactor);
     const line = (needed / gain) * state.driftDir;
-    steer = (line >= 0 ? line : line / 1.1) * state.driftDir;
+    steer = invertDriftLine(line) * state.driftDir;
   } else {
     steer = needed / (STEER_SPEED * speedFactor);
   }

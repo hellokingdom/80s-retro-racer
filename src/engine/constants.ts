@@ -75,8 +75,14 @@ export const DRIFT_BRAKE_BREAKOUT_MAX = 0.24;
 /** Slip angle (share of the car's 42° frames) with the steering centred, at full lock in, and at full counter */
 export const DRIFT_NEUTRAL_ANGLE = 0.56;
 export const DRIFT_MAX_ANGLE = 1.0;
-export const DRIFT_MIN_ANGLE = 0.18;
-/** Sideways speed at full lock into a drift, as a multiple of STEER_SPEED */
+export const DRIFT_MIN_ANGLE = 0.08;
+/** Slip angle below which committed counter-steering causes the rear tyres to catch / hook up into grip */
+export const DRIFT_CATCH_ANGLE = 0.24;
+/** Ridge Racer natural carving bias: even with stick centred, the car carves gently in the direction its nose points */
+export const DRIFT_CARVE_BIAS = 0.24;
+const DRIFT_INWARD_GAIN = 0.88;
+const DRIFT_COUNTER_GAIN = 0.82;
+/** Sideways speed scale inside a drift, as a multiple of STEER_SPEED */
 export const DRIFT_STEER_MULT = 1.48;
 /** Drifting cancels most of the outward push, so a drift holds a line grip can't */
 export const DRIFT_CENTRIFUGAL_MULT = 0.14;
@@ -95,11 +101,23 @@ export const DRIFT_GROOVE = [4, 8, 14] as const;
 export const PERFECT_BOOST_WINDOW = 0.125;
 
 /**
- * Line through a drift for a steering input into it (-1 full counter .. +1 full lock in):
- * +1 = tightest hairpin bite, 0 = hold, below 0 = smooth wide line-surfing around traffic.
+ * Ridge Racer carving arc for steering input into the drift (-1 full counter .. +1 full lock in):
+ * - 0 (centred): carves gently in the drift direction (+DRIFT_CARVE_BIAS) following the nose.
+ * - +1 (lock in): tight hairpin bite (+1.12).
+ * - ~-0.29 (light counter): cancels the carve to hold straight / widen gently without ending the drift.
+ * - -1 (full counter): widens smoothly (-0.58) while unwinding the tail toward tyre hook-up.
  */
 export function driftLine(intoDrift: number): number {
-  return intoDrift >= 0 ? intoDrift * (1 + 0.12 * intoDrift) : intoDrift * 1.25;
+  return intoDrift >= 0
+    ? DRIFT_CARVE_BIAS + intoDrift * DRIFT_INWARD_GAIN
+    : DRIFT_CARVE_BIAS + intoDrift * DRIFT_COUNTER_GAIN;
+}
+
+/** Exact inverse of driftLine(intoDrift), used by the racing-line autopilot */
+export function invertDriftLine(line: number): number {
+  return line >= DRIFT_CARVE_BIAS
+    ? (line - DRIFT_CARVE_BIAS) / DRIFT_INWARD_GAIN
+    : (line - DRIFT_CARVE_BIAS) / DRIFT_COUNTER_GAIN;
 }
 
 /** Slip angle for a steering input into the drift (-1..+1), deepening the longer you hold the skid */
@@ -107,10 +125,13 @@ export function driftTargetAngle(intoDrift: number, driftDepth = 0): number {
   const d = Math.min(1, Math.max(0, driftDepth));
   const neutral = DRIFT_NEUTRAL_ANGLE + d * 0.22; // 0.56 -> 0.78 as you hold deeper
   const maxAng = 0.86 + d * (DRIFT_MAX_ANGLE - 0.86); // 0.86 -> 1.00 full broadside
-  const minAng = DRIFT_MIN_ANGLE + d * 0.08;
-  return intoDrift >= 0
-    ? neutral + (maxAng - neutral) * intoDrift
-    : neutral + (neutral - minAng) * intoDrift;
+  // Gentle counter-steer holds a clean drift angle; committed counter-steer unwinds toward tyre hook-up
+  if (intoDrift >= 0) {
+    return neutral + (maxAng - neutral) * intoDrift;
+  }
+  const c = -intoDrift; // 0..1 counter-steer magnitude
+  const curved = c * c * 0.55 + c * 0.45;
+  return neutral - (neutral - DRIFT_MIN_ANGLE) * curved;
 }
 
 /**

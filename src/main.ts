@@ -22,6 +22,7 @@ import {
   DRIFT_BRAKE_BREAKOUT_MAX,
   DRIFT_BRAKE_SWAP_GRACE,
   DRIFT_BRAKE_TAP_WINDOW,
+  DRIFT_CATCH_ANGLE,
   DRIFT_ENTRY_STEER,
   DRIFT_GROOVE,
   DRIFT_LEVELS,
@@ -1308,16 +1309,23 @@ function stepSimulation(
         state.driftCalloutAge = 0;
       }
     } else {
-      // Brake + gas (without pushing stick opposite) breaks cleanly out of the skid into grip!
-      // Moving the stick on its own NEVER cancels a brake drift.
+      // Two natural ways to straighten out of a brake drift (both fire your mini-turbo):
+      // 1. Brake + gas (without pushing stick opposite) -> instant on-demand breakout (great for on-beat boost!)
+      // 2. Ridge Racer tyre hook-up -> holding committed counter-steer unwinds the tail until the rear tyres catch!
       const brakeBreakOut =
         state.driftByBrake &&
         state.brakeExitArmed &&
         !wantsBrake &&
         ((wantsGas && state.brakeTapAge >= DRIFT_BRAKE_SWAP_GRACE) ||
           state.brakeTapAge >= DRIFT_BRAKE_BREAKOUT_MAX);
+      const tyreCatch =
+        state.driftByBrake &&
+        !state.brakeExitArmed &&
+        !brakeTap &&
+        oppSteer >= 0.55 &&
+        Math.abs(state.driftAngle) <= DRIFT_CATCH_ANGLE;
 
-      const held = state.driftByBrake ? !brakeBreakOut : wantsDrift;
+      const held = state.driftByBrake ? !(brakeBreakOut || tyreCatch) : wantsDrift;
       if (!(canDrift && held)) {
         // Out of the drift on the road: boost and groove by the mini-turbo level reached,
         // boosted by S-bend chain multiplier AND an on-beat PERFECT BOOST bonus!
@@ -1368,12 +1376,25 @@ function stepSimulation(
   // Steering into the drift (-1 full counter .. +1 full lock in) sets the slip angle & sustained depth
   const intoDrift = state.driftDir !== 0 ? clamp(state.steerAmount * state.driftDir, -1, 1) : 0;
   if (state.driftDir !== 0) {
-    // Deeper skid the longer you hold it (pushing into the drift deepens it faster, pulling the car deeper into the track)
-    const depthRate = intoDrift >= -0.1 ? 0.42 + Math.max(0, intoDrift) * 0.36 : -0.35;
+    // Curve alignment: matching bend helps keep the tail out; straights / opposite bends let counter-steer catch faster
+    const curveSupport = clamp((currentSegment.curve * state.driftDir - 0.6) / 2.2, 0, 1);
+    const strongCounter = intoDrift < -0.55;
+
+    // Deeper skid the longer you hold it; strong counter-steer glides the car back forward toward grip
+    const depthRate = strongCounter
+      ? -(0.85 + (1 - curveSupport) * 0.55)
+      : intoDrift >= -0.2
+        ? 0.42 + Math.max(0, intoDrift) * 0.36
+        : -0.3;
     state.driftDepth = clamp(state.driftDepth + depthRate * dt, 0, 1);
 
     const targetDriftAngle = state.driftDir * driftTargetAngle(intoDrift, state.driftDepth);
-    state.driftAngle += (targetDriftAngle - state.driftAngle) * Math.min(1, dt * 8.5);
+    // Curve-aware unwind speed: quick catch when exiting onto a straight, forgiving inside a sharp bend
+    const angleRate =
+      strongCounter && Math.abs(targetDriftAngle) < Math.abs(state.driftAngle)
+        ? 4.6 - curveSupport * 2.2
+        : 8.5;
+    state.driftAngle += (targetDriftAngle - state.driftAngle) * Math.min(1, dt * angleRate);
 
     // Sweet-spot angle bonus (70-95% slip angle crackles hottest and charges 35% faster!)
     const absSlip = Math.abs(state.driftAngle);
