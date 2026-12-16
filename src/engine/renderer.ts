@@ -1262,7 +1262,7 @@ function renderHeadlights(
   // start them where the road meets a point just inside the top of the car sprite, at the
   // lamps' sideways position on the car. The car is drawn after, so it covers the join.
   const car = sprites.car.frames[yawToFrameIndex(state.visualYaw, sprites.car.count)][0]
-  const place = playerCarPlacement(state.visualYaw, car.width, car.height)
+  const place = playerCarPlacement(state.visualYaw, state.driftDepth, car.width, car.height)
   const carH = place.h
   // Same top edge the car is drawn at (including its bounce and hill tilt), so the beams ride with it
   const carTop = place.groundY + playerCarBob(state, slope)
@@ -1568,7 +1568,7 @@ function renderPickupFlash(
     pickupBursts.length = 0
     lastSeenPickupCount = state.pickupCount
   } else if (state.pickupCount > lastSeenPickupCount) {
-    const place = playerCarPlacement(state.visualYaw, CAR_CANVAS_WIDTH, CAR_CANVAS_HEIGHT)
+    const place = playerCarPlacement(state.visualYaw, state.driftDepth, CAR_CANVAS_WIDTH, CAR_CANVAS_HEIGHT)
     const cx = place.x + place.w / 2
     const cy = place.groundY + place.h * 0.44
     pickupBursts.push({
@@ -2620,7 +2620,7 @@ function renderPlayerCar(
   const car = sprites.car.frames[frameIdx][wheelFrame]
   const anchors = sprites.car.anchors[frameIdx]
 
-  const place = playerCarPlacement(state.visualYaw, car.width, car.height)
+  const place = playerCarPlacement(state.visualYaw, state.driftDepth, car.width, car.height)
   const carDrawW = place.w
   const carX = place.x
   const carDrawH = place.h

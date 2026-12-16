@@ -25,6 +25,7 @@ import {
   DRIFT_GROOVE,
   DRIFT_LEVELS,
   DRIFT_NEUTRAL_ANGLE,
+  DRIFT_NEUTRAL_EXIT,
   DRIFT_MAX_ANGLE,
   driftLine,
   driftTargetAngle,
@@ -146,6 +147,8 @@ async function bootstrap(): Promise<void> {
     brakeTapAge: 99,
     brakeWasHeld: false,
     counterSteerTime: 0,
+    neutralSteerTime: 0,
+    driftDepth: 0,
     visualYaw: 0,
     visualYawVel: 0,
     driftCharge: 0,
@@ -1057,6 +1060,8 @@ function resetToGrid(state: GameState): void {
   state.brakeTapAge = 99;
   state.brakeWasHeld = false;
   state.counterSteerTime = 0;
+  state.neutralSteerTime = 0;
+  state.driftDepth = 0;
   state.visualYaw = 0;
   state.visualYawVel = 0;
   state.driftCharge = 0;
@@ -1182,69 +1187,107 @@ function stepSimulation(
     state.steerAmount = 0;
   }
 
-  // --- 2. Drift State Machine (see the DRIFT_ constants for how it plays) ---
+  // --- 2. Drift State Machine (snappy brake-tap entry & direction swaps, deep held skids) ---
   const canDrift = !offRoad && speedRatio >= DRIFT_MIN_SPEED_RATIO && !crashed;
   if (wantsBrake && !state.brakeWasHeld) state.brakeTapAge = 0;
   else state.brakeTapAge += dt;
   state.brakeWasHeld = wantsBrake;
+  const brakeTap = state.brakeTapAge < DRIFT_BRAKE_TAP_WINDOW;
 
   if (state.driftDir === 0) {
-    const brakeTap = state.brakeTapAge < DRIFT_BRAKE_TAP_WINDOW;
+    state.neutralSteerTime = 0;
     if (canDrift && (wantsDrift || brakeTap) && Math.abs(rawSteer) >= DRIFT_ENTRY_STEER) {
       const dir = rawSteer > 0 ? 1 : -1;
       state.driftDir = dir;
       state.driftByBrake = !wantsDrift;
       state.counterSteerTime = 0;
+      state.neutralSteerTime = 0;
       state.brakeTapAge = 99;
       // Throw the tail out: the body swings past the drift angle and settles back
-      state.driftAngle = dir * Math.max(Math.abs(state.driftAngle), DRIFT_NEUTRAL_ANGLE * 0.7);
-      state.visualYawVel += dir * 5;
+      state.driftAngle = dir * Math.max(Math.abs(state.driftAngle), DRIFT_NEUTRAL_ANGLE * 0.8);
+      state.visualYawVel += dir * 6.5;
     }
   } else {
-    // Counter-steering ends a brake drift; letting go of the button ends a button drift
-    const counter = rawSteer * state.driftDir < -0.2;
-    state.counterSteerTime = counter ? state.counterSteerTime + dt : 0;
-    // Pressing the button mid-drift hands it over to the button
+    const oppSteer = -rawSteer * state.driftDir;
+    // Pressing the drift button mid-drift hands it over to the button
     if (wantsDrift) state.driftByBrake = false;
-    // Button drift: a hard counter-steer flicks it the other way, keeping the charge
-    if (
+
+    // 1. Snappy brake-tap direction swap: press brake (then back on throttle) + push stick the other way!
+    const brakeSwap = !state.autopilot && canDrift && brakeTap && oppSteer >= DRIFT_ENTRY_STEER;
+    // 2. Button-drift counter-flick swap
+    const counter = oppSteer > 0.2;
+    state.counterSteerTime = counter ? state.counterSteerTime + dt : 0;
+    const buttonSwap =
       !state.driftByBrake &&
       !state.autopilot &&
-      -rawSteer * state.driftDir >= DRIFT_SWITCH_STEER &&
-      state.counterSteerTime >= DRIFT_SWITCH_TIME
-    ) {
-      state.driftDir = state.driftDir > 0 ? -1 : 1;
+      canDrift &&
+      oppSteer >= DRIFT_SWITCH_STEER &&
+      state.counterSteerTime >= DRIFT_SWITCH_TIME;
+
+    if (brakeSwap || buttonSwap) {
+      const nextDir: -1 | 1 = state.driftDir > 0 ? -1 : 1;
+      state.driftDir = nextDir;
+      state.driftByBrake = !wantsDrift;
       state.counterSteerTime = 0;
-      state.visualYawVel += state.driftDir * 6;
-    }
-    const held = state.driftByBrake ? state.counterSteerTime < DRIFT_COUNTER_EXIT : wantsDrift;
-    if (!(canDrift && held)) {
-      // Out of the drift on the road: boost and groove by the mini-turbo level reached.
-      // Sliding off the road loses the charge.
-      const level = !offRoad && !crashed ? driftLevel(state.driftCharge) : 0;
-      if (level > 0) {
-        state.boostTimer = DRIFT_LEVELS[level - 1].boost;
-        state.boostDuration = state.boostTimer;
-        if (state.phase === 'racing') scoreDrift(state, DRIFT_GROOVE[level - 1]);
+      state.neutralSteerTime = 0;
+      state.brakeTapAge = 99;
+      // Keep most of the charge & track depth so chaining S-bends feels seamless
+      state.driftCharge = Math.max(state.driftCharge * 0.9, 0.2);
+      state.driftDepth = Math.max(state.driftDepth * 0.78, 0.16);
+      // Whip the tail snappily into the new direction and kill opposing slide momentum
+      state.driftAngle = nextDir * Math.max(0.5, Math.abs(state.driftAngle) * 0.75);
+      state.visualYawVel = nextDir * 9.5;
+      state.lateralVelocity *= 0.25;
+    } else {
+      // On a straightaway in a brake drift, centering the stick cleanly straightens the car up
+      const neutralOnStraight =
+        state.driftByBrake && !brakeTap && Math.abs(rawSteer) < 0.14 && Math.abs(currentSegment.curve) < 0.7;
+      state.neutralSteerTime = neutralOnStraight ? state.neutralSteerTime + dt : 0;
+
+      // Without a fresh brake tap, counter-steering (or centering on a straight) ends a brake drift;
+      // letting go of the drift button ends a button drift.
+      const held = state.driftByBrake
+        ? (brakeTap || state.counterSteerTime < DRIFT_COUNTER_EXIT) && state.neutralSteerTime < DRIFT_NEUTRAL_EXIT
+        : wantsDrift;
+      if (!(canDrift && held)) {
+        // Out of the drift on the road: boost and groove by the mini-turbo level reached.
+        // Sliding off the road loses the charge.
+        const level = !offRoad && !crashed ? driftLevel(state.driftCharge) : 0;
+        if (level > 0) {
+          state.boostTimer = DRIFT_LEVELS[level - 1].boost;
+          state.boostDuration = state.boostTimer;
+          if (state.phase === 'racing') scoreDrift(state, DRIFT_GROOVE[level - 1]);
+        }
+        state.driftDir = 0;
+        state.driftCharge = 0;
+        state.driftByBrake = false;
+        state.counterSteerTime = 0;
+        state.neutralSteerTime = 0;
       }
-      state.driftDir = 0;
-      state.driftCharge = 0;
-      state.driftByBrake = false;
     }
   }
 
-  // Steering into the drift (-1 full counter .. +1 full lock in) sets the slip angle
+  // Steering into the drift (-1 full counter .. +1 full lock in) sets the slip angle & sustained depth
   const intoDrift = state.driftDir !== 0 ? clamp(state.steerAmount * state.driftDir, -1, 1) : 0;
   if (state.driftDir !== 0) {
-    const targetDriftAngle = state.driftDir * driftTargetAngle(intoDrift);
-    state.driftAngle += (targetDriftAngle - state.driftAngle) * Math.min(1, dt * 7.0);
+    // Deeper skid the longer you hold it (pushing into the drift deepens it faster, pulling the car deeper into the track)
+    const depthRate = intoDrift >= -0.1 ? 0.42 + Math.max(0, intoDrift) * 0.36 : -0.35;
+    state.driftDepth = clamp(state.driftDepth + depthRate * dt, 0, 1);
+
+    const targetDriftAngle = state.driftDir * driftTargetAngle(intoDrift, state.driftDepth);
+    state.driftAngle += (targetDriftAngle - state.driftAngle) * Math.min(1, dt * 8.5);
 
     const chargeRate = DRIFT_CHARGE_RATE * (0.65 + Math.max(0, intoDrift) * 0.65);
     state.driftCharge = clamp(state.driftCharge + chargeRate * dt, 0, 1);
   } else {
-    state.driftAngle += (0 - state.driftAngle) * Math.min(1, dt * 8.5);
+    // Snappy straighten-up & smooth forward slingshot back toward the camera
+    state.driftAngle += (0 - state.driftAngle) * Math.min(1, dt * 12.5);
     if (Math.abs(state.driftAngle) < 0.01) {
       state.driftAngle = 0;
+    }
+    state.driftDepth += (0 - state.driftDepth) * Math.min(1, dt * 5.8);
+    if (state.driftDepth < 0.005) {
+      state.driftDepth = 0;
     }
   }
 
@@ -1337,7 +1380,7 @@ function stepSimulation(
   const centrifugal =
     activeSpeedFactor * activeSpeedFactor * currentSegment.curve * CENTRIFUGAL_FORCE * centrifugalMult;
 
-  const responseRate = state.driftDir !== 0 ? 7 : 14;
+  const responseRate = state.driftDir !== 0 ? 9.5 : 15;
   // While crashed the car just slides where the impact threw it
   if (!crashed) {
     state.lateralVelocity += (targetLatVel - centrifugal - state.lateralVelocity) * Math.min(1, dt * responseRate);
@@ -1358,9 +1401,9 @@ function stepSimulation(
       ? clamp(state.driftAngle + state.steerAmount * 0.06, -1, 1)
       : clamp((headingFromSteer + slipFromLateral) * GRIP_YAW_SCALE, -0.52 * GRIP_YAW_SCALE, 0.52 * GRIP_YAW_SCALE);
 
-  // A softer, livelier spring in a drift, so the tail swings and settles
-  const stiffness = state.driftDir !== 0 ? 90 : 115;
-  const damping = state.driftDir !== 0 ? 11 : 17;
+  // Snappy, lively spring in a drift for crisp swaps, and even tighter snap-back when straightening up
+  const stiffness = state.driftDir !== 0 ? 128 : 155;
+  const damping = state.driftDir !== 0 ? 14 : 20;
   const yawAccel = (targetYaw - state.visualYaw) * stiffness - state.visualYawVel * damping;
   state.visualYawVel += yawAccel * dt;
   state.visualYaw = clamp(state.visualYaw + state.visualYawVel * dt, -1, 1);
@@ -1497,7 +1540,7 @@ function updateDriftEffects(
 ): void {
   const frameIdx = yawToFrameIndex(state.visualYaw, sprites.car.count);
   const anchors = sprites.car.anchors[frameIdx];
-  const place = playerCarPlacement(state.visualYaw, CAR_CANVAS_WIDTH, CAR_CANVAS_HEIGHT);
+  const place = playerCarPlacement(state.visualYaw, state.driftDepth, CAR_CANVAS_WIDTH, CAR_CANVAS_HEIGHT);
 
   const leftWheelX = place.x + anchors.leftTire.x * place.scaleX;
   const leftWheelY = place.groundY + anchors.leftTire.y * place.scaleY;
@@ -1519,7 +1562,7 @@ function updateDriftEffects(
     mark.y2 += baseDy * (0.85 + 0.3 * clamp((mark.y2 - horizonY) / (SCREEN_HEIGHT - horizonY), 0, 1));
     mark.x1 = cx + (mark.x1 - cx) * k1 - lateralSweep;
     mark.x2 = cx + (mark.x2 - cx) * k2 - lateralSweep;
-    mark.alpha -= dt * 2.2;
+    mark.alpha -= dt * 1.65;
     if (mark.alpha <= 0 || (mark.y1 > SCREEN_HEIGHT + 12 && mark.y2 > SCREEN_HEIGHT + 12)) {
       state.skidMarks.splice(i, 1);
     }

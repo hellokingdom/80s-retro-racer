@@ -357,6 +357,10 @@ export interface GameState {
   brakeWasHeld: boolean;
   /** How long the player has been counter-steering a brake drift (long enough ends it) */
   counterSteerTime: number;
+  /** How long the stick has been centred on a straight in a brake drift (auto-straightens) */
+  neutralSteerTime: number;
+  /** Sustained drift depth (0..1): grows the longer you hold a skid, pulling the car deeper into the track */
+  driftDepth: number;
   /** Spring-smoothed car body yaw (-1..+1 -> -42°..+42°) for accurate 3D rotation */
   visualYaw: number;
   /** Angular velocity for natural chassis settle out of drifts */

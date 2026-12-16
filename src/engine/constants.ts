@@ -64,18 +64,20 @@ export const STEER_SPEED = 3.0;
  * push, so a drift takes bends flat out that grip can only take by braking.
  */
 export const DRIFT_MIN_SPEED_RATIO = 0.42;
-/** Steering needed to start a drift */
-export const DRIFT_ENTRY_STEER = 0.3;
-/** A brake press this recent (seconds) plus steering starts a drift */
-export const DRIFT_BRAKE_TAP_WINDOW = 0.35;
-/** Counter-steering a brake drift this long (seconds) ends it */
-export const DRIFT_COUNTER_EXIT = 0.18;
+/** Steering needed to start or swap a drift */
+export const DRIFT_ENTRY_STEER = 0.24;
+/** A brake press this recent (seconds) plus steering starts a drift or swaps skid direction */
+export const DRIFT_BRAKE_TAP_WINDOW = 0.45;
+/** Counter-steering a brake drift (without tapping brake) this long (seconds) straightens up */
+export const DRIFT_COUNTER_EXIT = 0.13;
+/** Centering steering on a straightaway this long (seconds) cleanly straightens a brake drift */
+export const DRIFT_NEUTRAL_EXIT = 0.26;
 /** Slip angle (share of the car's 42° frames) with the steering centred, at full lock in, and at full counter */
-export const DRIFT_NEUTRAL_ANGLE = 0.6;
+export const DRIFT_NEUTRAL_ANGLE = 0.56;
 export const DRIFT_MAX_ANGLE = 1.0;
-export const DRIFT_MIN_ANGLE = 0.2;
+export const DRIFT_MIN_ANGLE = 0.18;
 /** Sideways speed at full lock into a drift, as a multiple of STEER_SPEED */
-export const DRIFT_STEER_MULT = 1.38;
+export const DRIFT_STEER_MULT = 1.42;
 /** Drifting cancels most of the outward push, so a drift holds a line grip can't */
 export const DRIFT_CENTRIFUGAL_MULT = 0.15;
 /** Speed scrubbed at full angle (only the part past the neutral angle drags) */
@@ -86,8 +88,8 @@ export const DRIFT_DRAG = -MAX_SPEED / 14;
  */
 export const DRIFT_CHARGE_RATE = 1.1;
 /** Counter-steering a button drift this hard for this long flicks it the other way, charge kept (a shorter tap just runs wide) */
-export const DRIFT_SWITCH_STEER = 0.6;
-export const DRIFT_SWITCH_TIME = 0.25;
+export const DRIFT_SWITCH_STEER = 0.55;
+export const DRIFT_SWITCH_TIME = 0.18;
 /** Groove for releasing a drift at each mini-turbo level (feeds the score tiers) */
 export const DRIFT_GROOVE = [4, 8, 14] as const;
 
@@ -96,14 +98,18 @@ export const DRIFT_GROOVE = [4, 8, 14] as const;
  * +1 = tightest, 0 = hold, below 0 = run wide.
  */
 export function driftLine(intoDrift: number): number {
-  return intoDrift >= 0 ? intoDrift : intoDrift * 1.1;
+  return intoDrift >= 0 ? intoDrift : intoDrift * 1.15;
 }
 
-/** Slip angle for a steering input into the drift (-1..+1) */
-export function driftTargetAngle(intoDrift: number): number {
+/** Slip angle for a steering input into the drift (-1..+1), deepening the longer you hold the skid */
+export function driftTargetAngle(intoDrift: number, driftDepth = 0): number {
+  const d = Math.min(1, Math.max(0, driftDepth));
+  const neutral = DRIFT_NEUTRAL_ANGLE + d * 0.22; // 0.56 -> 0.78 as you hold deeper
+  const maxAng = 0.86 + d * (DRIFT_MAX_ANGLE - 0.86); // 0.86 -> 1.00 full broadside
+  const minAng = DRIFT_MIN_ANGLE + d * 0.08;
   return intoDrift >= 0
-    ? DRIFT_NEUTRAL_ANGLE + (DRIFT_MAX_ANGLE - DRIFT_NEUTRAL_ANGLE) * intoDrift
-    : DRIFT_NEUTRAL_ANGLE + (DRIFT_NEUTRAL_ANGLE - DRIFT_MIN_ANGLE) * intoDrift;
+    ? neutral + (maxAng - neutral) * intoDrift
+    : neutral + (neutral - minAng) * intoDrift;
 }
 
 /**
@@ -113,9 +119,11 @@ export function driftTargetAngle(intoDrift: number): number {
 export const GRIP_YAW_SCALE = 28 / 42;
 /** Screen pixels the car shifts sideways (opposite yaw) at full drift so its nose aims into the corner */
 export const CAR_YAW_SHIFT = 44;
-/** Perspective pull-back during a drift: shrinks car slightly and moves it deeper into the road */
-export const CAR_DRIFT_DEPTH_SCALE = 0.12;
-export const CAR_DRIFT_DEPTH_Y = 26;
+/** Perspective pull-back during a drift: immediate yaw pull + sustained deep-skid pull into the track */
+export const CAR_DRIFT_YAW_DEPTH = 0.10;
+export const CAR_DRIFT_HOLD_DEPTH = 0.22;
+/** Horizon Y reference for true pinhole perspective lockstep as the car pulls deeper into the road */
+const CAR_PERSPECTIVE_HORIZON_Y = SCREEN_HEIGHT * 0.5;
 /**
  * Mini-turbo levels, like Mario Kart's blue / orange / pink sparks: hold the drift longer
  * (and steer into it to charge faster) for a longer boost on release.
@@ -150,27 +158,33 @@ export const CAR_WIDTH_SCALE = 0.9;
 export const CAR_HEIGHT_SCALE = CAR_WIDTH_SCALE;
 
 /**
- * Screen placement of the player car for a given visual yaw (-1..+1):
+ * Screen placement of the player car for a given visual yaw (-1..+1) and sustained driftDepth (0..1):
  * - Shifts opposite the turn direction (OutRun 2 chase-cam offset) so drifting right
  *   puts the car slightly left of centre with its nose aimed inward into the apex.
- * - Pulls deeper into the road (smaller scale + higher Y in perspective lockstep) as
- *   yaw increases, compensating for the wider 3/4 side silhouette during a drift.
+ * - Pulls deeper down the vanishing perspective of the road (smaller scale + higher ground line
+ *   in exact perspective lockstep toward the horizon) both as yaw swings out and even deeper
+ *   the longer a skid is held.
  */
 export function playerCarPlacement(
   visualYaw: number,
+  driftDepth: number,
   spriteW: number,
   spriteH: number,
 ): { x: number; groundY: number; w: number; h: number; scaleX: number; scaleY: number } {
   const absYaw = Math.min(1, Math.abs(visualYaw));
-  const depth = absYaw * absYaw * 0.65 + absYaw * 0.35;
-  const zoom = 1 - depth * CAR_DRIFT_DEPTH_SCALE;
+  const yawPull = absYaw * absYaw * 0.65 + absYaw * 0.35;
+  const holdPull = Math.min(1, Math.max(0, driftDepth));
+  const pull = yawPull * CAR_DRIFT_YAW_DEPTH + holdPull * CAR_DRIFT_HOLD_DEPTH;
+  const zoom = 1 - pull;
   const scaleX = CAR_WIDTH_SCALE * zoom;
   const scaleY = CAR_HEIGHT_SCALE * zoom;
   const w = spriteW * scaleX;
   const h = spriteH * scaleY;
-  const shiftX = -visualYaw * CAR_YAW_SHIFT;
+  const shiftX = -visualYaw * (CAR_YAW_SHIFT + holdPull * 18) * zoom;
   const x = Math.round(SCREEN_WIDTH / 2 - w / 2 + shiftX);
-  const groundY = Math.round(SCREEN_HEIGHT - h + 8 - depth * CAR_DRIFT_DEPTH_Y);
+  const baseBottomY = SCREEN_HEIGHT + 8;
+  const bottomY = CAR_PERSPECTIVE_HORIZON_Y + (baseBottomY - CAR_PERSPECTIVE_HORIZON_Y) * zoom;
+  const groundY = Math.round(bottomY - h);
   return { x, groundY, w, h, scaleX, scaleY };
 }
 
