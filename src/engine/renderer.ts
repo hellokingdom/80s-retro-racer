@@ -3005,9 +3005,9 @@ function renderScore(
     ctx.globalAlpha = 1
   }
 
-  // Row 2: STAGE N: <ZONE NAME> (electric cyan, scaled down slightly if extra wide so it never overlaps TIME)
+  // Row 2: STAGE N: <ZONE NAME> (electric cyan, scaled down slightly if extra wide so it stays clear of PAR/TIME)
   const stageText = `STAGE ${stageNumber}: ${zoneName.toUpperCase()}`
-  const maxStageW = 355
+  const maxStageW = 278
   const rawW = measureArcadeText(stageText, 1)
   const stageScale = rawW > maxStageW ? maxStageW / rawW : 1
   drawArcadeText(ctx, stageText, x, 40, 'cyan', stageScale)
@@ -3643,30 +3643,24 @@ function renderRaceOverlay(
 const PAR_SPLIT_SHOW = 3
 
 /**
- * Under the race clock: PAR and how far ahead (green, -) or behind (red, +) the par driver
- * you are. Passing a fork shows the split there for a few seconds.
+ * Left of the race clock: PAR time on row 1 and how far ahead (green, -) or behind (red, +)
+ * the par driver you are on row 2. Passing a fork flashes the split there for a few seconds.
  */
 function renderParLine(ctx: DrawContext, state: GameState, track: Track, par: number | null): void {
   if (par === null) return
-  const y = 74
+  const rightX = 404
   const showSplit = state.parSplit !== null && state.parSplitAge < PAR_SPLIT_SHOW
   const delta = showSplit ? state.parSplit : parDelta(track, state)
   const parText = `PAR ${formatRaceTime(par).slice(0, 5)}`
-  if (delta === null) {
-    drawArcadeText(ctx, parText, SCREEN_WIDTH / 2, y, 'dim', 0.72, 'center')
-    return
-  }
+  drawArcadeText(ctx, parText, rightX, 15, 'dim', 0.72, 'right')
+  if (delta === null) return
+
   const deltaText = `${showSplit ? 'SPLIT ' : ''}${formatParDelta(delta)}`
   const pal: HudPalette = delta <= 0 ? 'green' : 'red'
-  const gap = 14
-  const parW = measureArcadeText(parText, 0.72)
-  const deltaScale = showSplit ? 0.9 : 0.72
-  const deltaW = measureArcadeText(deltaText, deltaScale)
-  const left = SCREEN_WIDTH / 2 - (parW + gap + deltaW) / 2
-  drawArcadeText(ctx, parText, left, y, 'dim', 0.72, 'left')
+  const deltaScale = showSplit ? 0.88 : 0.8
   // The split flashes as it comes up
   if (!showSplit || state.parSplitAge > 0.6 || Math.floor(state.parSplitAge * 10) % 2 === 0) {
-    drawArcadeText(ctx, deltaText, left + parW + gap, y - (showSplit ? 2 : 0), pal, deltaScale, 'left')
+    drawArcadeText(ctx, deltaText, rightX, 40, pal, deltaScale, 'right')
   }
 }
 
