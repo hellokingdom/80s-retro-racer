@@ -18,6 +18,19 @@ npm run dev
 
 Open the local Vite URL in your browser. The demo starts in **Autopilot** mode so you can immediately watch the undulating road and sprites; press any driving key (`↑`/`↓`/`←`/`→` or `WASD`) to take control, `P` to toggle Autopilot, `C` to toggle the CRT monitor effect (curved glass, scanlines, phosphor stripes and glow), `L` to toggle bloom (bright lights glow into their surroundings), and `R` to switch between high (960×540) and low (480×270) resolution.
 
+## Install as an app (PWA)
+
+The production build (`npm run build`) is an installable app. It needs to be served over HTTPS (or from `localhost`); a plain `http://` LAN address can't install it.
+
+- **Android / desktop Chrome or Edge:** use *Install app* in the browser menu (or the install icon in the address bar). It opens full screen.
+- **iPhone / iPad:** in Safari, *Share → Add to Home Screen*. It opens without Safari's bars (iOS doesn't allow true full screen for web apps).
+
+The build writes `dist/sw.js` (from `pwa/serviceWorker.js`, by `pwa/vitePlugin.ts`), which caches every file the game needs, so it starts fast and plays offline. Spotify and other online services still need the network.
+
+**Updates:** deploy a new build as usual. The installed app checks for one when it opens, when it comes back to the front, and every 10 minutes; it downloads in the background and a **NEW VERSION READY — RELOAD** banner appears. Tap RELOAD (or reach it with the controller cursor) to switch to it. LATER hides it until the next check. Make sure your host doesn't cache `sw.js` for long (`Cache-Control: no-cache` on that file is ideal); the app also asks the browser to bypass its HTTP cache for it.
+
+Icons are in `public/icons/`, and the manifest is `public/manifest.webmanifest`.
+
 ## Project Structure
 
 ```text

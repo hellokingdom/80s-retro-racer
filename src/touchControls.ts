@@ -114,9 +114,16 @@ export interface FullscreenApi {
   setFullscreen: (on: boolean) => void;
 }
 
+/** True when running as the installed app with the browser's UI already gone */
+export function isInstalledFullscreen(): boolean {
+  return matchMedia('(display-mode: fullscreen)').matches;
+}
+
 /**
  * Full screen on phones and desktop browsers: asks for it on the first touch on mobile,
- * wires up the toggle button, and exposes a clean API for the Options screen.
+ * wires up the toggle button, and exposes a clean API for the Options screen. The installed
+ * app opens full screen already (see the manifest), so there's no button or first-touch
+ * request there.
  */
 export function setUpFullscreen(
   button: HTMLElement | null,
@@ -125,7 +132,8 @@ export function setUpFullscreen(
 ): FullscreenApi {
   const root = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
   const doc = document as Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void };
-  const supported = Boolean(document.fullscreenEnabled || root.webkitRequestFullscreen);
+  const supported =
+    !isInstalledFullscreen() && Boolean(document.fullscreenEnabled || root.webkitRequestFullscreen);
   if (button) button.hidden = !supported;
   const isFull = (): boolean => Boolean(document.fullscreenElement ?? doc.webkitFullscreenElement);
   if (!supported) {

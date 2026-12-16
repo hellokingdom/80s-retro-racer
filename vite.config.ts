@@ -1,8 +1,11 @@
 import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
+import { serviceWorker } from './pwa/vitePlugin';
 
 export default defineConfig({
   base: './',
+  // Installable app: writes dist/sw.js, which caches the game and spots new deploys
+  plugins: [serviceWorker()],
   build: {
     rollupOptions: {
       // The game, and the asset gallery (gallery.html) for reviewing art

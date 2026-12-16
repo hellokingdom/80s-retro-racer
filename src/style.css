@@ -795,3 +795,47 @@ body {
   box-shadow: 0 0 14px rgba(44, 246, 255, 0.8) !important;
   border-radius: 6px;
 }
+
+/* "New version ready" banner (src/pwa.ts), clear of notches and the status bar */
+#update-banner {
+  position: fixed;
+  top: max(env(safe-area-inset-top), 0.75rem);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0.6rem 0.5rem 1rem;
+  font: bold 0.85rem ui-monospace, Menlo, Consolas, monospace;
+  letter-spacing: 0.08em;
+  color: #f8f3ff;
+  background: rgba(13, 4, 36, 0.92);
+  border: 2px solid var(--neon-pink);
+  border-radius: 8px;
+  box-shadow: 0 0 18px rgba(255, 42, 133, 0.55);
+  white-space: nowrap;
+}
+
+#update-banner button {
+  font: inherit;
+  letter-spacing: inherit;
+  padding: 0.4rem 0.8rem;
+  color: #0d0424;
+  background: var(--neon-cyan);
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+#update-banner .update-later {
+  color: rgba(243, 234, 255, 0.8);
+  background: transparent;
+  border: 1px solid rgba(243, 234, 255, 0.35);
+}
+
+#update-banner button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
