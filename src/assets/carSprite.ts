@@ -26,7 +26,7 @@ export const CAR_MAX_YAW_RAD = (28 * Math.PI) / 180;
  * The player's car turns further, so a drift can swing the tail right out. Same 3.5° steps
  * as traffic, out to 42° (traffic never needs more than 28°, so it keeps fewer frames).
  */
-export const PLAYER_YAW_STEPS = 25;
+export const PLAYER_YAW_STEPS = 21;
 export const PLAYER_MAX_YAW_RAD = (42 * Math.PI) / 180;
 
 export interface Vec3 {
@@ -1203,10 +1203,10 @@ export function buildPaintedCarSpriteSets(base: CarSpriteSet, paints: CarPaint[]
   base.frames.forEach((pair, i) => {
     const a = base.anchors[i];
     const keep = [a.leftLight, a.rightLight].map((l) => ({
-      x0: l.x - 4,
-      y0: l.y - 4,
-      x1: l.x + l.w + 4,
-      y1: l.y + l.h + 4,
+      x0: l.x - 1,
+      y0: l.y - 1,
+      x1: l.x + l.w,
+      y1: l.y + l.h,
     }));
     const painted = pair.map((src) => {
       const w = src.width;
@@ -1226,7 +1226,12 @@ export function buildPaintedCarSpriteSets(base: CarSpriteSet, paints: CarPaint[]
           if (keep.some((k) => x >= k.x0 && x <= k.x1 && y >= k.y0 && y <= k.y1)) continue;
           const p = (y * w + x) * 4;
           const r = d[p];
-          if (d[p + 3] === 0 || r < 50 || r < d[p + 1] * 1.6 || r < d[p + 2] * 1.3) continue;
+          const g = d[p + 1];
+          const b = d[p + 2];
+          if (d[p + 3] === 0) continue;
+          const isRed = r >= 45 && r >= g * 1.45 && r >= b * 1.25;
+          const isPinkHighlight = r >= 150 && r > g + 22 && r > b + 12 && b >= g * 0.78;
+          if (!isRed && !isPinkHighlight) continue;
           paintAt.push(p);
         }
       }

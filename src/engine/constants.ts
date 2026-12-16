@@ -144,7 +144,7 @@ export const NIGHT_BY = 0.95;
  * i.e. 15% taller than its own width ratio (was 30%), for a flatter look.
  */
 export const CAR_WIDTH_SCALE = 0.9;
-export const CAR_HEIGHT_SCALE = 0.9 * 1.15;
+export const CAR_HEIGHT_SCALE = CAR_WIDTH_SCALE;
 
 /**
  * Fork: at full split the two roads' centre lines sit this many road-half-widths either

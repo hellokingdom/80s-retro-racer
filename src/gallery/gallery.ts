@@ -33,8 +33,8 @@ interface Asset {
   meta?: string;
 }
 
-const atlas = buildSpriteAtlas();
-const biomes = collectBiomes(atlas);
+let atlas!: SpriteAtlas;
+let biomes: BiomeUse[] = [];
 const root = document.getElementById('gallery')!;
 
 const settings = {
@@ -382,8 +382,14 @@ function render(): void {
   }
 }
 
-window.addEventListener('hashchange', () => {
-  window.scrollTo(0, 0);
+async function init(): Promise<void> {
+  atlas = await buildSpriteAtlas();
+  biomes = collectBiomes(atlas);
+  window.addEventListener('hashchange', () => {
+    window.scrollTo(0, 0);
+    render();
+  });
   render();
-});
-render();
+}
+
+void init();

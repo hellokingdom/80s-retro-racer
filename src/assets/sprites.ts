@@ -1,14 +1,10 @@
 import type { CollectibleKind, RoadsideSpriteKind, SpriteAtlas } from '../types';
 import { AUTUMN_TREE_KINDS, ROAD_SPRITE_WIDTH_RATIO, SCREEN_WIDTH } from '../engine/constants';
 import {
-  buildCarSpriteSet,
   buildPaintedCarSpriteSets,
-  PLAYER_CAR_CAM_Z,
-  PLAYER_MAX_YAW_RAD,
-  PLAYER_YAW_STEPS,
-  TRAFFIC_CAR_CAM_Z,
   TRAFFIC_PAINTS,
 } from './carSprite';
+import { loadFerrariSpriteSet, sliceTrafficFerrariSpriteSet } from './ferrariSprite';
 import { buildGreenPorscheSpriteSet } from './porscheSprite';
 import { createBeachHutSprite, createBeachUmbrellaSprite, createLifeguardTowerSprite, createSurfboardsSprite, createTikiBarSprite, createVolleyballNetSprite } from './sprites/beach';
 import { NEON_TOWER_COLOURS, NEON_TOWER_STYLES, createColumnSprite, createForkGantrySprite, createNeonSignSprite, createNeonTowerSprite, createStreetLightSprite } from './sprites/city';
@@ -1955,8 +1951,8 @@ function buildPickupSprites(): Record<CollectibleKind, HTMLCanvasElement> {
   return { note: createNoteSprite(), doubleNote: createDoubleNoteSprite(), vinyl: createVinylSprite() };
 }
 
-/** Build all procedural retro sprites synchronously on offscreen canvases */
-export function buildSpriteAtlas(): SpriteAtlas {
+/** Build all retro sprites on offscreen canvases (loading the Ferrari sprite sheet) */
+export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
   const uprightPalm: PalmVariantConfig = {
     width: 112,
     height: 360,
@@ -2085,9 +2081,9 @@ export function buildSpriteAtlas(): SpriteAtlas {
     }
   }
 
-  const car = buildCarSpriteSet(PLAYER_CAR_CAM_Z, PLAYER_YAW_STEPS, PLAYER_MAX_YAW_RAD);
-  // Traffic is the same car seen from further away, in other paints
-  const trafficBase = buildCarSpriteSet(TRAFFIC_CAR_CAM_Z);
+  const car = await loadFerrariSpriteSet();
+  // Traffic reuses the same Ferrari sprite art (inner yaw angles), in other paints
+  const trafficBase = sliceTrafficFerrariSpriteSet(car);
 
   return {
     roadLight: createRoadSprite(true),

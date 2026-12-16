@@ -106,7 +106,7 @@ async function bootstrap(): Promise<void> {
   await nextFrame();
   loading.setProgress(0.15);
   await nextFrame();
-  const sprites = buildSpriteAtlas();
+  const sprites = await buildSpriteAtlas();
   // Most sprites onto a few shared GPU pages so they draw in long batches (mountains and
   // hills stay separate: they're also copied into offscreen canvases, which need real ones)
   ctx.packImages(sprites, new Set([sprites.mountains, sprites.hills]));
