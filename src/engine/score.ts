@@ -56,6 +56,7 @@ export function collectPickup(state: GameState, kind: CollectibleKind): void {
   state.lastPickupAge = 0;
   state.lastPickupKind = kind;
   state.pickupCount += 1;
+  state.pickupStreak += 1;
   addGroove(state, groove);
 }
 
@@ -91,8 +92,9 @@ function addGroove(state: GameState, groove: number): void {
   }
 }
 
-/** A pickup driven past without collecting it: in SUPER and ULTRA it costs groove. */
+/** A pickup driven past without collecting it: breaks note streak, and in SUPER/ULTRA costs groove. */
 export function missPickup(state: GameState): void {
+  state.pickupStreak = 0;
   if (state.boostTier === 0 || isHyper(state)) return;
   state.groove -= GROOVE_MISS_COST;
   state.grooveIdle = 0;
@@ -119,6 +121,7 @@ export function resetScore(state: GameState): void {
   state.grooveIdle = 99;
   state.collected.clear();
   state.pickupCount = 0;
+  state.pickupStreak = 0;
   state.pickupCheckedTo = 0;
   state.superTimer = 0;
   state.superAge = 99;

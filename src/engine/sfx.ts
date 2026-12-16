@@ -1,26 +1,80 @@
 import type { CollectibleKind } from '../types';
+import yeahUrl from '../assets/voices/yeah.mp3';
+import ohYeahUrl from '../assets/voices/oh_yeah.mp3';
+import letsGoUrl from '../assets/voices/lets_go.mp3';
+import partyTimeUrl from '../assets/voices/party_time.mp3';
+import allRightUrl from '../assets/voices/all_right.mp3';
+import woohooUrl from '../assets/voices/woohoo.mp3';
 
 /**
- * Lightweight WebAudio 80s synthwave SFX (musical note pickup chimes & tier-up arpeggios).
- * Kept crisp and subtle so it complements music playback without clashing, and gated by the
- * Options screen's SFX toggle.
+ * Lightweight WebAudio 80s synthwave SFX:
+ * - Musical note pickup chimes & tier-up arpeggios
+ * - Road beat-line thumps & on-beat pings
+ * - Continuous Ferrari flat-12 engine synth (5-gear RPM + upshift pops + turbo whoosh)
+ * - Continuous tire skidding screech (dual resonant slip-stick formants + asphalt scrub)
+ *   and off-road gravel rumble
+ *
+ * Kept warm and well-balanced so it complements music playback without clashing, and gated
+ * by the Options screen's SFX toggle (plus muted automatically on menus and hidden tabs).
  */
+
+/** Temporary mix flag: mute non-engine SFX (pickups, beat lines, vocals, skid/gravel) while keeping engine sounds */
+const ENGINE_ONLY_MODE = true;
 
 let ctx: AudioContext | null = null;
 let noiseBuf: AudioBuffer | null = null;
+let loopNoiseBuf: AudioBuffer | null = null;
+let userInteracted = false;
+let unlockBound = false;
 
-function audio(): AudioContext | null {
+function bindUnlock(): void {
+  if (unlockBound || typeof window === 'undefined') return;
+  unlockBound = true;
+  const unlock = (): void => {
+    userInteracted = true;
+    if (ctx && ctx.state === 'suspended') void ctx.resume();
+  };
+  window.addEventListener('pointerdown', unlock, { passive: true });
+  window.addEventListener('keydown', unlock, { passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) silenceCarAudio();
+  });
+}
+
+function audio(requireGesture = false): AudioContext | null {
+  bindUnlock();
+  if (requireGesture && !userInteracted) return null;
   try {
     const AudioCtx =
       window.AudioContext ??
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return null;
     ctx ??= new AudioCtx();
-    if (ctx.state === 'suspended') void ctx.resume();
+    if (ctx.state === 'suspended' && userInteracted) void ctx.resume();
     return ctx;
   } catch {
     return null;
   }
+}
+
+function longNoiseBuffer(ac: AudioContext): AudioBuffer {
+  if (loopNoiseBuf && loopNoiseBuf.sampleRate === ac.sampleRate) return loopNoiseBuf;
+  const len = Math.max(1, Math.floor(ac.sampleRate * 2.0));
+  const buf = ac.createBuffer(1, len, ac.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+  loopNoiseBuf = buf;
+  return buf;
+}
+
+function makeWarmDriveCurve(): Float32Array<ArrayBuffer> {
+  const n = 256;
+  const curve = new Float32Array(new ArrayBuffer(n * 4));
+  for (let i = 0; i < n; i++) {
+    const x = (i * 2) / (n - 1) - 1;
+    curve[i] = Math.tanh(1.65 * x);
+  }
+  return curve;
 }
 
 function shortNoiseBuffer(ac: AudioContext): AudioBuffer {
@@ -78,37 +132,310 @@ function tone(
   osc.stop(t0 + duration + 0.01);
 }
 
-/** Bright C-major pentatonic climb (C5..E6) for consecutive note pickups */
-const PENTATONIC = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51] as const;
+// --- Classic 80s Roland Juno-106 / Jupiter-8 Polysynth Engine (Note Progression & Vinyl Chords) ---
+
+let synthBus: DynamicsCompressorNode | null = null;
+let synthBusCtx: AudioContext | null = null;
+
+function getSynthBus(ac: AudioContext): AudioNode {
+  if (synthBus && synthBusCtx === ac) return synthBus;
+  const comp = ac.createDynamicsCompressor();
+  comp.threshold.value = -14;
+  comp.knee.value = 12;
+  comp.ratio.value = 4;
+  comp.attack.value = 0.004;
+  comp.release.value = 0.14;
+  comp.connect(ac.destination);
+  synthBus = comp;
+  synthBusCtx = ac;
+  return comp;
+}
+
+const midiHz = (midi: number): number => 440 * Math.pow(2, (midi - 69) / 12);
+
+interface RolandVoiceOpts {
+  startOffset?: number;
+  duration: number;
+  gain: number;
+  attack?: number;
+  filterStart: number;
+  filterEnd: number;
+  filterDecay?: number;
+  q?: number;
+  detuneCents?: number;
+  pan?: number;
+  subGain?: number;
+}
+
+/**
+ * Single classic 80s Roland Juno/Jupiter polysynth voice:
+ * stereo-chorus detuned dual sawtooths (+ optional Juno sub-square) routed through a
+ * resonant lowpass filter envelope with warm analog roll-off.
+ */
+function rolandVoice(ac: AudioContext, freq: number, opts: RolandVoiceOpts): void {
+  const t0 = ac.currentTime + (opts.startOffset ?? 0);
+  const attack = opts.attack ?? 0.007;
+  const dur = opts.duration;
+  const detune = opts.detuneCents ?? 8;
+  const out = getSynthBus(ac);
+
+  const filter = ac.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.Q.setValueAtTime(opts.q ?? 3.4, t0);
+  filter.frequency.setValueAtTime(Math.min(7200, Math.max(120, opts.filterStart)), t0);
+  filter.frequency.exponentialRampToValueAtTime(
+    Math.min(6000, Math.max(90, opts.filterEnd)),
+    t0 + (opts.filterDecay ?? Math.min(dur * 0.72, 0.32)),
+  );
+
+  const amp = ac.createGain();
+  amp.gain.setValueAtTime(0.0001, t0);
+  amp.gain.linearRampToValueAtTime(opts.gain, t0 + attack);
+  amp.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+  // Dual detuned sawtooth oscillators (Juno-106 Chorus I/II shimmer)
+  const sawA = ac.createOscillator();
+  const sawB = ac.createOscillator();
+  sawA.type = 'sawtooth';
+  sawB.type = 'sawtooth';
+  sawA.frequency.setValueAtTime(freq, t0);
+  sawB.frequency.setValueAtTime(freq, t0);
+  sawA.detune.setValueAtTime(-detune, t0);
+  sawB.detune.setValueAtTime(detune, t0);
+
+  sawA.connect(filter);
+  sawB.connect(filter);
+
+  if (opts.subGain && opts.subGain > 0) {
+    const sub = ac.createOscillator();
+    const subAmp = ac.createGain();
+    sub.type = 'square';
+    sub.frequency.setValueAtTime(freq * 0.5, t0);
+    subAmp.gain.value = opts.subGain;
+    sub.connect(subAmp).connect(filter);
+    sub.start(t0);
+    sub.stop(t0 + dur + 0.02);
+  }
+
+  filter.connect(amp);
+  if (typeof ac.createStereoPanner === 'function' && opts.pan !== undefined && opts.pan !== 0) {
+    const panner = ac.createStereoPanner();
+    panner.pan.setValueAtTime(opts.pan, t0);
+    amp.connect(panner).connect(out);
+  } else {
+    amp.connect(out);
+  }
+
+  sawA.start(t0);
+  sawB.start(t0);
+  sawA.stop(t0 + dur + 0.02);
+  sawB.stop(t0 + dur + 0.02);
+}
+
+/**
+ * Classic 80s OutRun / Synthwave 4-chord progression (vi - IV - I - V: Am9 -> Fmaj9 -> Cmaj9 -> G6/9).
+ * Each row of notes arpeggiates upward through the current chord, and hitting a vinyl record
+ * unleashes a huge multi-voice Roland Jupiter/Juno brass-pad chord and resolves to the next chord.
+ */
+interface SynthChord {
+  /** Ascending MIDI notes played as you collect notes along a row */
+  arp: readonly number[];
+  /** Deep sub-bass MIDI root for the vinyl power chord */
+  bass: number;
+  /** Lush 6-voice chord voicing for the big Roland vinyl chord */
+  voicing: readonly number[];
+  /** Sparkling top harmonic for the vinyl shimmer */
+  sparkle: number;
+}
+
+const SYNTH_PROGRESSION: readonly SynthChord[] = [
+  // Am9
+  {
+    arp: [69, 71, 72, 76, 79, 81, 83, 88],
+    bass: 45,
+    voicing: [57, 64, 67, 71, 72, 76],
+    sparkle: 81,
+  },
+  // Fmaj9
+  {
+    arp: [65, 67, 69, 72, 76, 77, 79, 84],
+    bass: 41,
+    voicing: [53, 60, 64, 67, 69, 72],
+    sparkle: 76,
+  },
+  // Cmaj9
+  {
+    arp: [64, 67, 71, 72, 74, 76, 79, 84],
+    bass: 48,
+    voicing: [60, 67, 71, 74, 76, 79],
+    sparkle: 84,
+  },
+  // G6/9
+  {
+    arp: [67, 69, 71, 74, 76, 79, 81, 83],
+    bass: 43,
+    voicing: [55, 62, 64, 69, 71, 74],
+    sparkle: 79,
+  },
+];
+
+let progChordIdx = 0;
+let progStepIdx = 0;
+let lastPickupMs = -Infinity;
+let chordJustResolved = false;
 
 export function playPickupSfx(kind: CollectibleKind, pickupCount: number): void {
+  if (ENGINE_ONLY_MODE) return;
   const ac = audio();
   if (!ac) return;
-  const base = PENTATONIC[(Math.max(1, pickupCount) - 1) % PENTATONIC.length];
+
+  const nowMs = performance.now();
+  if (pickupCount <= 1) {
+    progChordIdx = 0;
+    progStepIdx = 0;
+    chordJustResolved = false;
+  } else if (nowMs - lastPickupMs > 1400) {
+    // New row of notes: step to the next chord in the 4-bar 80s progression
+    if (!chordJustResolved) {
+      progChordIdx = (progChordIdx + 1) % SYNTH_PROGRESSION.length;
+    }
+    progStepIdx = 0;
+    chordJustResolved = false;
+  }
+  lastPickupMs = nowMs;
+
+  const chord = SYNTH_PROGRESSION[progChordIdx];
 
   if (kind === 'vinyl') {
-    // Sparkling synthwave chord shimmer for golden/magenta vinyls
-    tone(ac, 523.25, 0, 0.22, 0.075, 'triangle');
-    tone(ac, 659.25, 0.035, 0.24, 0.065, 'triangle');
-    tone(ac, 783.99, 0.07, 0.26, 0.06, 'sine');
-    tone(ac, 1046.5, 0.105, 0.3, 0.065, 'sine', 1058);
-  } else if (kind === 'doubleNote') {
-    // Quick ascending fifth chime
-    tone(ac, base, 0, 0.13, 0.07, 'triangle');
-    tone(ac, base * 1.498, 0.045, 0.18, 0.065, 'sine', base * 1.52);
-  } else {
-    // Crisp crystalline synth pluck + octave sparkle
-    tone(ac, base, 0, 0.12, 0.065, 'triangle');
-    tone(ac, base * 2, 0.012, 0.09, 0.032, 'sine');
+    // BIG lush 80s Roland Jupiter-8 / Juno-106 stereo power chord!
+    // 1. Deep punchy Juno sub-bass root
+    rolandVoice(ac, midiHz(chord.bass), {
+      duration: 0.95,
+      gain: 0.055,
+      attack: 0.012,
+      filterStart: 900,
+      filterEnd: 180,
+      filterDecay: 0.45,
+      q: 2.2,
+      detuneCents: 6,
+      subGain: 0.35,
+    });
+
+    // 2. Wide 6-voice Roland brass/pad chord (gently strummed across 0..45ms with stereo spread)
+    const pans = [-0.65, 0.65, -0.35, 0.35, -0.18, 0.18];
+    chord.voicing.forEach((midi, idx) => {
+      const f = midiHz(midi);
+      rolandVoice(ac, f, {
+        startOffset: idx * 0.009,
+        duration: 0.92 + idx * 0.04,
+        gain: 0.025,
+        attack: 0.018,
+        filterStart: Math.min(6200, f * 8.5),
+        filterEnd: f * 2.1,
+        filterDecay: 0.52,
+        q: 3.6,
+        detuneCents: 10,
+        pan: pans[idx % pans.length],
+      });
+    });
+
+    // 3. Sparkling upper octave shimmer (classic Roland D-50 / Juno sparkle)
+    const topHz = midiHz(chord.sparkle);
+    rolandVoice(ac, topHz, {
+      startOffset: 0.045,
+      duration: 0.72,
+      gain: 0.024,
+      attack: 0.01,
+      filterStart: 6800,
+      filterEnd: topHz * 2.4,
+      filterDecay: 0.42,
+      q: 2.8,
+      detuneCents: 12,
+      pan: 0,
+    });
+
+    // Advance the progression for the next row
+    progChordIdx = (progChordIdx + 1) % SYNTH_PROGRESSION.length;
+    progStepIdx = 0;
+    chordJustResolved = true;
+    return;
   }
+
+  const step = Math.min(chord.arp.length - 1, progStepIdx);
+  const f = midiHz(chord.arp[step]);
+  // Filter opens progressively brighter as you climb further up the row!
+  const brightness = 1 + (step / Math.max(1, chord.arp.length - 1)) * 0.55;
+  const pan = (step % 2 === 0 ? -1 : 1) * 0.28;
+
+  if (kind === 'doubleNote') {
+    // Lush 2-note Roland brass dyad (current step + chord harmony above)
+    const harmMidi = chord.arp[Math.min(chord.arp.length - 1, step + 2)];
+    const f2 = midiHz(harmMidi);
+    rolandVoice(ac, f, {
+      duration: 0.34,
+      gain: 0.036,
+      attack: 0.007,
+      filterStart: f * 6.5 * brightness,
+      filterEnd: f * 1.9,
+      filterDecay: 0.22,
+      q: 3.8,
+      detuneCents: 9,
+      pan: -0.35,
+      subGain: 0.22,
+    });
+    rolandVoice(ac, f2, {
+      startOffset: 0.018,
+      duration: 0.38,
+      gain: 0.032,
+      attack: 0.008,
+      filterStart: f2 * 7.2 * brightness,
+      filterEnd: f2 * 2.0,
+      filterDecay: 0.25,
+      q: 4.0,
+      detuneCents: 10,
+      pan: 0.35,
+    });
+  } else {
+    // Classic Roland Juno-106 arpeggio pluck with snappy resonant filter sweep
+    rolandVoice(ac, f, {
+      duration: 0.27,
+      gain: 0.038,
+      attack: 0.006,
+      filterStart: f * 6.0 * brightness,
+      filterEnd: f * 1.85,
+      filterDecay: 0.19,
+      q: 3.5,
+      detuneCents: 8,
+      pan,
+      subGain: step % 2 === 0 ? 0.18 : 0,
+    });
+  }
+
+  progStepIdx = Math.min(chord.arp.length - 1, progStepIdx + 1);
+  chordJustResolved = false;
 }
 
 export function playTierUpSfx(hyper: boolean): void {
+  if (ENGINE_ONLY_MODE) return;
   const ac = audio();
   if (!ac) return;
-  const notes = hyper ? [523.25, 659.25, 783.99, 1046.5, 1318.51] : [440, 554.37, 659.25, 880];
-  notes.forEach((f, i) => {
-    tone(ac, f, i * 0.055, 0.22, 0.07, i === notes.length - 1 ? 'sine' : 'triangle');
+  // Bold 80s Roland brass fanfare chord on tier-up
+  const chordMidi = hyper ? [60, 64, 67, 71, 74, 79, 84] : [57, 61, 64, 69, 73];
+  chordMidi.forEach((midi, i) => {
+    const f = midiHz(midi);
+    rolandVoice(ac, f, {
+      startOffset: i * 0.045,
+      duration: hyper ? 0.78 : 0.52,
+      gain: 0.026,
+      attack: 0.012,
+      filterStart: Math.min(6400, f * 8.0),
+      filterEnd: f * 2.2,
+      filterDecay: 0.38,
+      q: 3.6,
+      detuneCents: 10,
+      pan: (i % 2 === 0 ? -1 : 1) * 0.4,
+      subGain: i === 0 ? 0.3 : 0,
+    });
   });
 }
 
@@ -118,6 +445,7 @@ export function playTierUpSfx(hyper: boolean): void {
  * subtle crystalline synth ping.
  */
 export function playBeatLineSfx(downbeat: boolean, perfect: boolean): void {
+  if (ENGINE_ONLY_MODE) return;
   const ac = audio();
   if (!ac) return;
 
@@ -134,4 +462,430 @@ export function playBeatLineSfx(downbeat: boolean, perfect: boolean): void {
   if (perfect) {
     tone(ac, downbeat ? 880 : 659.25, 0.004, 0.078, 0.042, 'sine', downbeat ? 1046.5 : 783.99);
   }
+}
+
+export interface CarAudioInput {
+  enabled: boolean;
+  /** True during countdown / racing / finished (false on menus) */
+  active: boolean;
+  /** True on starting grid countdown */
+  countdown: boolean;
+  /** Current speed / MAX_SPEED (can exceed 1.0 under turbo boost) */
+  speedRatio: number;
+  /** 0..1 throttle effort (gas pressed or autopilot accelerating) */
+  throttle: number;
+  /** True when brakes are applied */
+  braking: boolean;
+  /** Absolute drift slip angle (0..~0.85) */
+  absDrift: number;
+  /** True when tyres are off the tarmac */
+  offRoad: boolean;
+  /** True during turbo exit boost */
+  boosting: boolean;
+  /** True while crashed / recovering */
+  crashed: boolean;
+  /** Frame delta in seconds */
+  dt: number;
+}
+
+interface CarSynth {
+  ac: AudioContext;
+  // Ferrari flat-12 engine voice
+  oscSub: OscillatorNode;
+  oscMain: OscillatorNode;
+  oscFifth: OscillatorNode;
+  oscOct: OscillatorNode;
+  engineFilter: BiquadFilterNode;
+  engineGain: GainNode;
+  // Tire skid (dual resonant slip-stick formants + asphalt scrub)
+  skidBp1: BiquadFilterNode;
+  skidBp2: BiquadFilterNode;
+  skidBp2Gain: GainNode;
+  skidGain: GainNode;
+  // Off-road gravel / dirt shoulder rumble
+  gravelLp: BiquadFilterNode;
+  gravelGain: GainNode;
+  // Tracked state for smooth RPM, gear shift pops & turbo whoosh
+  rpm: number;
+  prevGear: number;
+  wasBoosting: boolean;
+  wobblePhase: number;
+}
+
+let carSynth: CarSynth | null = null;
+
+function ensureCarSynth(ac: AudioContext): CarSynth {
+  if (carSynth && carSynth.ac === ac) return carSynth;
+
+  // --- 1. Ferrari Flat-12 Engine Chain ---
+  const oscSub = ac.createOscillator();
+  const oscMain = ac.createOscillator();
+  const oscFifth = ac.createOscillator();
+  const oscOct = ac.createOscillator();
+
+  oscSub.type = 'sine';
+  oscMain.type = 'sawtooth';
+  oscFifth.type = 'sawtooth';
+  oscOct.type = 'triangle';
+  oscFifth.detune.value = 3;
+  oscOct.detune.value = -4;
+
+  const gSub = ac.createGain();
+  const gMain = ac.createGain();
+  const gFifth = ac.createGain();
+  const gOct = ac.createGain();
+  gSub.gain.value = 0.44;
+  gMain.gain.value = 0.46;
+  gFifth.gain.value = 0.28;
+  gOct.gain.value = 0.16;
+
+  const shaper = ac.createWaveShaper();
+  shaper.curve = makeWarmDriveCurve();
+  shaper.oversample = '2x';
+
+  const engineFilter = ac.createBiquadFilter();
+  engineFilter.type = 'lowpass';
+  engineFilter.frequency.value = 260;
+  engineFilter.Q.value = 1.9;
+
+  const engineGain = ac.createGain();
+  engineGain.gain.value = 0;
+
+  oscSub.connect(gSub).connect(shaper);
+  oscMain.connect(gMain).connect(shaper);
+  oscFifth.connect(gFifth).connect(shaper);
+  oscOct.connect(gOct).connect(shaper);
+  shaper.connect(engineFilter).connect(engineGain).connect(ac.destination);
+
+  oscSub.start();
+  oscMain.start();
+  oscFifth.start();
+  oscOct.start();
+
+  // --- 2. Tire Skid & Off-Road Gravel Noise Source ---
+  const noiseSrc = ac.createBufferSource();
+  noiseSrc.buffer = longNoiseBuffer(ac);
+  noiseSrc.loop = true;
+
+  // Primary rubber slip-stick squeal formant + LFO chatter modulation
+  const skidBp1 = ac.createBiquadFilter();
+  skidBp1.type = 'bandpass';
+  skidBp1.frequency.value = 1050;
+  skidBp1.Q.value = 9.5;
+
+  const skidLfo = ac.createOscillator();
+  const skidLfoDepth = ac.createGain();
+  skidLfo.type = 'sine';
+  skidLfo.frequency.value = 13.5;
+  skidLfoDepth.gain.value = 42;
+  skidLfo.connect(skidLfoDepth).connect(skidBp1.frequency);
+  skidLfo.start();
+
+  // Secondary high tire howl formant (opens up on deep drifts)
+  const skidBp2 = ac.createBiquadFilter();
+  skidBp2.type = 'bandpass';
+  skidBp2.frequency.value = 2000;
+  skidBp2.Q.value = 11.5;
+
+  const skidBp2Gain = ac.createGain();
+  skidBp2Gain.gain.value = 0.25;
+
+  // Broad rubber-on-tarmac scrub texture
+  const skidScrub = ac.createBiquadFilter();
+  skidScrub.type = 'bandpass';
+  skidScrub.frequency.value = 1450;
+  skidScrub.Q.value = 1.1;
+
+  const skidScrubGain = ac.createGain();
+  skidScrubGain.gain.value = 0.28;
+
+  const skidGain = ac.createGain();
+  skidGain.gain.value = 0;
+
+  noiseSrc.connect(skidBp1).connect(skidGain);
+  noiseSrc.connect(skidBp2).connect(skidBp2Gain).connect(skidGain);
+  noiseSrc.connect(skidScrub).connect(skidScrubGain).connect(skidGain);
+  skidGain.connect(ac.destination);
+
+  // Off-road gravel / dirt shoulder rumble
+  const gravelLp = ac.createBiquadFilter();
+  gravelLp.type = 'lowpass';
+  gravelLp.frequency.value = 240;
+  gravelLp.Q.value = 1.8;
+
+  const gravelGain = ac.createGain();
+  gravelGain.gain.value = 0;
+
+  noiseSrc.connect(gravelLp).connect(gravelGain).connect(ac.destination);
+  noiseSrc.start();
+
+  carSynth = {
+    ac,
+    oscSub,
+    oscMain,
+    oscFifth,
+    oscOct,
+    engineFilter,
+    engineGain,
+    skidBp1,
+    skidBp2,
+    skidBp2Gain,
+    skidGain,
+    gravelLp,
+    gravelGain,
+    rpm: 0.16,
+    prevGear: 1,
+    wasBoosting: false,
+    wobblePhase: 0,
+  };
+  return carSynth;
+}
+
+/** Subtle exhaust pop on an upshift */
+function playShiftPop(ac: AudioContext): void {
+  tone(ac, 96, 0, 0.055, 0.022, 'triangle', 48);
+  noiseTick(ac, 520, 0.032, 0.013);
+}
+
+/** Crisp arcade turbo spool whoosh when exiting a drift with mini-turbo */
+function playTurboWhoosh(ac: AudioContext): void {
+  const t0 = ac.currentTime;
+  const src = ac.createBufferSource();
+  src.buffer = longNoiseBuffer(ac);
+  const bp = ac.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.Q.value = 3.2;
+  bp.frequency.setValueAtTime(650, t0);
+  bp.frequency.exponentialRampToValueAtTime(2400, t0 + 0.18);
+  bp.frequency.exponentialRampToValueAtTime(900, t0 + 0.34);
+  const amp = ac.createGain();
+  amp.gain.setValueAtTime(0.0001, t0);
+  amp.gain.linearRampToValueAtTime(0.033, t0 + 0.04);
+  amp.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.35);
+  src.connect(bp).connect(amp).connect(ac.destination);
+  src.start(t0);
+  src.stop(t0 + 0.36);
+}
+
+/** Immediately fades continuous engine and skid voices to silence. */
+export function silenceCarAudio(): void {
+  if (!carSynth) return;
+  const now = carSynth.ac.currentTime;
+  carSynth.engineGain.gain.setTargetAtTime(0, now, 0.04);
+  carSynth.skidGain.gain.setTargetAtTime(0, now, 0.03);
+  carSynth.gravelGain.gain.setTargetAtTime(0, now, 0.03);
+}
+
+/** 5-speed Ferrari gearbox thresholds matching the HUD (km/h) */
+const GEAR_MAX_KMH = [45, 105, 170, 235, 340] as const;
+const GEAR_MIN_RPM = [0.16, 0.44, 0.48, 0.5, 0.54] as const;
+
+/**
+ * Updates the continuous engine, tire skidding, and off-road gravel audio each frame.
+ */
+export function updateCarAudio(input: CarAudioInput): void {
+  bindUnlock();
+  if (!input.enabled || !input.active || document.hidden) {
+    silenceCarAudio();
+    return;
+  }
+  const ac = audio(true);
+  if (!ac || ac.state !== 'running') return;
+
+  const s = ensureCarSynth(ac);
+  const now = ac.currentTime;
+  const dt = Math.min(0.05, Math.max(0.001, input.dt));
+  const speedRatio = Math.max(0, input.speedRatio);
+  const kmh = speedRatio * 290;
+
+  // Compute gear (1..5) matching the HUD readout
+  let gear = 1;
+  while (gear < 5 && kmh >= GEAR_MAX_KMH[gear - 1]) gear += 1;
+
+  const gearLo = gear === 1 ? 0 : GEAR_MAX_KMH[gear - 2];
+  const gearHi = GEAR_MAX_KMH[gear - 1];
+  const gearT = Math.max(0, Math.min(1.12, (kmh - gearLo) / (gearHi - gearLo)));
+  const minRpm = GEAR_MIN_RPM[gear - 1];
+
+  s.wobblePhase += dt * (input.countdown ? 14 : 9);
+  const idlePurr = Math.sin(s.wobblePhase) * 0.014;
+
+  let targetRpm: number;
+  if (input.crashed) {
+    targetRpm = 0.14 + idlePurr;
+  } else if (input.countdown) {
+    // Allow revving the Ferrari on the starting grid!
+    targetRpm = input.throttle > 0.2 ? 0.62 + Math.sin(s.wobblePhase * 1.4) * 0.045 : 0.16 + idlePurr;
+  } else {
+    const boostLift = input.boosting ? 0.08 : 0;
+    const throttleLift = input.throttle * 0.05;
+    targetRpm = minRpm + (0.98 - minRpm) * gearT + boostLift + throttleLift + (speedRatio < 0.04 ? idlePurr : 0);
+  }
+
+  // Trigger a crisp exhaust pop on upshift while accelerating
+  if (!input.countdown && !input.crashed && gear > s.prevGear && input.throttle > 0.2 && speedRatio > 0.1) {
+    playShiftPop(ac);
+  }
+  if (!input.countdown && !input.crashed && input.boosting && !s.wasBoosting) {
+    playTurboWhoosh(ac);
+  }
+  s.prevGear = gear;
+  s.wasBoosting = input.boosting;
+
+  // Smooth RPM response (faster climb on throttle, natural drop on upshift/coast)
+  const rpmRate = targetRpm > s.rpm ? 10 : 8.5;
+  s.rpm += (targetRpm - s.rpm) * Math.min(1, dt * rpmRate);
+
+  const baseFreq = 36 + Math.max(0, s.rpm) * 124;
+  s.oscSub.frequency.setTargetAtTime(baseFreq * 0.5, now, 0.025);
+  s.oscMain.frequency.setTargetAtTime(baseFreq, now, 0.025);
+  s.oscFifth.frequency.setTargetAtTime(baseFreq * 1.5, now, 0.025);
+  s.oscOct.frequency.setTargetAtTime(baseFreq * 2.0, now, 0.025);
+
+  // Filter opens with RPM, throttle load & turbo boost (warm analog Ferrari wail, never harsh)
+  const cutoff =
+    230 +
+    Math.max(0, s.rpm) * 760 +
+    input.throttle * 240 +
+    (input.boosting ? 360 : 0);
+  s.engineFilter.frequency.setTargetAtTime(cutoff, now, 0.035);
+
+  const engineVol =
+    (input.crashed
+      ? 0.02
+      : 0.026 + Math.min(1, s.rpm) * 0.032 + input.throttle * 0.016 + (input.boosting ? 0.014 : 0)) *
+    0.6;
+  s.engineGain.gain.setTargetAtTime(engineVol, now, 0.045);
+
+  // --- Tire Skidding (drifting + hard tarmac braking) ---
+  const driftSlip =
+    !input.offRoad && !input.crashed && speedRatio > 0.26
+      ? Math.max(0, Math.min(1, (input.absDrift - 0.15) / 0.52)) *
+        Math.max(0, Math.min(1, (speedRatio - 0.24) / 0.5))
+      : 0;
+  const brakeSlip =
+    !input.offRoad && !input.crashed && input.braking && speedRatio > 0.35
+      ? 0.34 * Math.max(0, Math.min(1, (speedRatio - 0.35) / 0.55))
+      : 0;
+  const skidLevel = Math.max(driftSlip, brakeSlip);
+
+  const f1 = 860 + Math.min(1.15, speedRatio) * 340 + Math.min(1, input.absDrift) * 240;
+  s.skidBp1.frequency.setTargetAtTime(f1, now, 0.03);
+  s.skidBp2.frequency.setTargetAtTime(f1 * 1.88, now, 0.03);
+  s.skidBp2Gain.gain.setTargetAtTime(0.18 + driftSlip * driftSlip * 0.58, now, 0.035);
+  s.skidGain.gain.setTargetAtTime(ENGINE_ONLY_MODE ? 0 : skidLevel * 0.068, now, 0.035);
+
+  // --- Off-road Gravel / Dirt Shoulder Rumble ---
+  const gravelLevel =
+    input.offRoad && !input.crashed && speedRatio > 0.08
+      ? Math.min(1, speedRatio * 1.15)
+      : 0;
+  s.gravelLp.frequency.setTargetAtTime(170 + Math.min(1, speedRatio) * 230, now, 0.04);
+  s.gravelGain.gain.setTargetAtTime(ENGINE_ONLY_MODE ? 0 : gravelLevel * 0.085, now, 0.04);
+}
+
+// --- Arcade Announcer Streak Vocals ("YEAH!", "LET'S GO!", "PARTY TIME!", etc.) ---
+
+export type VocalCallout = 'yeah' | 'oh_yeah' | 'lets_go' | 'party_time' | 'all_right' | 'woohoo';
+
+const VOCAL_URLS: Record<VocalCallout, string> = {
+  yeah: yeahUrl,
+  oh_yeah: ohYeahUrl,
+  lets_go: letsGoUrl,
+  party_time: partyTimeUrl,
+  all_right: allRightUrl,
+  woohoo: woohooUrl,
+};
+
+const vocalRawCache = new Map<VocalCallout, Promise<ArrayBuffer | null>>();
+const vocalBufferCache = new Map<VocalCallout, AudioBuffer>();
+const vocalDecoding = new Set<VocalCallout>();
+
+let lastVocalAt = -Infinity;
+let lastVocalKey: VocalCallout | null = null;
+let activeVocalSrc: AudioBufferSourceNode | null = null;
+let activeVocalUntil = 0;
+
+function fetchVocalBytes(key: VocalCallout): Promise<ArrayBuffer | null> {
+  let req = vocalRawCache.get(key);
+  if (!req) {
+    req = fetch(VOCAL_URLS[key])
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .catch(() => null);
+    vocalRawCache.set(key, req);
+  }
+  return req;
+}
+
+/** Eagerly fetches all vocal MP3 bytes so the first streak callout fires with minimal latency. */
+export function preloadVocals(): void {
+  for (const key of Object.keys(VOCAL_URLS) as VocalCallout[]) {
+    void fetchVocalBytes(key);
+  }
+}
+
+function playDecodedVocal(ac: AudioContext, buf: AudioBuffer, priority: boolean): void {
+  const now = ac.currentTime;
+  if (activeVocalSrc && now < activeVocalUntil) {
+    if (!priority) return;
+    try {
+      activeVocalSrc.stop();
+    } catch {
+      // already ended
+    }
+  }
+  const src = ac.createBufferSource();
+  src.buffer = buf;
+  const gain = ac.createGain();
+  gain.gain.value = 0.52;
+  src.connect(gain).connect(ac.destination);
+  src.onended = () => {
+    if (activeVocalSrc === src) activeVocalSrc = null;
+  };
+  activeVocalSrc = src;
+  activeVocalUntil = now + buf.duration;
+  src.start(now);
+}
+
+/**
+ * Shouts an 80s arcade announcer vocal callout ("YEAH!", "LET'S GO!", "PARTY TIME!", ...).
+ * Automatically throttled so streak callouts stay punchy and never spam or talk over each other.
+ */
+export function playVocalCallout(choices: readonly VocalCallout[], priority = false): void {
+  if (ENGINE_ONLY_MODE) return;
+  if (choices.length === 0 || document.hidden) return;
+  const ac = audio(true);
+  if (!ac || ac.state !== 'running') return;
+
+  const nowMs = performance.now();
+  const minCooldownMs = priority ? 1200 : 3200;
+  if (nowMs - lastVocalAt < minCooldownMs) return;
+
+  const pool = choices.length > 1 ? choices.filter((c) => c !== lastVocalKey) : choices;
+  const pick = pool[Math.floor(Math.random() * pool.length)] ?? choices[0];
+
+  lastVocalAt = nowMs;
+  lastVocalKey = pick;
+
+  const cached = vocalBufferCache.get(pick);
+  if (cached) {
+    playDecodedVocal(ac, cached, priority);
+    return;
+  }
+
+  if (vocalDecoding.has(pick)) return;
+  vocalDecoding.add(pick);
+  void fetchVocalBytes(pick)
+    .then((bytes) => (bytes ? ac.decodeAudioData(bytes.slice(0)) : null))
+    .then((buf) => {
+      vocalDecoding.delete(pick);
+      if (!buf) return;
+      vocalBufferCache.set(pick, buf);
+      if (ac.state === 'running' && !document.hidden) {
+        playDecodedVocal(ac, buf, priority);
+      }
+    })
+    .catch(() => {
+      vocalDecoding.delete(pick);
+    });
 }

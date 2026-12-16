@@ -391,6 +391,8 @@ export interface GameState {
   collected: Set<number>;
   /** Pickups collected this run (count) */
   pickupCount: number;
+  /** Consecutive pickups collected without missing one or crashing */
+  pickupStreak: number;
   /** Car's segment index on the current route up to which pickups have been checked */
   pickupCheckedTo: number;
   /** Strength of the boost-mode visuals (0..1): 1 while in a boost tier, fades out after */

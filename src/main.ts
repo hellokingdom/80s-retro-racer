@@ -52,7 +52,15 @@ import {
 } from './engine/constants';
 import { computeAutopilot } from './engine/autopilot';
 import { HYPER_TIER, resetScore, scoreDrift, updateScore } from './engine/score';
-import { playBeatLineSfx, playPickupSfx, playTierUpSfx } from './engine/sfx';
+import {
+  playBeatLineSfx,
+  playPickupSfx,
+  playTierUpSfx,
+  playVocalCallout,
+  preloadVocals,
+  silenceCarAudio,
+  updateCarAudio,
+} from './engine/sfx';
 import { collectPickups } from './engine/pickups';
 import { spawnTraffic, updateTraffic } from './engine/traffic';
 import { MicBeat } from './engine/beat';
@@ -160,6 +168,7 @@ async function bootstrap(): Promise<void> {
     grooveIdle: 0,
     collected: new Set<number>(),
     pickupCount: 0,
+    pickupStreak: 0,
     pickupCheckedTo: 0,
     superTimer: 0,
     superAge: 99,
@@ -213,6 +222,7 @@ async function bootstrap(): Promise<void> {
   const coarsePointer = matchMedia('(pointer: coarse)');
 
   state.traffic = spawnTraffic(track);
+  preloadVocals();
   const mic = new MicBeat();
   const clock = new BeatClock();
   /** Super-mode fallback beat when there's nothing to follow */
@@ -236,6 +246,7 @@ async function bootstrap(): Promise<void> {
   const toGrid = (withMusicSelect: boolean): void => {
     resetToGrid(state);
     state.traffic = spawnTraffic(track);
+  preloadVocals();
     if (withMusicSelect && spotify.signedIn) {
       state.phase = 'select';
       musicSelect.open();
@@ -301,6 +312,7 @@ async function bootstrap(): Promise<void> {
     songRace = { id: picked.id, endsAt: startedAt + picked.durationMs / 1000, startedAt: null };
     resetToGrid(state);
     state.traffic = spawnTraffic(track);
+  preloadVocals();
     // The beat clock can use the song's BPM straight away
     tempoTrackId = picked.id;
     clock.setSong(musicSelect.bpmOf(picked.id));
@@ -339,6 +351,7 @@ async function bootstrap(): Promise<void> {
     if (track !== defaultTrack) {
       track = defaultTrack;
       state.traffic = spawnTraffic(track);
+  preloadVocals();
     }
     songRace = null;
     state.phase = 'countdown';
@@ -464,6 +477,7 @@ async function bootstrap(): Promise<void> {
             set: (on) => {
               sfxEnabled = on;
               localStorage.setItem('beatRacer.sfx', on ? '1' : '0');
+              if (!on) silenceCarAudio();
             },
           },
           {
@@ -754,15 +768,93 @@ async function bootstrap(): Promise<void> {
     while (accumulator >= FIXED_DT) {
       const prevPickups = state.pickupCount;
       const prevTier = state.boostTier;
+      const prevPerfectStreak = state.perfectStreak;
+      const prevBoostTimer = state.boostTimer;
       stepSimulation(state, track, input.state, sprites, FIXED_DT);
       if (sfxEnabled) {
-        if (state.pickupCount > prevPickups) playPickupSfx(state.lastPickupKind, state.pickupCount);
-        if (state.boostTier > prevTier) playTierUpSfx(state.boostTier >= HYPER_TIER);
+        if (state.pickupCount > prevPickups) {
+          playPickupSfx(state.lastPickupKind, state.pickupCount);
+          // Arcade announcer callouts on note streaks & vinyl finishers
+          const streak = state.pickupStreak;
+          if (state.lastPickupKind === 'vinyl' && streak >= 3) {
+            playVocalCallout(['party_time', 'oh_yeah', 'yeah']);
+          } else if (streak >= 5 && streak % 5 === 0) {
+            if (streak >= 15) {
+              playVocalCallout(['party_time', 'lets_go', 'woohoo', 'oh_yeah']);
+            } else if (streak >= 10) {
+              playVocalCallout(['lets_go', 'oh_yeah', 'woohoo']);
+            } else {
+              playVocalCallout(['yeah', 'lets_go', 'all_right']);
+            }
+          }
+        }
+        if (state.boostTier > prevTier) {
+          const isHyperTier = state.boostTier >= HYPER_TIER;
+          playTierUpSfx(isHyperTier);
+          if (isHyperTier) {
+            playVocalCallout(['party_time'], true);
+          } else if (state.boostTier === 2) {
+            playVocalCallout(['oh_yeah', 'woohoo', 'party_time'], true);
+          } else {
+            playVocalCallout(['lets_go', 'yeah'], true);
+          }
+        }
         if (state.stripeBumpAge === 0) {
           playBeatLineSfx(state.stripeBumpSize >= 0.9, state.perfectAge === 0);
+          if (
+            state.perfectStreak > prevPerfectStreak &&
+            state.perfectStreak >= 4 &&
+            state.perfectStreak % 4 === 0
+          ) {
+            playVocalCallout(
+              state.perfectStreak >= 8
+                ? ['party_time', 'oh_yeah', 'woohoo']
+                : ['yeah', 'lets_go', 'all_right'],
+            );
+          }
+        }
+        // Big drift exit turbo (SUPER / ULTRA drift levels)
+        if (state.phase === 'racing' && state.boostTimer > prevBoostTimer + 0.1) {
+          if (state.boostDuration >= 1.5) {
+            playVocalCallout(['party_time', 'lets_go', 'woohoo']);
+          } else if (state.boostDuration >= 0.95) {
+            playVocalCallout(['yeah', 'all_right', 'oh_yeah']);
+          }
         }
       }
       accumulator -= FIXED_DT;
+    }
+
+    // Continuous engine, tire skidding & off-road gravel audio (muted on menus / SFX off)
+    {
+      const route = track.routes[state.routeId];
+      const seg = route.segments[Math.floor(state.position / SEGMENT_LENGTH) % route.segments.length];
+      const inRace = state.phase === 'countdown' || state.phase === 'racing' || state.phase === 'finished';
+      const throttle =
+        state.phase === 'finished'
+          ? 0
+          : state.phase === 'countdown'
+            ? input.state.accelerate
+              ? 1
+              : 0
+            : state.autopilot
+              ? 0.85
+              : input.state.accelerate
+                ? 1
+                : 0;
+      updateCarAudio({
+        enabled: sfxEnabled,
+        active: inRace,
+        countdown: state.phase === 'countdown',
+        speedRatio: state.speed / MAX_SPEED,
+        throttle,
+        braking: !state.autopilot && input.state.brake,
+        absDrift: Math.abs(state.driftAngle),
+        offRoad: seg ? isOffRoad(state.playerX, seg) : false,
+        boosting: state.boostTimer > 0,
+        crashed: state.crash !== null,
+        dt: rawDt,
+      });
     }
     if (songRace) keepFinishWithSong(now / 1000);
 
@@ -954,6 +1046,7 @@ function stepSimulation(
     state.runCount += 1;
     resetToGrid(state);
     state.traffic = spawnTraffic(track);
+  preloadVocals();
   }
 
   const route = track.routes[state.routeId];

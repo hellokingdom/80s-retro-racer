@@ -88,6 +88,7 @@ function hit(state: GameState, car: TrafficCar, gap: number, dx: number): Impact
     state.crash = { time: 0, dir: away, rolls: closing >= BIG_CRASH_SPEED ? 2 : 1 };
     state.lateralVelocity = away * 1.6;
     state.boostTimer = 0;
+    state.pickupStreak = 0;
     state.shake = 1;
     // A crash costs a boost tier (not in HYPER, which you keep until it drains)
     if (state.boostTier > 0 && !isHyper(state)) {
