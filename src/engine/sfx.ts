@@ -47,37 +47,68 @@ import routeSurfUrl from '../assets/voices/route_surf.mp3';
 let ctx: AudioContext | null = null;
 let noiseBuf: AudioBuffer | null = null;
 let loopNoiseBuf: AudioBuffer | null = null;
-let userInteracted = false;
 let unlockBound = false;
+/** Last time a resume was asked for (they're retried, but not every frame) */
+let lastResumeAt = -Infinity;
+const RESUME_RETRY_MS = 1000;
+
+/**
+ * Asks a paused audio context to run again. Whether that's allowed is up to the browser:
+ * after a tap or key press, or straight away where it allows sound without one (Chrome
+ * does for a site added to the Android home screen or installed on desktop). Taps and
+ * keys always try now; otherwise it's retried at most once a second, so sound starts as
+ * soon as the browser lets it even when the only input is a controller (which doesn't
+ * count as a gesture).
+ */
+function resumeAudio(force = false): void {
+  if (!ctx || ctx.state === 'running' || ctx.state === 'closed') return;
+  const now = performance.now();
+  if (!force && now - lastResumeAt < RESUME_RETRY_MS) return;
+  lastResumeAt = now;
+  ctx.resume().catch(() => {});
+}
 
 function bindUnlock(): void {
   if (unlockBound || typeof window === 'undefined') return;
   unlockBound = true;
-  const unlock = (): void => {
-    userInteracted = true;
-    if (ctx && ctx.state === 'suspended') void ctx.resume();
-  };
+  const unlock = (): void => resumeAudio(true);
   window.addEventListener('pointerdown', unlock, { passive: true });
+  window.addEventListener('pointerup', unlock, { passive: true });
   window.addEventListener('keydown', unlock, { passive: true });
+  window.addEventListener('gamepadconnected', unlock);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) silenceCarAudio();
+    else resumeAudio(true);
   });
 }
 
+/**
+ * The shared audio context, created on first use and nudged to run (see resumeAudio).
+ * Callers check `state === 'running'` before scheduling anything. Car audio and vocals
+ * pass `requireGesture` so they don't create the context on their own before anything
+ * else has needed sound; it's created by the first pickup, beat line or callout.
+ */
 function audio(requireGesture = false): AudioContext | null {
   bindUnlock();
-  if (requireGesture && !userInteracted) return null;
   try {
     const AudioCtx =
       window.AudioContext ??
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return null;
-    ctx ??= new AudioCtx();
-    if (ctx.state === 'suspended' && userInteracted) void ctx.resume();
+    if (!ctx) {
+      if (requireGesture && !navigator.userActivation?.hasBeenActive && !autoplayLikely()) return null;
+      ctx = new AudioCtx();
+    }
+    resumeAudio();
     return ctx;
   } catch {
     return null;
   }
+}
+
+/** Installed (home screen / desktop app): Chrome lets these play sound without a tap */
+function autoplayLikely(): boolean {
+  return matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
 }
 
 function longNoiseBuffer(ac: AudioContext): AudioBuffer {
