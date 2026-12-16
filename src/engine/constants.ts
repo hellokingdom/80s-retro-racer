@@ -120,8 +120,8 @@ export const GRIP_YAW_SCALE = 28 / 42;
 /** Screen pixels the car shifts sideways (opposite yaw) at full drift so its nose aims into the corner */
 export const CAR_YAW_SHIFT = 44;
 /** Perspective pull-back during a drift: immediate yaw pull + sustained deep-skid pull into the track */
-export const CAR_DRIFT_YAW_DEPTH = 0.10;
-export const CAR_DRIFT_HOLD_DEPTH = 0.22;
+export const CAR_DRIFT_YAW_DEPTH = 0.08;
+export const CAR_DRIFT_HOLD_DEPTH = 0.14;
 /** Horizon Y reference for true pinhole perspective lockstep as the car pulls deeper into the road */
 const CAR_PERSPECTIVE_HORIZON_Y = SCREEN_HEIGHT * 0.5;
 /**
@@ -180,7 +180,7 @@ export function playerCarPlacement(
   const scaleY = CAR_HEIGHT_SCALE * zoom;
   const w = spriteW * scaleX;
   const h = spriteH * scaleY;
-  const shiftX = -visualYaw * (CAR_YAW_SHIFT + holdPull * 18) * zoom;
+  const shiftX = -visualYaw * (CAR_YAW_SHIFT + holdPull * 12) * zoom;
   const x = Math.round(SCREEN_WIDTH / 2 - w / 2 + shiftX);
   const baseBottomY = SCREEN_HEIGHT + 8;
   const bottomY = CAR_PERSPECTIVE_HORIZON_Y + (baseBottomY - CAR_PERSPECTIVE_HORIZON_Y) * zoom;
