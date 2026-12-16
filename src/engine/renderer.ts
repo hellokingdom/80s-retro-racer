@@ -12,7 +12,7 @@ import type { DrawContext, GpuContext } from './pixiContext'
 import { ROAD_BEAT_AHEAD, STRIPE_BUMP_TIME } from './roadBeats'
 import { progressOf } from './traffic'
 import musicSelectDeckUrl from '../assets/musicSelectDeck.webp'
-import { yawToFrameIndex } from '../assets/carSprite'
+import { CAR_CANVAS_HEIGHT, CAR_CANVAS_WIDTH, yawToFrameIndex } from '../assets/carSprite'
 import type {
   GameState,
   RoadSegment,
@@ -306,7 +306,7 @@ export function renderFrame(
   renderSkidMarks(ctx, state)
   renderParticles(ctx, state, 'back')
   renderPlayerCar(ctx, state, sprites, slope)
-  renderPickupFlash(ctx, state)
+  renderPickupFlash(ctx, state, sprites)
   renderParticles(ctx, state, 'front')
   renderLightStreaks(ctx, state)
 
@@ -1254,7 +1254,7 @@ function renderHeadlights(
 ): void {
   beamPool.on = false
   const night = smoothstep01((nightLevel - 0.15) / 0.5)
-  if (night < 0.02 || state.phase === 'select') return
+  if (night < 0.02 || state.phase === 'select' || state.phase === 'options') return
   ctx.globalCompositeOperation = 'lighter'
   // The beams leave the car's nose. Seen from behind that is hidden under the roof line, so
   // start them where the road meets a point just inside the top of the car sprite, at the
@@ -1508,33 +1508,221 @@ function renderSegmentPickups(
   }
 }
 
-/** A quick ring of light over the car when it grabs a pickup */
+interface PickupBurst {
+  bornAt: number
+  kind: GameState['lastPickupKind']
+  points: number
+  cx: number
+  cy: number
+  seed: number
+}
+
+const PICKUP_BURST_DURATION = 0.78
+const pickupBursts: PickupBurst[] = []
+let lastSeenPickupCount = 0
+
+const PICKUP_STYLES: Record<
+  GameState['lastPickupKind'],
+  { rgb: string; accentRgb: string; palette: HudPalette; accentPalette: HudPalette; sparks: number; boost: number }
+> = {
+  note: {
+    rgb: '255, 233, 107',
+    accentRgb: '44, 246, 255',
+    palette: 'gold',
+    accentPalette: 'cyan',
+    sparks: 10,
+    boost: 1,
+  },
+  doubleNote: {
+    rgb: '44, 246, 255',
+    accentRgb: '255, 233, 107',
+    palette: 'cyan',
+    accentPalette: 'gold',
+    sparks: 14,
+    boost: 1.18,
+  },
+  vinyl: {
+    rgb: '255, 42, 133',
+    accentRgb: '255, 233, 107',
+    palette: 'pink',
+    accentPalette: 'gold',
+    sparks: 18,
+    boost: 1.38,
+  },
+}
+
+/**
+ * Multi-layered 80s synthwave burst over the car when collecting a musical note, double note,
+ * or vinyl: additive flash & anamorphic flare, tarmac shockwaves, popping note icon, radial
+ * starburst sparks, floating mini ♪ glyphs, and a crisp arcade +PTS popup. Supports overlapping
+ * rapid-fire chains of notes.
+ */
 function renderPickupFlash(
   ctx: DrawContext,
   state: GameState,
+  sprites: SpriteAtlas,
 ): void {
-  const age = state.lastPickupAge
-  if (age > 0.3) return
-  const t = age / 0.3
-  const colour =
-    state.lastPickupKind === 'vinyl'
-      ? '255, 42, 133'
-      : state.lastPickupKind === 'doubleNote'
-        ? '44, 246, 255'
-        : '255, 233, 107'
-  ctx.strokeStyle = `rgba(${colour}, ${(1 - t).toFixed(3)})`
-  ctx.lineWidth = 4 * (1 - t) + 1
-  ctx.beginPath()
-  ctx.ellipse(
-    SCREEN_WIDTH / 2,
-    SCREEN_HEIGHT - 120,
-    40 + 90 * t,
-    16 + 34 * t,
-    0,
-    0,
-    Math.PI * 2,
-  )
-  ctx.stroke()
+  if (state.pickupCount < lastSeenPickupCount) {
+    pickupBursts.length = 0
+    lastSeenPickupCount = state.pickupCount
+  } else if (state.pickupCount > lastSeenPickupCount) {
+    const place = playerCarPlacement(state.visualYaw, CAR_CANVAS_WIDTH, CAR_CANVAS_HEIGHT)
+    const cx = place.x + place.w / 2
+    const cy = place.groundY + place.h * 0.44
+    pickupBursts.push({
+      bornAt: state.time,
+      kind: state.lastPickupKind,
+      points: state.lastPickupPoints,
+      cx,
+      cy,
+      seed: state.pickupCount * 17.31 + state.time,
+    })
+    if (pickupBursts.length > 6) pickupBursts.shift()
+    lastSeenPickupCount = state.pickupCount
+  }
+
+  for (let i = pickupBursts.length - 1; i >= 0; i--) {
+    const b = pickupBursts[i]
+    const age = state.time - b.bornAt
+    if (age < 0 || age > PICKUP_BURST_DURATION) {
+      pickupBursts.splice(i, 1)
+      continue
+    }
+
+    const st = PICKUP_STYLES[b.kind]
+    const k = st.boost
+
+    // 1. Additive core flash + horizontal anamorphic lens flare (0..0.26s)
+    if (age < 0.26) {
+      const f = 1 - age / 0.26
+      const f2 = f * f
+      ctx.globalCompositeOperation = 'lighter'
+
+      const rad = (58 + (1 - f) * 76) * k
+      const glow = ctx.createRadialGradient(b.cx, b.cy, 2, b.cx, b.cy, rad)
+      glow.addColorStop(0, `rgba(255, 255, 255, ${(0.85 * f2).toFixed(3)})`)
+      glow.addColorStop(0.32, `rgba(${st.rgb}, ${(0.65 * f2).toFixed(3)})`)
+      glow.addColorStop(1, `rgba(${st.rgb}, 0)`)
+      ctx.fillStyle = glow
+      ctx.fillRect(b.cx - rad, b.cy - rad, rad * 2, rad * 2)
+
+      // Horizontal 80s anamorphic flare streak slicing across the car
+      const flareW = (110 + (1 - f) * 210) * k
+      const flareH = Math.max(2, 11 * f2 * k)
+      const flare = ctx.createLinearGradient(b.cx - flareW, b.cy, b.cx + flareW, b.cy)
+      flare.addColorStop(0, `rgba(${st.rgb}, 0)`)
+      flare.addColorStop(0.35, `rgba(${st.rgb}, ${(0.55 * f2).toFixed(3)})`)
+      flare.addColorStop(0.5, `rgba(255, 255, 255, ${(0.95 * f2).toFixed(3)})`)
+      flare.addColorStop(0.65, `rgba(${st.rgb}, ${(0.55 * f2).toFixed(3)})`)
+      flare.addColorStop(1, `rgba(${st.rgb}, 0)`)
+      ctx.fillStyle = flare
+      ctx.fillRect(b.cx - flareW, b.cy - flareH / 2, flareW * 2, flareH)
+      ctx.globalCompositeOperation = 'source-over'
+    }
+
+    // 2. Popping, glowing musical note sprite springing up from the car roof (0..0.48s)
+    if (age < 0.48) {
+      const t = age / 0.48
+      const easeOut = 1 - (1 - t) * (1 - t)
+      const popScale =
+        t < 0.22
+          ? 0.75 + (t / 0.22) * 0.65
+          : 1.4 - ((t - 0.22) / 0.78) * 0.35
+      const iconAlpha = t < 0.55 ? 1 : 1 - (t - 0.55) / 0.45
+      const icon = sprites.pickups[b.kind]
+      const iw = icon.width * 1.15 * popScale
+      const ih = icon.height * 1.15 * popScale
+      const ix = b.cx + Math.sin(t * 10 + b.seed) * 6 - iw / 2
+      const iy = b.cy - 22 - easeOut * 58 - ih / 2
+
+      // Soft neon aura behind the popping icon
+      ctx.globalCompositeOperation = 'lighter'
+      const haloR = Math.max(iw, ih) * 0.78
+      const halo = ctx.createRadialGradient(ix + iw / 2, iy + ih / 2, 2, ix + iw / 2, iy + ih / 2, haloR)
+      halo.addColorStop(0, `rgba(${st.rgb}, ${(0.62 * iconAlpha).toFixed(3)})`)
+      halo.addColorStop(1, `rgba(${st.rgb}, 0)`)
+      ctx.fillStyle = halo
+      ctx.fillRect(ix + iw / 2 - haloR, iy + ih / 2 - haloR, haloR * 2, haloR * 2)
+      ctx.globalCompositeOperation = 'source-over'
+
+      const prevSmooth = ctx.imageSmoothingEnabled
+      ctx.imageSmoothingEnabled = false
+      ctx.globalAlpha = iconAlpha
+      ctx.drawImage(icon, Math.round(ix), Math.round(iy), Math.round(iw), Math.round(ih))
+      ctx.globalAlpha = 1
+      ctx.imageSmoothingEnabled = prevSmooth
+    }
+
+    // 4. Radiating pixel starburst sparks & twinkling cross glints (0..0.68s)
+    if (age < 0.68) {
+      const t = age / 0.68
+      const ease = 1 - Math.pow(1 - t, 2.2)
+      ctx.globalCompositeOperation = 'lighter'
+      for (let s = 0; s < st.sparks; s++) {
+        const ang = (s / st.sparks) * Math.PI * 2 + (b.seed % 1) * 0.6 - Math.PI / 2
+        const spd = (55 + hash01(b.seed + s * 3.7) * 85) * k
+        const sx = b.cx + Math.cos(ang) * spd * ease
+        const sy = b.cy - 10 + Math.sin(ang) * spd * 0.62 * ease - 24 * ease + 38 * t * t
+        const fade = (1 - t) * (0.65 + 0.35 * Math.sin(age * 28 + s * 2.1))
+        const isStar = s % 3 === 0
+        const col =
+          s % 4 === 0 ? '255, 255, 255' : s % 2 === 0 ? st.rgb : st.accentRgb
+        ctx.fillStyle = `rgba(${col}, ${Math.max(0, fade).toFixed(3)})`
+        if (isStar) {
+          const arm = Math.max(2, Math.round((7 - 4 * t) * k))
+          ctx.fillRect(Math.round(sx - arm), Math.round(sy - 1), arm * 2 + 1, 2)
+          ctx.fillRect(Math.round(sx - 1), Math.round(sy - arm), 2, arm * 2 + 1)
+        } else {
+          const sz = Math.max(2, Math.round((5 - 2.5 * t) * k))
+          ctx.fillRect(Math.round(sx - sz / 2), Math.round(sy - sz / 2), sz, sz)
+        }
+      }
+      ctx.globalCompositeOperation = 'source-over'
+
+      // 3 crisp floating mini ♪ glyphs drifting upward and outward
+      const noteCount = b.kind === 'vinyl' ? 4 : b.kind === 'doubleNote' ? 3 : 2
+      for (let n = 0; n < noteCount; n++) {
+        const nt = clamp((age - n * 0.04) / 0.6, 0, 1)
+        if (nt <= 0 || nt >= 1) continue
+        const side = n % 2 === 0 ? -1 : 1
+        const spread = 24 + n * 16
+        const nx = b.cx + side * (spread * nt + Math.sin(nt * 7 + n) * 8)
+        const ny = b.cy - 28 - nt * (64 + n * 12)
+        ctx.globalAlpha = nt < 0.65 ? 1 : 1 - (nt - 0.65) / 0.35
+        drawArcadeText(
+          ctx,
+          '♪',
+          nx,
+          ny,
+          n % 2 === 0 ? st.palette : st.accentPalette,
+          0.72 * (1 - nt * 0.25),
+          'center',
+        )
+      }
+      ctx.globalAlpha = 1
+    }
+
+    // 5. Punchy floating arcade "+PTS" popup right above the car (0..0.75s)
+    if (age < 0.75) {
+      const t = age / 0.75
+      const easeOut = 1 - Math.pow(1 - t, 2.5)
+      const pop = t < 0.16 ? 0.65 + (t / 0.16) * 0.55 : 1.2 - ((t - 0.16) / 0.84) * 0.28
+      const alpha = t < 0.62 ? 1 : 1 - (t - 0.62) / 0.38
+      const label = b.kind === 'vinyl' ? `VINYL +${b.points}!` : `+${b.points}`
+      const py = b.cy - 52 - easeOut * 56
+      ctx.globalAlpha = Math.max(0, alpha)
+      drawArcadeText(
+        ctx,
+        label,
+        b.cx,
+        py,
+        b.kind === 'vinyl' ? 'pink' : st.palette,
+        pop * (b.kind === 'vinyl' ? 1.05 : 0.92),
+        'center',
+      )
+      ctx.globalAlpha = 1
+    }
+  }
 }
 
 /** Asphalt strip inside the edge lines, as a fraction of the road half-width */
@@ -3001,75 +3189,104 @@ function fitText(
   return `${t}…`
 }
 
-/** Now-playing cover drawn at a whole-number scale so every pixel is the same size */
-const COVER_SCALE = 3
+/** Now-playing cover scales: 3x when expanded at race start, 2x when collapsed to artwork only */
+const COVER_SCALE_EXPANDED = 3
+const COVER_SCALE_COLLAPSED = 2
+/** Seconds the full music card stays expanded after GO (or after a mid-race song change) */
+const MUSIC_CARD_HOLD = 3.5
+/** Duration of the smooth collapse/expand animation (seconds) */
+const MUSIC_CARD_TRANSITION = 0.65
 
 /**
- * Spotify now-playing card (bottom-left): pixel-art cover, title, artist and a progress
- * bar, in a neon frame that kicks with the music beat. Also shows short hints after N.
+ * Spotify now-playing card (bottom-left): hidden on menus, slides in expanded when the race
+ * starts (and briefly if the song changes), then collapses smoothly down to just the framed
+ * pixel-art album cover. Also shows short hints after N.
  */
 function renderMusicCard(
   ctx: DrawContext,
   state: GameState,
 ): void {
   const m = state.music
-  const x = 16
-  const coverSize = Math.round(COVER_PIXELS * COVER_SCALE)
-  const y = SCREEN_HEIGHT - 16 - coverSize
+  const baseX = 16
+  const coverExpanded = Math.round(COVER_PIXELS * COVER_SCALE_EXPANDED)
+  const coverCollapsed = Math.round(COVER_PIXELS * COVER_SCALE_COLLAPSED)
   ctx.textAlign = 'left'
   ctx.textBaseline = 'middle'
 
   // Hint toast (setup help, connect/disconnect)
   if (m.hint && m.hintAge < 4) {
+    const hintY = SCREEN_HEIGHT - 16 - coverExpanded - 34
     ctx.font = 'bold 12px ui-monospace, Menlo, Consolas, monospace'
     const w = ctx.measureText(m.hint).width + 20
     ctx.globalAlpha = m.hintAge > 3.5 ? (4 - m.hintAge) / 0.5 : 1
     ctx.fillStyle = 'rgba(10, 6, 22, 0.85)'
-    ctx.fillRect(x - 4, y - 34, w, 22)
+    ctx.fillRect(baseX - 4, hintY, w, 22)
     ctx.fillStyle = '#ffe96b'
-    ctx.fillText(m.hint, x + 6, y - 23)
+    ctx.fillText(m.hint, baseX + 6, hintY + 11)
     ctx.globalAlpha = 1
   }
 
-  if (m.status === 'not-configured' || !m.visible) {
+  // Only show the music overlay once the game starts (countdown / racing / finished)
+  const inRace =
+    state.phase === 'countdown' || state.phase === 'racing' || state.phase === 'finished'
+  if (
+    !inRace ||
+    m.status === 'not-configured' ||
+    !m.visible ||
+    (m.status !== 'playing' && m.status !== 'paused')
+  ) {
     ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace'
     return
   }
 
-  // No song yet: a small pill telling you what's going on
-  if (m.status !== 'playing' && m.status !== 'paused') {
-    const label: Record<string, string> = {
-      'signed-out': state.touchControls ? '♫  CONNECT SPOTIFY' : '♫ N  CONNECT SPOTIFY',
-      connecting: '♫ SPOTIFY: CONNECTING…',
-      'nothing-playing': '♫ SPOTIFY: NOTHING PLAYING',
-      error: '♫ SPOTIFY: CAN’T REACH',
-    }
-    ctx.font = 'bold 12px ui-monospace, Menlo, Consolas, monospace'
-    const text = label[m.status] ?? ''
-    const w = ctx.measureText(text).width + 20
-    ctx.fillStyle = 'rgba(10, 6, 22, 0.7)'
-    ctx.fillRect(x - 4, SCREEN_HEIGHT - 40, w, 24)
-    ctx.fillStyle =
-      m.status === 'error' ? '#ff3355' : 'rgba(243, 234, 255, 0.8)'
-    ctx.fillText(text, x + 6, SCREEN_HEIGHT - 28)
-    ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace'
-    return
+  const ease = (t: number): number => {
+    const c = clamp(t, 0, 1)
+    return c * c * (3 - 2 * c)
   }
 
+  // Expanded during countdown + first MUSIC_CARD_HOLD seconds of racing, then collapses to artwork
+  let startExpand = 0
+  if (state.phase === 'countdown') {
+    startExpand = 1
+  } else if (state.phase === 'racing') {
+    startExpand = 1 - ease((state.raceTime - MUSIC_CARD_HOLD) / MUSIC_CARD_TRANSITION)
+  }
+
+  // Briefly re-expand if the track changes mid-race
+  let changeExpand = 0
+  const changeTotal = MUSIC_CARD_HOLD + 0.3 + MUSIC_CARD_TRANSITION
+  if (m.changedAge >= 0 && m.changedAge < changeTotal) {
+    const inT = ease(m.changedAge / 0.3)
+    const outT = 1 - ease((m.changedAge - (MUSIC_CARD_HOLD + 0.3)) / MUSIC_CARD_TRANSITION)
+    changeExpand = Math.min(inT, outT)
+  }
+
+  const expand = Math.max(startExpand, changeExpand)
+  const enter = state.phase === 'countdown' ? ease(state.phaseTime / 0.3) : 1
+  const slideX = Math.round((1 - enter) * -28)
+
+  // Two-stage collapse: text fades out cleanly first, then the frame & cover shrink to artwork
+  const textAlpha = clamp((expand - 0.6) / 0.4, 0, 1)
+  const boxT = ease(Math.min(1, expand / 0.72))
+
+  const coverSize = Math.round(coverCollapsed + (coverExpanded - coverCollapsed) * boxT)
   const textW = 190
-  const cardW = coverSize + 12 + textW
+  const cardW = coverSize + Math.round((12 + textW) * boxT)
+  const x = baseX + slideX
+  const y = SCREEN_HEIGHT - 16 - coverSize
 
   // Frame: neon border that brightens on each beat
   const kick = state.beatPulse
+  ctx.globalAlpha = enter
   ctx.fillStyle = 'rgba(10, 6, 22, 0.78)'
   ctx.fillRect(x - 4, y - 4, cardW + 8, coverSize + 8)
   ctx.fillStyle = kick > 0.3 ? '#ff2a85' : '#2cf6ff'
-  ctx.globalAlpha = 0.6 + 0.4 * kick
+  ctx.globalAlpha = (0.6 + 0.4 * kick) * enter
   ctx.fillRect(x - 4, y - 4, cardW + 8, 2)
   ctx.fillRect(x - 4, y + coverSize + 2, cardW + 8, 2)
-  ctx.globalAlpha = 1
+  ctx.globalAlpha = enter
 
-  // Pixel-art cover, scaled up with hard pixel edges
+  // Pixel-art cover, scaled with hard pixel edges (exact 3x expanded, exact 2x collapsed)
   if (m.cover) {
     const smoothing = ctx.imageSmoothingEnabled
     ctx.imageSmoothingEnabled = false
@@ -3079,37 +3296,41 @@ function renderMusicCard(
     ctx.fillStyle = '#1a0b3d'
     ctx.fillRect(x, y, coverSize, coverSize)
     ctx.fillStyle = '#ff2a85'
-    ctx.font = 'bold 40px ui-monospace, Menlo, Consolas, monospace'
+    ctx.font = `bold ${Math.round(coverSize * 0.36)}px ui-monospace, Menlo, Consolas, monospace`
     ctx.textAlign = 'center'
     ctx.fillText('♫', x + coverSize / 2, y + coverSize / 2)
     ctx.textAlign = 'left'
   }
 
-  const tx = x + coverSize + 12
-  // Header: NOW PLAYING flashes for a few seconds when the song changes
-  ctx.font = 'bold 11px ui-monospace, Menlo, Consolas, monospace'
-  const fresh = m.changedAge < 4
-  ctx.fillStyle =
-    fresh && Math.floor(state.time * 6) % 2 === 0 ? '#ffe96b' : '#ff2a85'
-  ctx.fillText(
-    m.status === 'paused' ? '❚❚ PAUSED' : fresh ? '♫ NOW PLAYING' : '♫ SPOTIFY',
-    tx,
-    y + 10,
-  )
+  // Track metadata & progress bar (visible while expanded, fades out cleanly before collapse)
+  if (textAlpha > 0.01) {
+    ctx.globalAlpha = textAlpha * enter
+    const tx = x + coverSize + 12
+    ctx.font = 'bold 11px ui-monospace, Menlo, Consolas, monospace'
+    const fresh = m.changedAge < 4 || state.phase === 'countdown' || state.raceTime < MUSIC_CARD_HOLD
+    ctx.fillStyle =
+      fresh && Math.floor(state.time * 6) % 2 === 0 ? '#ffe96b' : '#ff2a85'
+    ctx.fillText(
+      m.status === 'paused' ? '❚❚ PAUSED' : fresh ? '♫ NOW PLAYING' : '♫ SPOTIFY',
+      tx,
+      y + 10,
+    )
 
-  ctx.font = 'bold 15px ui-monospace, Menlo, Consolas, monospace'
-  ctx.fillStyle = '#f8f3ff'
-  ctx.fillText(fitText(ctx, m.title.toUpperCase(), textW), tx, y + 36)
-  ctx.font = 'bold 12px ui-monospace, Menlo, Consolas, monospace'
-  ctx.fillStyle = '#2cf6ff'
-  ctx.fillText(fitText(ctx, m.artist.toUpperCase(), textW), tx, y + 58)
+    ctx.font = 'bold 15px ui-monospace, Menlo, Consolas, monospace'
+    ctx.fillStyle = '#f8f3ff'
+    ctx.fillText(fitText(ctx, m.title.toUpperCase(), textW), tx, y + 36)
+    ctx.font = 'bold 12px ui-monospace, Menlo, Consolas, monospace'
+    ctx.fillStyle = '#2cf6ff'
+    ctx.fillText(fitText(ctx, m.artist.toUpperCase(), textW), tx, y + 58)
 
-  // Song progress
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.15)'
-  ctx.fillRect(tx, y + 80, textW, 6)
-  ctx.fillStyle = '#ff2a85'
-  ctx.fillRect(tx, y + 80, Math.round(textW * Math.min(1, m.progress)), 6)
+    // Song progress
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.15)'
+    ctx.fillRect(tx, y + 80, textW, 6)
+    ctx.fillStyle = '#ff2a85'
+    ctx.fillRect(tx, y + 80, Math.round(textW * Math.min(1, m.progress)), 6)
+  }
 
+  ctx.globalAlpha = 1
   ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace'
 }
 

@@ -34,7 +34,7 @@ body {
 
 .crt-bezel {
   position: relative;
-  width: min(94vw, calc(82vh * 16 / 9));
+  width: min(96vw, calc(94vh * 16 / 9));
   aspect-ratio: 16 / 9;
   background: #000;
   border: 4px solid var(--bezel);
@@ -44,6 +44,10 @@ body {
     0 0 0 2px rgba(44, 246, 255, 0.25),
     0 0 40px rgba(255, 42, 133, 0.22),
     0 24px 60px rgba(0, 0, 0, 0.75);
+}
+
+.arcade-shell[data-controls-visible] .crt-bezel {
+  width: min(94vw, calc(82vh * 16 / 9));
 }
 
 #game-canvas {
@@ -56,13 +60,17 @@ body {
 }
 
 .controls-bar {
-  display: flex;
+  display: none;
   flex-wrap: wrap;
   justify-content: center;
   gap: 0.75rem 1.25rem;
   font-size: 0.85rem;
   letter-spacing: 0.04em;
   color: rgba(243, 234, 255, 0.82);
+}
+
+.arcade-shell[data-controls-visible] .controls-bar {
+  display: flex;
 }
 
 .controls-bar kbd {
@@ -262,9 +270,253 @@ body {
   letter-spacing: 0.1em;
 }
 
+/* OPTIONS dashboard (80s Ferrari instrument cluster), shown before music select.
+   Sized in container-width (cqw) units off .crt-bezel so it scales identically on desktop & mobile. */
+.options-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 8.6cqw;
+  pointer-events: auto;
+}
+
+.options-overlay[hidden] {
+  display: none;
+}
+
+.options-dash {
+  position: relative;
+  width: 79.2cqw;
+  aspect-ratio: 760 / 396;
+  filter: drop-shadow(0 1.4cqw 2.4cqw rgba(0, 0, 0, 0.72));
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.options-dash-bg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.options-list {
+  position: absolute;
+  left: 25.1%;
+  width: 49.8%;
+  top: 39.2%;
+  height: 46.2%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.55cqw;
+  padding: 0.4cqw 0.45cqw;
+}
+
+.opt-row {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.45cqw;
+  width: 100%;
+  padding: 0 0.9cqw 0 0.65cqw;
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+  font-size: 1.48cqw;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-align: left;
+  color: #edf4ff;
+  background: linear-gradient(to bottom, rgba(22, 26, 34, 0.9), rgba(14, 17, 23, 0.94));
+  border: 1px solid rgba(110, 124, 144, 0.25);
+  border-radius: 0.45cqw;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 100ms ease, background 100ms ease;
+}
+
+.opt-row.is-selected {
+  background: linear-gradient(to bottom, rgba(32, 38, 50, 0.96), rgba(18, 22, 30, 0.98));
+  border-color: rgba(255, 214, 72, 0.55);
+  box-shadow:
+    inset 0 0 0.8cqw rgba(255, 214, 72, 0.14),
+    0 0 0.9cqw rgba(255, 200, 60, 0.22);
+}
+
+.opt-row.is-disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.opt-arrow {
+  width: 1.1cqw;
+  font-size: 1.25cqw;
+  color: #ffd84a;
+  text-shadow: 0 0 0.6cqw rgba(255, 210, 60, 0.85);
+  opacity: 0;
+  flex-shrink: 0;
+}
+
+.opt-row.is-selected .opt-arrow {
+  opacity: 1;
+}
+
+.opt-bracket {
+  position: absolute;
+  left: 1.75cqw;
+  top: 12%;
+  bottom: 12%;
+  width: 0.55cqw;
+  border-left: 0.22cqw solid #ffd84a;
+  border-top: 0.22cqw solid #ffd84a;
+  border-bottom: 0.22cqw solid #ffd84a;
+  border-radius: 0.2cqw 0 0 0.2cqw;
+  box-shadow: -0.15cqw 0 0.6cqw rgba(255, 216, 74, 0.6);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.opt-row.is-selected .opt-bracket {
+  opacity: 1;
+}
+
+.opt-text {
+  flex: 1;
+  min-width: 0;
+  padding-left: 0.55cqw;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+
+.opt-state {
+  color: #ff9c38;
+  text-shadow: 0 0 0.7cqw rgba(255, 144, 42, 0.7);
+}
+
+.opt-row.is-on .opt-state {
+  color: #54f6e8;
+  text-shadow: 0 0 0.7cqw rgba(68, 246, 232, 0.75);
+}
+
+.opt-switch-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45cqw;
+  flex-shrink: 0;
+}
+
+.opt-sw-label {
+  font-size: 1.05cqw;
+  font-weight: 700;
+  color: rgba(168, 178, 196, 0.48);
+  transition: color 120ms ease, text-shadow 120ms ease;
+}
+
+.opt-sw-on.lit {
+  color: #5cffcf;
+  text-shadow: 0 0 0.5cqw rgba(92, 255, 207, 0.7);
+}
+
+.opt-sw-off.lit {
+  color: #d6dde8;
+}
+
+.opt-track {
+  position: relative;
+  width: 4.5cqw;
+  height: 1.95cqw;
+  border-radius: 0.35cqw;
+  background: linear-gradient(to bottom, #0b0e14, #1b202b);
+  border: 0.14cqw solid #566070;
+  box-shadow:
+    inset 0 0.18cqw 0.35cqw rgba(0, 0, 0, 0.9),
+    0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.opt-thumb {
+  position: absolute;
+  top: 0.14cqw;
+  left: 0.16cqw;
+  width: 2.35cqw;
+  height: calc(100% - 0.28cqw);
+  border-radius: 0.24cqw;
+  background: linear-gradient(to bottom, #636e7e, #363d49 48%, #242a34);
+  border: 0.1cqw solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 0.12cqw 0.3cqw rgba(0, 0, 0, 0.8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform: translateX(1.66cqw);
+  transition: transform 130ms cubic-bezier(0.22, 1, 0.36, 1), background 130ms ease;
+}
+
+.opt-row.is-on .opt-thumb {
+  transform: translateX(0);
+  background: linear-gradient(to bottom, #3a6868, #24484b 50%, #173035);
+  border-color: rgba(100, 255, 224, 0.45);
+}
+
+.opt-led {
+  width: 0.36cqw;
+  height: 68%;
+  border-radius: 0.15cqw;
+  background: #ff8c2c;
+  box-shadow: 0 0 0.55cqw #ff7818, 0 0 0.2cqw #fff0c8;
+  transition: background 120ms ease, box-shadow 120ms ease;
+}
+
+.opt-row.is-on .opt-led {
+  background: #62ffcf;
+  box-shadow: 0 0 0.6cqw #34f5c5, 0 0 0.22cqw #e6fff8;
+}
+
+/* Tappable footer buttons overlaid on ENTER CONFIRM and ESC / BACKSPACE BACK */
+.opt-footer-hit {
+  position: absolute;
+  bottom: 1.5%;
+  height: 7.4%;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 0.4cqw;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 100ms ease, border-color 100ms ease;
+}
+
+.opt-confirm-hit {
+  left: 45.2%;
+  width: 14.8%;
+}
+
+.opt-back-hit {
+  left: 60.8%;
+  width: 19.2%;
+}
+
+.opt-footer-hit:hover,
+.opt-footer-hit:active {
+  background: rgba(68, 246, 232, 0.16);
+  border-color: rgba(68, 246, 232, 0.55);
+}
+
 /* Touch controls: hidden on desktop, shown on phones and tablets below */
 .touch-controls {
   display: none;
+}
+
+.touch-controls[data-phase='options'] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.touch-controls[data-phase='options'] > * {
+  pointer-events: none;
 }
 
 @media (pointer: coarse) {
@@ -467,8 +719,9 @@ body {
     display: block;
   }
 
-  .touch-controls[data-phase='connect'] {
-    opacity: 0.25;
+  .touch-controls[data-phase='connect'],
+  .touch-controls[data-phase='options'] {
+    opacity: 0.15;
     pointer-events: none;
   }
 
@@ -500,7 +753,8 @@ body {
 }
 
 @media (pointer: coarse) {
-  .touch-controls[data-phase='connect'] > * {
+  .touch-controls[data-phase='connect'] > *,
+  .touch-controls[data-phase='options'] > * {
     pointer-events: none;
   }
 }

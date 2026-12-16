@@ -311,15 +311,15 @@ const LOW_PROPS = new Set<RoadsideSpriteKind>([
 ]);
 
 /** Music pickups: segments between notes in a row, notes per row, and gaps between rows */
-const PICKUP_SPACING = 5;
-const PICKUP_ROW_MIN = 8;
-const PICKUP_ROW_MAX = 10;
+const PICKUP_SPACING = 15;
+const PICKUP_ROW_MIN = 5;
+const PICKUP_ROW_MAX = 8;
 const PICKUP_GAP_MIN = 250;
 const PICKUP_GAP_MAX = 400;
 /** Rows only go where the road is this straight (per-segment curve)... */
-const PICKUP_MAX_CURVE = 0.3;
+const PICKUP_MAX_CURVE = 0.6;
 /** ...for this many segments either side of the row too, so rows stay clear of corners */
-const PICKUP_STRAIGHT_PAD = 25;
+const PICKUP_STRAIGHT_PAD = 12;
 /** Where a row doesn't fit, look again this many segments on */
 const PICKUP_RETRY_STEP = 10;
 /** Lane positions for rows (road half-widths from the centre) */
@@ -1424,8 +1424,12 @@ class TrackBuilder {
     let i = this.routeId === 'trunk' ? START_LINE_SEGMENT + PICKUP_LINE_CLEAR : PICKUP_BRANCH_CLEAR;
     while (i < n) {
       const r = (k: number): number => rand(routeNo * 977 + i * 1.37 + k * 7.1);
-      const count = PICKUP_ROW_MIN + Math.floor(r(1) * (PICKUP_ROW_MAX - PICKUP_ROW_MIN + 1));
-      const len = (count - 1) * PICKUP_SPACING + 1;
+      let count = PICKUP_ROW_MIN + Math.floor(r(1) * (PICKUP_ROW_MAX - PICKUP_ROW_MIN + 1));
+      let len = (count - 1) * PICKUP_SPACING + 1;
+      while (count > PICKUP_ROW_MIN && !fits(i, len)) {
+        count -= 1;
+        len = (count - 1) * PICKUP_SPACING + 1;
+      }
       if (!fits(i, len)) {
         i += PICKUP_RETRY_STEP;
         continue;

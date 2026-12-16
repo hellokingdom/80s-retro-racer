@@ -7,6 +7,7 @@ import {
 import { buildSpriteAtlas } from './assets/sprites';
 import { startLoadingScreen } from './assets/loadingScreen';
 import { createGuide } from './guide';
+import { createOptionsScreen, type OptionsScreen } from './optionsScreen';
 import {
   ACCEL,
   BAR_PULSE_DECAY,
@@ -50,7 +51,8 @@ import {
   STREAK_VP_ABOVE,
 } from './engine/constants';
 import { computeAutopilot } from './engine/autopilot';
-import { resetScore, scoreDrift, updateScore } from './engine/score';
+import { HYPER_TIER, resetScore, scoreDrift, updateScore } from './engine/score';
+import { playBeatLineSfx, playPickupSfx, playTierUpSfx } from './engine/sfx';
 import { collectPickups } from './engine/pickups';
 import { spawnTraffic, updateTraffic } from './engine/traffic';
 import { MicBeat } from './engine/beat';
@@ -343,6 +345,27 @@ async function bootstrap(): Promise<void> {
     state.phaseTime = 0;
   };
 
+  const touchRoot = document.querySelector<HTMLElement>('.touch-controls');
+  let optionsScreen: OptionsScreen | null = null;
+  const controlsToggle = setUpControlsToggle(
+    touchRoot,
+    document.getElementById('touch-toggle'),
+    () => coarsePointer.matches,
+    () => optionsScreen?.refresh(),
+  );
+  const fullscreenApi = setUpFullscreen(
+    document.getElementById('fullscreen-button'),
+    () => coarsePointer.matches,
+    () => optionsScreen?.refresh(),
+  );
+
+  let musicEnabled =
+    localStorage.getItem('beatRacer.music') === null
+      ? spotify.status !== 'not-configured'
+      : localStorage.getItem('beatRacer.music') === '1';
+  let sfxEnabled = localStorage.getItem('beatRacer.sfx') !== '0';
+  let optionsReturnPhase: GameState['phase'] | null = null;
+
   const connectScreen = bezel
     ? createConnectScreen(bezel, {
         onConnect: () => connectSpotify(connectScreen!.setNote),
@@ -357,9 +380,8 @@ async function bootstrap(): Promise<void> {
   const spotifyReadyToPick = (): boolean => spotify.signedIn && hasAllScopes();
 
   /**
-   * The first screen: SELECT MUSIC if Spotify is ready, otherwise CONNECT SPOTIFY. Run at
-   * start-up and again once a sign-in redirect is sorted (`recheck`), which only changes
-   * things while the connect screen is still up.
+   * Music flow: SELECT MUSIC if Spotify is ready, otherwise CONNECT SPOTIFY. Run after
+   * OPTIONS confirms with music enabled, and again once a sign-in redirect is sorted (`recheck`).
    */
   const openStartScreen = (recheck: boolean): void => {
     if (recheck && state.phase !== 'connect') return;
@@ -368,7 +390,10 @@ async function bootstrap(): Promise<void> {
       toGrid(true);
       return;
     }
-    if (!connectScreen) return;
+    if (!connectScreen) {
+      raceWithoutSong();
+      return;
+    }
     resetToGrid(state);
     state.phase = 'connect';
     connectScreen.setConnectEnabled(spotify.status !== 'not-configured');
@@ -381,18 +406,107 @@ async function bootstrap(): Promise<void> {
     );
     connectScreen.show();
   };
-  // Coming back from Spotify sign-in, the session only exists once the redirect has been
-  // exchanged for tokens, so check again then rather than needing a reload
+
+  const closeOptions = (proceed: boolean): void => {
+    optionsScreen?.hide();
+    const backTo = optionsReturnPhase;
+    optionsReturnPhase = null;
+    if (backTo) {
+      state.phase = backTo;
+      return;
+    }
+    if (proceed && musicEnabled) openStartScreen(false);
+    else raceWithoutSong();
+  };
+
+  const guide = bezel ? createGuide(bezel) : null;
+
+  const openOptions = (fromRace: boolean): void => {
+    if (!optionsScreen) return;
+    connectScreen?.hide();
+    guide?.hide();
+    optionsReturnPhase = fromRace && state.phase !== 'options' ? state.phase : null;
+    if (!fromRace) resetToGrid(state);
+    state.phase = 'options';
+    optionsScreen.show();
+  };
+
+  optionsScreen = bezel
+    ? createOptionsScreen(
+        bezel,
+        [
+          {
+            id: 'fullscreen',
+            label: 'FULL SCREEN (BROWSER)',
+            get: () => fullscreenApi.isFullscreen(),
+            set: (on) => fullscreenApi.setFullscreen(on),
+            disabled: () => !fullscreenApi.supported,
+          },
+          {
+            id: 'touchControls',
+            label: 'ON SCREEN CONTROLS',
+            get: () => controlsToggle.isShown(),
+            set: (on) => controlsToggle.setShown(on),
+          },
+          {
+            id: 'music',
+            label: 'MUSIC / SPOTIFY',
+            get: () => musicEnabled,
+            set: (on) => {
+              musicEnabled = on;
+              localStorage.setItem('beatRacer.music', on ? '1' : '0');
+            },
+          },
+          {
+            id: 'sfx',
+            label: 'SFX',
+            get: () => sfxEnabled,
+            set: (on) => {
+              sfxEnabled = on;
+              localStorage.setItem('beatRacer.sfx', on ? '1' : '0');
+            },
+          },
+          {
+            id: 'crt',
+            label: 'CRT MODE',
+            get: () => ctx.crtEnabled,
+            set: (on) => {
+              ctx.setCrt(on);
+              autoQuality.manual = true;
+            },
+          },
+        ],
+        {
+          onConfirm: () => closeOptions(true),
+          onBack: () => closeOptions(false),
+          isSfxEnabled: () => sfxEnabled,
+        },
+      )
+    : null;
+
+  // Coming back from Spotify sign-in, finish token exchange directly; otherwise open OPTIONS before music
   if (new URLSearchParams(location.search).has('code')) {
     state.phase = 'connect';
     connectScreen?.setNote('SIGNING IN…');
     connectScreen?.show();
+  } else if (optionsScreen) {
+    openOptions(false);
   } else {
     openStartScreen(false);
   }
-  void spotifyReady.then(() => openStartScreen(true)).catch(() => {});
+  void spotifyReady.then(() => {
+    if (spotifyReadyToPick() && localStorage.getItem('beatRacer.music') === null) {
+      musicEnabled = true;
+      optionsScreen?.refresh();
+    }
+    openStartScreen(true);
+  }).catch(() => {});
 
-  const guide = bezel ? createGuide(bezel) : null;
+  document.getElementById('options-button')?.addEventListener('click', (e) => {
+    if (state.phase === 'options') closeOptions(false);
+    else openOptions(true);
+    (e.currentTarget as HTMLElement).blur();
+  });
   document.getElementById('guide-button')?.addEventListener('click', (e) => {
     guide?.toggle();
     (e.currentTarget as HTMLElement).blur(); // so Space / Enter keep driving and restarting
@@ -418,6 +532,7 @@ async function bootstrap(): Promise<void> {
       night: state.forceNight,
       rain: state.forceRain,
       aa: ctx.antialiasEnabled,
+      options: state.phase === 'options',
       guide: guide?.isOpen() ?? false,
     };
     for (const [key, entry] of footerKeys) {
@@ -437,6 +552,10 @@ async function bootstrap(): Promise<void> {
       else padUi?.handle(action);
     },
     onToggleGuide: () => guide?.toggle(),
+    onToggleOptions: () => {
+      if (state.phase === 'options') closeOptions(false);
+      else openOptions(true);
+    },
     onToggleAutopilot: () => {
       state.autopilot = !state.autopilot;
     },
@@ -449,6 +568,7 @@ async function bootstrap(): Promise<void> {
       ctx.setCrt(!ctx.crtEnabled);
       // Your choice from now on: automatic quality stops
       autoQuality.manual = true;
+      optionsScreen?.refresh();
       showHint(ctx.crtEnabled ? 'CRT EFFECT ON' : 'CRT EFFECT OFF');
     },
     onToggleResolution: () => {
@@ -504,6 +624,10 @@ async function bootstrap(): Promise<void> {
       }
     },
     onRestart: () => {
+      if (state.phase === 'options') {
+        optionsScreen?.confirm();
+        return;
+      }
       if (state.phase === 'connect') {
         connectSpotify((text) => connectScreen?.setNote(text));
         return;
@@ -513,27 +637,34 @@ async function bootstrap(): Promise<void> {
         return;
       }
       if (state.phase === 'finished') state.runCount += 1;
-      toGrid(true);
+      toGrid(musicEnabled);
     },
     onMenu: (direction) => {
+      if (state.phase === 'options') {
+        if (direction === 'up') optionsScreen?.move(-1);
+        else if (direction === 'down') optionsScreen?.move(1);
+        else optionsScreen?.toggleSelected();
+        return;
+      }
       if (state.phase !== 'select') return;
       if (direction === 'left') musicSelect.move(-1);
       else if (direction === 'right') musicSelect.move(1);
       else musicSelect.switchSource(direction === 'up' ? -1 : 1);
     },
+    onMenuToggle: () => {
+      if (state.phase === 'options') optionsScreen?.toggleSelected();
+    },
     onBack: () => {
       guide?.hide();
-      if (state.phase === 'connect') skipConnect();
+      if (state.phase === 'options') optionsScreen?.back();
+      else if (state.phase === 'connect') skipConnect();
       else if (state.phase === 'select') raceWithoutSong();
     },
   });
 
-  const touchRoot = document.querySelector<HTMLElement>('.touch-controls');
   if (touchRoot) {
     bindTouchControls(touchRoot, input);
-    setUpControlsToggle(touchRoot, document.getElementById('touch-toggle'));
   }
-  setUpFullscreen(document.getElementById('fullscreen-button'), () => coarsePointer.matches);
   padUi = new PadUi(input, touchRoot);
 
   /**
@@ -563,7 +694,7 @@ async function bootstrap(): Promise<void> {
   const updateAutoQuality = (now: number): void => {
     const q = autoQuality;
     // Only judge while the race is on screen (menus and the loading screen don't count)
-    if (q.manual || document.hidden || state.phase === 'connect') return;
+    if (q.manual || document.hidden || state.phase === 'connect' || state.phase === 'options') return;
     const slow = state.fps < AUTO_LOW_FPS;
     q.slowSince = slow ? q.slowSince || now : 0;
     q.fastSince = slow ? 0 : q.fastSince || now;
@@ -603,15 +734,34 @@ async function bootstrap(): Promise<void> {
     // Controller: read it once a frame (on the menus its d-pad and A / B drive the menu)
     // The controller cursor is always on over the connect screen's buttons
     padUi?.force(state.phase === 'connect', document.querySelector<HTMLElement>('.connect-primary:not(:disabled)'));
-    input.pollGamepads(state.phase === 'select', state.phase === 'finished', padUi?.active ?? false);
+    input.pollGamepads(
+      state.phase === 'select' || state.phase === 'options',
+      state.phase === 'finished',
+      padUi?.active ?? false,
+    );
 
-    // (Browsing the music list with the arrows shouldn't take over from the demo driver)
-    if (state.autopilot && state.phase !== 'select' && state.phase !== 'connect' && input.hasDrivingInput()) {
+    // (Browsing the options or music list with the arrows shouldn't take over from the demo driver)
+    if (
+      state.autopilot &&
+      state.phase !== 'select' &&
+      state.phase !== 'connect' &&
+      state.phase !== 'options' &&
+      input.hasDrivingInput()
+    ) {
       state.autopilot = false;
     }
 
     while (accumulator >= FIXED_DT) {
+      const prevPickups = state.pickupCount;
+      const prevTier = state.boostTier;
       stepSimulation(state, track, input.state, sprites, FIXED_DT);
+      if (sfxEnabled) {
+        if (state.pickupCount > prevPickups) playPickupSfx(state.lastPickupKind, state.pickupCount);
+        if (state.boostTier > prevTier) playTierUpSfx(state.boostTier >= HYPER_TIER);
+        if (state.stripeBumpAge === 0) {
+          playBeatLineSfx(state.stripeBumpSize >= 0.9, state.perfectAge === 0);
+        }
+      }
       accumulator -= FIXED_DT;
     }
     if (songRace) keepFinishWithSong(now / 1000);
@@ -759,7 +909,7 @@ function resetToGrid(state: GameState): void {
  * reachable until the forks are decided). It eases towards that and never goes back.
  */
 function updateSky(state: GameState, track: Track, dt: number): void {
-  if (state.phase === 'connect' || state.phase === 'select' || state.phase === 'countdown') {
+  if (state.phase === 'options' || state.phase === 'connect' || state.phase === 'select' || state.phase === 'countdown') {
     state.skyProgress = 0;
     return;
   }
@@ -933,7 +1083,7 @@ function stepSimulation(
   const boosting = state.boostTimer > 0;
   const topSpeed = boosting ? BOOST_MAX_SPEED : MAX_SPEED;
 
-  if (state.phase === 'countdown' || state.phase === 'select' || state.phase === 'connect') {
+  if (state.phase === 'countdown' || state.phase === 'select' || state.phase === 'connect' || state.phase === 'options') {
     state.speed = 0;
   } else if (state.phase === 'finished') {
     // Roll to a stop on the run-off

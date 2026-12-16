@@ -18,9 +18,13 @@ export interface InputCallbacks {
   onToggleAntialias?: () => void;
   /** G: show / hide the biome and fork guide */
   onToggleGuide?: () => void;
+  /** O: open / close the options dashboard */
+  onToggleOptions?: () => void;
   onRestart?: () => void;
-  /** Menu navigation (music select): arrows / WASD, repeats while held */
+  /** Menu navigation (options & music select): arrows / WASD, repeats while held */
   onMenu?: (direction: 'left' | 'right' | 'up' | 'down') => void;
+  /** Space / gamepad X: toggle selected option in a menu */
+  onMenuToggle?: () => void;
   /** Backspace / Escape: leave the menu */
   onBack?: () => void;
   onToggleBeat?: () => void;
@@ -101,6 +105,10 @@ export class InputController {
         this.callbacks.onToggleResolution?.();
       } else if (event.code === 'KeyG') {
         this.callbacks.onToggleGuide?.();
+      } else if (event.code === 'KeyO') {
+        this.callbacks.onToggleOptions?.();
+      } else if (event.code === 'Space') {
+        this.callbacks.onMenuToggle?.();
       } else if (event.code === 'KeyL') {
         this.callbacks.onToggleBloom?.();
       } else if (event.code === 'KeyK') {
@@ -213,6 +221,7 @@ export class InputController {
         for (const [b, s, d] of dirs) if (pressedNow(b) || pressedNow(s)) this.callbacks.onMenu?.(d);
         if (pressedNow(0)) this.callbacks.onRestart?.();
         if (pressedNow(1)) this.callbacks.onBack?.();
+        if (pressedNow(2)) this.callbacks.onMenuToggle?.();
       }
       // A on the finish screen races again, like Enter
       if (pressedNow(9) || (finished && pressedNow(0))) this.callbacks.onRestart?.();

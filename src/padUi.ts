@@ -129,8 +129,9 @@ export class PadUi {
       (el) =>
         el.dataset.hold === undefined &&
         !el.closest('[hidden]') &&
-        // The touch buttons are switched off over the connect screen
+        // The touch buttons are switched off over the connect and options screens
         !el.closest(".touch-controls[data-phase='connect']") &&
+        !el.closest(".touch-controls[data-phase='options']") &&
         this.isVisible(el),
     );
   }

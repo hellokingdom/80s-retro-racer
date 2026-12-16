@@ -65,54 +65,103 @@ export function bindTouchControls(root: HTMLElement, input: InputController): vo
   root.addEventListener('contextmenu', (event) => event.preventDefault());
 }
 
-/**
- * The HIDE / SHOW button: takes the touch controls off the screen (all but itself), for
- * playing with a controller. They hide by themselves when a controller connects and come
- * back when the last one disconnects; the button works either way.
- */
-export function setUpControlsToggle(root: HTMLElement, button: HTMLElement | null): void {
-  if (!button) return;
-  const set = (hidden: boolean): void => {
-    if (hidden) root.dataset.hidden = '';
-    else delete root.dataset.hidden;
-    button.textContent = hidden ? 'SHOW' : 'HIDE';
-    button.setAttribute('aria-label', hidden ? 'Show touch controls' : 'Hide touch controls');
-  };
-  button.addEventListener('click', () => set(root.dataset.hidden === undefined));
-  window.addEventListener('gamepadconnected', () => set(true));
-  window.addEventListener('gamepaddisconnected', () => {
-    if (!navigator.getGamepads?.().some((p) => p?.connected)) set(false);
-  });
+export interface ControlsToggleApi {
+  isShown: () => boolean;
+  setShown: (shown: boolean) => void;
 }
 
 /**
- * Full screen on phones: asks for it on the first touch (browsers only allow it from a
- * tap), and wires up the toggle button. iPhone Safari has no full-screen API for pages;
- * there the button is hidden, and adding the game to the home screen runs it full screen.
+ * Controls visibility of on-screen controls:
+ * - On phones/tablets (`isTouch()`): the floating `.touch-controls` pads (also wired to
+ *   the HIDE/SHOW button and auto-hidden when a gamepad connects).
+ * - On desktop: the bottom `.controls-bar` keyboard hints (hidden by default unless toggled
+ *   ON in Options).
  */
-export function setUpFullscreen(button: HTMLElement | null, isTouch: () => boolean): void {
+export function setUpControlsToggle(
+  root: HTMLElement | null,
+  button: HTMLElement | null,
+  isTouch: () => boolean,
+  onChange?: () => void,
+): ControlsToggleApi {
+  const shell = document.querySelector<HTMLElement>('.arcade-shell');
+  const saved = localStorage.getItem('beatRacer.onScreenControls');
+  let shown = saved !== null ? saved === '1' : isTouch();
+  const apply = (next: boolean, persist: boolean): void => {
+    shown = next;
+    if (persist) localStorage.setItem('beatRacer.onScreenControls', shown ? '1' : '0');
+    if (root) {
+      if (shown) delete root.dataset.hidden;
+      else root.dataset.hidden = '';
+    }
+    if (shell) {
+      if (shown) shell.dataset.controlsVisible = '';
+      else delete shell.dataset.controlsVisible;
+    }
+    if (button) {
+      button.textContent = shown ? 'HIDE' : 'SHOW';
+      button.setAttribute('aria-label', shown ? 'Hide touch controls' : 'Show touch controls');
+    }
+    onChange?.();
+  };
+  apply(shown, false);
+  button?.addEventListener('click', () => apply(!shown, true));
+  window.addEventListener('gamepadconnected', () => apply(false, false));
+  window.addEventListener('gamepaddisconnected', () => {
+    if (!navigator.getGamepads?.().some((p) => p?.connected)) apply(isTouch(), false);
+  });
+  return {
+    isShown: () => shown,
+    setShown: (next) => apply(next, true),
+  };
+}
+
+export interface FullscreenApi {
+  supported: boolean;
+  isFullscreen: () => boolean;
+  setFullscreen: (on: boolean) => void;
+}
+
+/**
+ * Full screen on phones and desktop browsers: asks for it on the first touch on mobile,
+ * wires up the toggle button, and exposes a clean API for the Options screen.
+ */
+export function setUpFullscreen(
+  button: HTMLElement | null,
+  isTouch: () => boolean,
+  onChange?: () => void,
+): FullscreenApi {
   const root = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
   const doc = document as Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void };
   const supported = Boolean(document.fullscreenEnabled || root.webkitRequestFullscreen);
   if (button) button.hidden = !supported;
-  if (!supported) return;
-
   const isFull = (): boolean => Boolean(document.fullscreenElement ?? doc.webkitFullscreenElement);
+  if (!supported) {
+    return { supported: false, isFullscreen: () => false, setFullscreen: () => {} };
+  }
+
   const enter = (): void => {
     if (isFull()) return;
     if (root.requestFullscreen) root.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
     else root.webkitRequestFullscreen?.();
   };
   const exit = (): void => {
+    if (!isFull()) return;
     if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
     else doc.webkitExitFullscreen?.();
   };
 
   button?.addEventListener('click', () => (isFull() ? exit() : enter()));
+  document.addEventListener('fullscreenchange', () => onChange?.());
+  document.addEventListener('webkitfullscreenchange', () => onChange?.());
   const firstTouch = (event: PointerEvent): void => {
     if (!isTouch() || event.target === button) return;
     window.removeEventListener('pointerdown', firstTouch);
     enter();
   };
   window.addEventListener('pointerdown', firstTouch);
+  return {
+    supported: true,
+    isFullscreen: isFull,
+    setFullscreen: (on) => (on ? enter() : exit()),
+  };
 }
