@@ -1,8 +1,36 @@
-import type { CollectibleKind } from '../types';
+import type { CollectibleKind, RouteId } from '../types';
 import ohYeahUrl from '../assets/voices/oh_yeah.mp3';
 import partyTimeUrl from '../assets/voices/party_time.mp3';
 import awesomeUrl from '../assets/voices/awesome.mp3';
 import feelTheBeatUrl from '../assets/voices/feel_the_beat.mp3';
+import count3Url from '../assets/voices/count_3.mp3';
+import count2Url from '../assets/voices/count_2.mp3';
+import count1Url from '../assets/voices/count_1.mp3';
+import countGoUrl from '../assets/voices/count_go.mp3';
+import hitTheGasUrl from '../assets/voices/hit_the_gas.mp3';
+import forkAheadUrl from '../assets/voices/fork_ahead.mp3';
+import superModeUrl from '../assets/voices/super_mode.mp3';
+import ultraGrooveUrl from '../assets/voices/ultra_groove.mp3';
+import hyperModeUrl from '../assets/voices/hyper_mode.mp3';
+import sickDriftUrl from '../assets/voices/sick_drift.mp3';
+import turboBoostUrl from '../assets/voices/turbo_boost.mp3';
+import watchThePaintUrl from '../assets/voices/watch_the_paint.mp3';
+import finishDriveUrl from '../assets/voices/finish_drive.mp3';
+import checkeredFlagUrl from '../assets/voices/checkered_flag.mp3';
+import routeForestUrl from '../assets/voices/route_forest.mp3';
+import routeBeachUrl from '../assets/voices/route_beach.mp3';
+import routeRuinsUrl from '../assets/voices/route_ruins.mp3';
+import routeWoodsUrl from '../assets/voices/route_woods.mp3';
+import routeNeonUrl from '../assets/voices/route_neon.mp3';
+import routeCoastUrl from '../assets/voices/route_coast.mp3';
+import routeTempleUrl from '../assets/voices/route_temple.mp3';
+import routeAutumnUrl from '../assets/voices/route_autumn.mp3';
+import routeMistUrl from '../assets/voices/route_mist.mp3';
+import routeCanyonUrl from '../assets/voices/route_canyon.mp3';
+import routeDowntownUrl from '../assets/voices/route_downtown.mp3';
+import routeCausewayUrl from '../assets/voices/route_causeway.mp3';
+import routeDesertUrl from '../assets/voices/route_desert.mp3';
+import routeSurfUrl from '../assets/voices/route_surf.mp3';
 
 /**
  * Lightweight WebAudio 80s synthwave SFX:
@@ -776,15 +804,92 @@ export function updateCarAudio(input: CarAudioInput): void {
   s.gravelGain.gain.setTargetAtTime(gravelLevel * 0.085, now, 0.04);
 }
 
-// --- Arcade Announcer Streak Vocals ("OH YEAH!", "PARTY TIME!", "AWESOME!", "FEEL THE BEAT, BABY!") ---
+// --- Arcade Announcer Vocals (ElevenLabs) ---
 
-export type VocalCallout = 'oh_yeah' | 'party_time' | 'awesome' | 'feel_the_beat';
+export type VocalCallout =
+  | 'oh_yeah'
+  | 'party_time'
+  | 'awesome'
+  | 'feel_the_beat'
+  | 'count_3'
+  | 'count_2'
+  | 'count_1'
+  | 'count_go'
+  | 'hit_the_gas'
+  | 'fork_ahead'
+  | 'super_mode'
+  | 'ultra_groove'
+  | 'hyper_mode'
+  | 'sick_drift'
+  | 'turbo_boost'
+  | 'watch_the_paint'
+  | 'finish_drive'
+  | 'checkered_flag'
+  | 'route_forest'
+  | 'route_beach'
+  | 'route_ruins'
+  | 'route_woods'
+  | 'route_neon'
+  | 'route_coast'
+  | 'route_temple'
+  | 'route_autumn'
+  | 'route_mist'
+  | 'route_canyon'
+  | 'route_downtown'
+  | 'route_causeway'
+  | 'route_desert'
+  | 'route_surf';
 
 const VOCAL_URLS: Record<VocalCallout, string> = {
   oh_yeah: ohYeahUrl,
   party_time: partyTimeUrl,
   awesome: awesomeUrl,
   feel_the_beat: feelTheBeatUrl,
+  count_3: count3Url,
+  count_2: count2Url,
+  count_1: count1Url,
+  count_go: countGoUrl,
+  hit_the_gas: hitTheGasUrl,
+  fork_ahead: forkAheadUrl,
+  super_mode: superModeUrl,
+  ultra_groove: ultraGrooveUrl,
+  hyper_mode: hyperModeUrl,
+  sick_drift: sickDriftUrl,
+  turbo_boost: turboBoostUrl,
+  watch_the_paint: watchThePaintUrl,
+  finish_drive: finishDriveUrl,
+  checkered_flag: checkeredFlagUrl,
+  route_forest: routeForestUrl,
+  route_beach: routeBeachUrl,
+  route_ruins: routeRuinsUrl,
+  route_woods: routeWoodsUrl,
+  route_neon: routeNeonUrl,
+  route_coast: routeCoastUrl,
+  route_temple: routeTempleUrl,
+  route_autumn: routeAutumnUrl,
+  route_mist: routeMistUrl,
+  route_canyon: routeCanyonUrl,
+  route_downtown: routeDowntownUrl,
+  route_causeway: routeCausewayUrl,
+  route_desert: routeDesertUrl,
+  route_surf: routeSurfUrl,
+};
+
+const ROUTE_VOCALS: Partial<Record<RouteId, VocalCallout>> = {
+  forest: 'route_forest',
+  beach: 'route_beach',
+  ruins: 'route_ruins',
+  woods: 'route_woods',
+  neon: 'route_neon',
+  coast: 'route_coast',
+  temple: 'route_temple',
+  autumn: 'route_autumn',
+  mist: 'route_mist',
+  canyon: 'route_canyon',
+  downtown: 'route_downtown',
+  causeway: 'route_causeway',
+  desert: 'route_desert',
+  surf: 'route_surf',
 };
 
 const vocalRawCache = new Map<VocalCallout, Promise<ArrayBuffer | null>>();
@@ -807,11 +912,25 @@ function fetchVocalBytes(key: VocalCallout): Promise<ArrayBuffer | null> {
   return req;
 }
 
-/** Eagerly fetches all vocal MP3 bytes so the first streak callout fires with minimal latency. */
+/** Eagerly fetches core vocal clips (and optionally specific upcoming route clips) so callouts fire with zero latency. */
 export function preloadVocals(): void {
   for (const key of Object.keys(VOCAL_URLS) as VocalCallout[]) {
-    void fetchVocalBytes(key);
+    if (!key.startsWith('route_')) void fetchVocalBytes(key);
   }
+}
+
+/** Prefetches the vocal callout clips for upcoming fork branches. */
+export function preloadRouteVocals(routes: readonly RouteId[]): void {
+  for (const id of routes) {
+    const key = ROUTE_VOCALS[id];
+    if (key) void fetchVocalBytes(key);
+  }
+}
+
+/** Announces entering a chosen fork branch destination (e.g. "Neon City! Light up the night!"). */
+export function playRouteCallout(routeId: RouteId): void {
+  const key = ROUTE_VOCALS[routeId];
+  if (key) playVocalCallout([key], 'priority');
 }
 
 function playDecodedVocal(ac: AudioContext, buf: AudioBuffer, priority: boolean): void {
@@ -838,16 +957,21 @@ function playDecodedVocal(ac: AudioContext, buf: AudioBuffer, priority: boolean)
 }
 
 /**
- * Shouts an 80s arcade announcer vocal callout ("YEAH!", "LET'S GO!", "PARTY TIME!", ...).
- * Automatically throttled so streak callouts stay punchy and never spam or talk over each other.
+ * Shouts an 80s arcade announcer vocal callout.
+ * - `mode = 'normal'`: throttled (3.2s cooldown), never interrupts an active vocal.
+ * - `mode = 'priority'`: shorter cooldown (1.0s), can interrupt normal chatter (tier-ups, forks, crashes).
+ * - `mode = 'force'`: zero cooldown, always fires immediately (3-2-1-GO countdown, finish).
  */
-export function playVocalCallout(choices: readonly VocalCallout[], priority = false): void {
+export function playVocalCallout(
+  choices: readonly VocalCallout[],
+  mode: 'normal' | 'priority' | 'force' = 'normal',
+): void {
   if (choices.length === 0 || document.hidden) return;
   const ac = audio(true);
   if (!ac || ac.state !== 'running') return;
 
   const nowMs = performance.now();
-  const minCooldownMs = priority ? 1200 : 3200;
+  const minCooldownMs = mode === 'force' ? 0 : mode === 'priority' ? 1000 : 3200;
   if (nowMs - lastVocalAt < minCooldownMs) return;
 
   const pool = choices.length > 1 ? choices.filter((c) => c !== lastVocalKey) : choices;
@@ -855,10 +979,11 @@ export function playVocalCallout(choices: readonly VocalCallout[], priority = fa
 
   lastVocalAt = nowMs;
   lastVocalKey = pick;
+  const interrupt = mode !== 'normal';
 
   const cached = vocalBufferCache.get(pick);
   if (cached) {
-    playDecodedVocal(ac, cached, priority);
+    playDecodedVocal(ac, cached, interrupt);
     return;
   }
 
@@ -871,7 +996,7 @@ export function playVocalCallout(choices: readonly VocalCallout[], priority = fa
       if (!buf) return;
       vocalBufferCache.set(pick, buf);
       if (ac.state === 'running' && !document.hidden) {
-        playDecodedVocal(ac, buf, priority);
+        playDecodedVocal(ac, buf, interrupt);
       }
     })
     .catch(() => {

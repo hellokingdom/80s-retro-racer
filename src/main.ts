@@ -55,8 +55,10 @@ import { HYPER_TIER, resetScore, scoreDrift, updateScore } from './engine/score'
 import {
   playBeatLineSfx,
   playPickupSfx,
+  playRouteCallout,
   playTierUpSfx,
   playVocalCallout,
+  preloadRouteVocals,
   preloadVocals,
   silenceCarAudio,
   updateCarAudio,
@@ -84,7 +86,7 @@ import { renderFrame } from './engine/renderer';
 import { PixiContext } from './engine/pixiContext';
 import { EXPECTED_SEGMENTS_PER_SECOND, generateCourse } from './engine/courseGen';
 import { buildDemoTrack, buildTrack, moveFinishLine } from './engine/track';
-import type { GameState, InputState, SpriteAtlas, Track } from './types';
+import type { GameState, InputState, RouteId, SpriteAtlas, Track } from './types';
 
 async function bootstrap(): Promise<void> {
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
@@ -238,6 +240,9 @@ async function bootstrap(): Promise<void> {
   const spotifyReady = spotify.start();
   const musicSelect = new MusicSelect();
   const localMusic = new LocalTrackPlayer();
+  let lastCountdownSpoken = 0;
+  let launchCalloutDone = false;
+  let forkWarnedRoute: RouteId | null = null;
 
   /** Seconds of expected pace blended into the average early in the race */
   const PACE_WARMUP = 10;
@@ -772,12 +777,64 @@ async function bootstrap(): Promise<void> {
     }
 
     while (accumulator >= FIXED_DT) {
+      const prevPhase = state.phase;
+      const prevRouteId = state.routeId;
       const prevPickups = state.pickupCount;
       const prevTier = state.boostTier;
       const prevPerfectStreak = state.perfectStreak;
       const prevBoostTimer = state.boostTimer;
+      const prevCrash = state.crash;
       stepSimulation(state, track, input.state, sprites, FIXED_DT);
+      if (state.phase !== 'countdown') lastCountdownSpoken = 0;
+      if (state.phase !== 'racing') {
+        launchCalloutDone = false;
+        forkWarnedRoute = null;
+      }
       if (sfxEnabled) {
+        // 3 - 2 - 1 countdown voice synced to the on-screen digits
+        if (state.phase === 'countdown') {
+          const digit = Math.ceil(COUNTDOWN_SECONDS - state.phaseTime);
+          if (digit >= 1 && digit <= 3 && digit !== lastCountdownSpoken) {
+            lastCountdownSpoken = digit;
+            playVocalCallout(
+              [digit === 3 ? 'count_3' : digit === 2 ? 'count_2' : 'count_1'],
+              'force',
+            );
+          }
+        }
+        // GO! right as the race begins
+        if (prevPhase === 'countdown' && state.phase === 'racing') {
+          playVocalCallout(['count_go'], 'force');
+        }
+        // Launch hype line right as you pull away off the line
+        if (state.phase === 'racing' && !launchCalloutDone && state.raceTime >= 1.05 && state.speed > 400) {
+          launchCalloutDone = true;
+          playVocalCallout(['hit_the_gas'], 'priority');
+        }
+        // Finish celebration crossing the checkered line
+        if (prevPhase === 'racing' && state.phase === 'finished') {
+          playVocalCallout(['finish_drive', 'checkered_flag'], 'force');
+        }
+        // Crash callout
+        if (!prevCrash && state.crash && state.phase === 'racing') {
+          playVocalCallout(['watch_the_paint'], 'priority');
+        }
+        // Heads-up approaching a fork in the road (also prefetches both destination callouts)
+        if (state.phase === 'racing' && track.children[state.routeId] && forkWarnedRoute !== state.routeId) {
+          const route = track.routes[state.routeId];
+          const segIdx = Math.floor(state.position / SEGMENT_LENGTH);
+          const lookSeg = route.segments[Math.min(route.segments.length - 1, segIdx + 95)];
+          if (lookSeg && lookSeg.fork > 0) {
+            forkWarnedRoute = state.routeId;
+            const kids = track.children[state.routeId];
+            if (kids) preloadRouteVocals([kids.left, kids.right]);
+            playVocalCallout(['fork_ahead'], 'priority');
+          }
+        }
+        // Destination shoutout the moment you lock into a chosen fork branch
+        if (state.phase === 'racing' && state.routeId !== prevRouteId) {
+          playRouteCallout(state.routeId);
+        }
         if (state.pickupCount > prevPickups) {
           playPickupSfx(state.lastPickupKind, state.pickupCount);
           // Arcade announcer callouts on note streaks & vinyl finishers
@@ -798,11 +855,11 @@ async function bootstrap(): Promise<void> {
           const isHyperTier = state.boostTier >= HYPER_TIER;
           playTierUpSfx(isHyperTier);
           if (isHyperTier) {
-            playVocalCallout(['party_time'], true);
+            playVocalCallout(['hyper_mode'], 'priority');
           } else if (state.boostTier === 2) {
-            playVocalCallout(['feel_the_beat', 'awesome'], true);
+            playVocalCallout(['ultra_groove'], 'priority');
           } else {
-            playVocalCallout(['oh_yeah', 'awesome'], true);
+            playVocalCallout(['super_mode'], 'priority');
           }
         }
         if (state.stripeBumpAge === 0) {
@@ -822,9 +879,9 @@ async function bootstrap(): Promise<void> {
         // Big drift exit turbo (SUPER / ULTRA drift levels)
         if (state.phase === 'racing' && state.boostTimer > prevBoostTimer + 0.1) {
           if (state.boostDuration >= 1.5) {
-            playVocalCallout(['party_time', 'awesome', 'oh_yeah']);
+            playVocalCallout(['turbo_boost', 'sick_drift']);
           } else if (state.boostDuration >= 0.95) {
-            playVocalCallout(['oh_yeah', 'awesome']);
+            playVocalCallout(['sick_drift', 'oh_yeah', 'awesome']);
           }
         }
       }
