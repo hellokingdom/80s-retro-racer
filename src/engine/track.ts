@@ -39,7 +39,8 @@ export type ZoneId =
   | 'neonFork'
   | 'boardwalk'
   | 'coastHighway'
-  | 'surfBeach';
+  | 'surfBeach'
+  | 'egyptValley';
 
 interface ZoneStyle {
   id: ZoneId;
@@ -198,6 +199,12 @@ const ZONES: Record<ZoneId, ZoneStyle> = {
     name: 'DESERT HIGHWAY',
     grassLight: '#d79a55',
     grassDark: '#c88a47',
+  },
+  egyptValley: {
+    id: 'egyptValley',
+    name: 'VALLEY OF KINGS',
+    grassLight: '#e2ad62',
+    grassDark: '#d39d55',
   },
   neonCity: {
     id: 'neonCity',
@@ -1053,6 +1060,58 @@ class TrackBuilder {
           if (local % 5 === 2) {
             const side: -1 | 1 = rand(i * 7.9) < 0.5 ? -1 : 1;
             this.addSprite(i, { kind: 'dryShrub', offset: side * (1.45 + rand(i * 8.3) * 1.2), scale: 1.1 });
+          }
+        }
+        break;
+      }
+
+      case 'egyptValley': {
+        // Valley of Kings: an avenue of painted papyrus columns along the kerb, Anubis
+        // shrines, colossi and obelisks a little back, the sphinx and temple gateways
+        // further out, and pyramids with gilded capstones on the skyline. Date palms and
+        // papyrus reeds where there's water, dry scrub on the sand.
+        const MID: RoadsideSpriteKind[] = ['anubisShrine', 'pharaohColossus', 'obelisk', 'anubisShrine'];
+        for (let i = start; i < end; i++) {
+          const local = i - start;
+          // Column avenue, staggered, spaced so the monuments behind show through
+          if (local % 8 === 0) this.addSprite(i, { kind: 'lotusColumn', offset: -1.6, scale: 1.3 });
+          if (local % 8 === 4) this.addSprite(i, { kind: 'lotusColumn', offset: 1.6, scale: 1.3 });
+          // Reeds and scrub at the verge
+          if (local % 5 === 3) {
+            const side: -1 | 1 = rand(i * 7.3) < 0.5 ? -1 : 1;
+            this.addSprite(i, {
+              kind: rand(i * 7.9) < 0.6 ? 'papyrus' : 'dryShrub',
+              offset: side * (1.42 + rand(i * 8.1) * 0.6),
+              scale: 1.1,
+            });
+          }
+          // Shrines, colossi and obelisks a little back, alternating sides
+          if (local % 7 === 1) {
+            const side: -1 | 1 = local % 14 === 1 ? -1 : 1;
+            this.addSprite(i, {
+              kind: MID[Math.floor(rand(i * 4.3) * MID.length)],
+              offset: side * (2.5 + rand(i * 4.7) * 1.1),
+              scale: 1.4 + rand(i * 5.1) * 0.3,
+            });
+          }
+          // Date palms in loose groves
+          if (local % 9 === 4) {
+            const side: -1 | 1 = rand(i * 9.7) < 0.5 ? -1 : 1;
+            this.addSprite(i, { kind: 'royalPalm', offset: side * (3.4 + rand(i * 10.3) * 1.6), scale: 1.2 + rand(i * 10.9) * 0.3 });
+          }
+          // The sphinx and temple gateways further out, on opposite sides
+          if (local % 30 === 12) {
+            const side: -1 | 1 = local % 60 === 12 ? 1 : -1;
+            this.addSprite(i, { kind: 'sphinx', offset: side * (4.6 + rand(i * 6.7) * 1.2), scale: 1.6 });
+          }
+          if (local % 30 === 27) {
+            const side: -1 | 1 = local % 60 === 27 ? -1 : 1;
+            this.addSprite(i, { kind: 'templePylon', offset: side * (5 + rand(i * 6.1) * 1.5), scale: 1.7 });
+          }
+          // Pyramids on the skyline
+          if (local % 24 === 9) {
+            const side: -1 | 1 = rand(i * 11.7) < 0.5 ? -1 : 1;
+            this.addSprite(i, { kind: 'egyptPyramid', offset: side * (8 + rand(i * 12.3) * 4), scale: 2.2 + rand(i * 12.9) * 0.8 });
           }
         }
         break;

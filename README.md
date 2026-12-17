@@ -64,6 +64,7 @@ The course is fixed and written out by hand in `src/engine/course.ts`. Edit that
 - **OutRun-style branching:** The road forks up to three times, so there are five finishes.
   - The shared road runs through Ocean Drive, Palm Canopy, Neon Causeway, Sunset Promenade and Midtown Strip to the first fork: **FOREST** or **BEACH**.
   - The forest road passes Blossom Hills and Cypress Ridge to the **FOREST FORK**: **ANCIENT RUINS** or **DEEP FOREST**.
+  - Past the ruins, the **LOST TEMPLE** route runs through the **Valley of Kings**: an avenue of painted papyrus columns, Anubis shrines, pharaoh colossi and obelisks, the sphinx, temple gateways, and pyramids with gilded capstones on the skyline.
   - The beach road passes Miami Beach (open sand, umbrellas, lifeguard towers, sailboats) and the Boardwalk to the **COAST FORK**: **NEON CITY** or **COAST HIGHWAY**.
   - The Coast Highway runs right along the sea to the **SHORE FORK**: **DESERT HIGHWAY** or **SURF COAST** (beach huts, tiki bars, surfboards, volleyball nets, a lighthouse).
   - At each fork, steer onto the left or right road. Each side shows a taste of where it goes, with signs overhead. Fork areas keep low scenery near the road, and each new road starts clear on the side facing the other road.

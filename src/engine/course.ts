@@ -170,12 +170,12 @@ const HAND_COURSE: CourseLayoutSteps = {
 
   // Ruins, left: the temple itself (~1,000 to the finish)
   temple: [
-    s('desert', 30, 80, 30, 2.6, -10),
-    s('desert', 30, 70, 30, -2.4, 6),
-    s('desert', 30, 100, 30, 0, 0), // processional way
-    s('desert', 30, 80, 30, 3.0, -6),
-    s('desert', 30, 70, 30, -2.2, 4),
-    { type: 'finish', zone: 'desert', lead: 120, runoff: 420 },
+    s('egyptValley', 30, 80, 30, 2.6, -10),
+    s('egyptValley', 30, 70, 30, -2.4, 6),
+    s('egyptValley', 30, 100, 30, 0, 0), // processional way
+    s('egyptValley', 30, 80, 30, 3.0, -6),
+    s('egyptValley', 30, 70, 30, -2.2, 4),
+    { type: 'finish', zone: 'egyptValley', lead: 120, runoff: 420 },
   ],
 
   // Ruins, right: out through the autumn trees (~1,000 to the finish)

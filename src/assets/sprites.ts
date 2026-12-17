@@ -6,6 +6,15 @@ import {
 } from './carSprite';
 import { loadFerrariSpriteSet, sliceTrafficFerrariSpriteSet } from './ferrariSprite';
 import { buildGreenPorscheSpriteSet } from './porscheSprite';
+import {
+  createAnubisShrineSprite,
+  createEgyptPyramidSprite,
+  createLotusColumnSprite,
+  createPapyrusSprite,
+  createPharaohColossusSprite,
+  createSphinxSprite,
+  createTemplePylonSprite,
+} from './sprites/egypt';
 import { createBeachHutSprite, createBeachUmbrellaSprite, createLifeguardTowerSprite, createSurfboardsSprite, createTikiBarSprite, createVolleyballNetSprite } from './sprites/beach';
 import { NEON_TOWER_COLOURS, NEON_TOWER_STYLES, createColumnSprite, createForkGantrySprite, createNeonSignSprite, createNeonTowerSprite, createStreetLightSprite } from './sprites/city';
 import { createObeliskSprite, createRubbleSprite, createRuinArchSprite, createRuinBrazierSprite, createRuinColumnSprite, createRuinFallenColumnSprite, createRuinMonolithSprite, createRuinPyramidSprite, createRuinStatueSprite, createRuinTempleSprite, createRuinWallSprite } from './sprites/ruins';
@@ -499,6 +508,8 @@ const PROP_TINTS: Partial<Record<RoadsideSpriteKind, Tint[]>> = {
   ruinColumn: STONE_TINTS, ruinColumnBroken: STONE_TINTS, ruinArch: STONE_TINTS, obelisk: STONE_TINTS,
   ruinStatue: STONE_TINTS, ruinTemple: STONE_TINTS, ruinPyramid: STONE_TINTS, ruinWall: STONE_TINTS,
   ruinFallenColumn: STONE_TINTS, ruinMonolith: STONE_TINTS,
+  egyptPyramid: SAND_TINTS, sphinx: STONE_TINTS, templePylon: STONE_TINTS, lotusColumn: STONE_TINTS,
+  pharaohColossus: STONE_TINTS, papyrus: TREE_TINTS,
   beachHutPink: BRIGHT_TINTS, beachHutMint: BRIGHT_TINTS, tikiBar: BRIGHT_TINTS,
   beachUmbrella: BRIGHT_TINTS, surfboards: BRIGHT_TINTS, volleyballNet: BRIGHT_TINTS,
   lifeguardTower: BRIGHT_TINTS, billboardTurbo: BRIGHT_TINTS, billboardSynth: BRIGHT_TINTS,
@@ -2055,6 +2066,13 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
     ruinFallenColumn: createRuinFallenColumnSprite(),
     ruinMonolith: createRuinMonolithSprite(),
     rubble: createRubbleSprite(),
+    egyptPyramid: createEgyptPyramidSprite(),
+    sphinx: createSphinxSprite(),
+    templePylon: createTemplePylonSprite(),
+    lotusColumn: createLotusColumnSprite(),
+    anubisShrine: createAnubisShrineSprite(),
+    pharaohColossus: createPharaohColossusSprite(),
+    papyrus: createPapyrusSprite(),
     royalPalm: createRoyalPalmSprite(),
     fanPalm: createFanPalmSprite(),
     joshuaTree: createJoshuaTreeSprite(),

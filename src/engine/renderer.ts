@@ -433,6 +433,11 @@ const KIND_SCALE: Partial<Record<string, number>> = {
   tikiBar: 0.9,
   mesa: 1.6,
   lighthouse: 1.4,
+  // Valley of Kings: pyramids are landforms on the skyline, the sphinx and pylons monuments
+  egyptPyramid: 1.9,
+  sphinx: 1.3,
+  templePylon: 1.4,
+  pharaohColossus: 1.2,
 }
 const TREE_KINDS: ReadonlySet<string> = new Set([
   'palmLeftUpright',
@@ -907,7 +912,7 @@ function renderTrafficDust(ctx: DrawContext, x: number, groundY: number, w: numb
  */
 const weather = { heat: 0, dust: 0, wet: 0 }
 /** Zones by the name segments carry (see ZONES in track.ts) */
-const DESERT_ZONES: ReadonlySet<string> = new Set(['DESERT HIGHWAY'])
+const DESERT_ZONES: ReadonlySet<string> = new Set(['DESERT HIGHWAY', 'VALLEY OF KINGS'])
 const RAIN_ZONES: ReadonlySet<string> = new Set(['NEON CITY', 'NEON CAUSEWAY', 'MIDTOWN STRIP', 'NEON FORK'])
 let weatherTime = 0
 function updateWeather(zone: string, state: GameState): void {

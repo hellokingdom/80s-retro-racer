@@ -129,7 +129,7 @@ const ROUTE_ZONES: Record<Exclude<RouteId, 'trunk'>, ZoneId[]> = {
   neon: ['neonCity'],
   coast: ['coastHighway'],
   desert: ['desert'],
-  temple: ['desert'],
+  temple: ['egyptValley'],
   autumn: ['autumnRoad'],
   mist: ['blossomHills'],
   canyon: ['cypressCanyon'],

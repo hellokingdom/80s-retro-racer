@@ -6,32 +6,32 @@
  */
 import { createCanvas, fillLeafClump, fillPoly, hash2, pixelLine } from '../spriteKit';
 
-type Ctx = CanvasRenderingContext2D;
-type Pt = [number, number];
+export type Ctx = CanvasRenderingContext2D;
+export type Pt = [number, number];
 
 const OUT_RGB: readonly [number, number, number] = [36, 26, 43];
 
 /** Stone tones from sunlit (0) to deep shadow (6) */
-const ST = ['#f6e3b4', '#e0cb9e', '#c2ab82', '#a08c6a', '#7d6c53', '#5a4e40', '#3d3430'] as const;
+export const ST = ['#f6e3b4', '#e0cb9e', '#c2ab82', '#a08c6a', '#7d6c53', '#5a4e40', '#3d3430'] as const;
 const MOSS = ['#264d27', '#3f6e34', '#5f9a43', '#8cc45a'] as const;
-const GOLD = ['#7a4a14', '#c98a28', '#ffd56b', '#fff0a8'] as const;
-const CYAN = '#2cf6ff';
+export const GOLD = ['#7a4a14', '#c98a28', '#ffd56b', '#fff0a8'] as const;
+export const CYAN = '#2cf6ff';
 
-function tone(t: number): string {
+export function tone(t: number): string {
   return ST[Math.max(0, Math.min(6, Math.round(t)))];
 }
 
-function rect(ctx: Ctx, x: number, y: number, w: number, h: number, c: string): void {
+export function rect(ctx: Ctx, x: number, y: number, w: number, h: number, c: string): void {
   ctx.fillStyle = c;
   ctx.fillRect(x, y, w, h);
 }
 
-function px(ctx: Ctx, x: number, y: number, c: string): void {
+export function px(ctx: Ctx, x: number, y: number, c: string): void {
   ctx.fillStyle = c;
   ctx.fillRect(x, y, 1, 1);
 }
 
-function disk(ctx: Ctx, cx: number, cy: number, r: number, c: string): void {
+export function disk(ctx: Ctx, cx: number, cy: number, r: number, c: string): void {
   ctx.fillStyle = c;
   for (let dy = -r; dy <= r; dy++) {
     const half = Math.round(Math.sqrt(Math.max(0, r * r + 0.5 - dy * dy)));
@@ -40,14 +40,14 @@ function disk(ctx: Ctx, cx: number, cy: number, r: number, c: string): void {
 }
 
 /** Punches a hole (transparent) in what is already drawn */
-function cut(ctx: Ctx, pts: ReadonlyArray<Pt>): void {
+export function cut(ctx: Ctx, pts: ReadonlyArray<Pt>): void {
   ctx.save();
   ctx.globalCompositeOperation = 'destination-out';
   fillPoly(ctx, pts, '#000');
   ctx.restore();
 }
 
-function clipPoly(ctx: Ctx, pts: ReadonlyArray<Pt>): void {
+export function clipPoly(ctx: Ctx, pts: ReadonlyArray<Pt>): void {
   ctx.save();
   ctx.beginPath();
   pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
@@ -56,7 +56,7 @@ function clipPoly(ctx: Ctx, pts: ReadonlyArray<Pt>): void {
 }
 
 /** Random-looking pixels of the given colours at the given density */
-function speckle(ctx: Ctx, x: number, y: number, w: number, h: number, seed: number, cols: readonly string[], density: number): void {
+export function speckle(ctx: Ctx, x: number, y: number, w: number, h: number, seed: number, cols: readonly string[], density: number): void {
   for (let yy = 0; yy < h; yy++) {
     for (let xx = 0; xx < w; xx++) {
       const n = hash2(x + xx, y + yy, seed);
@@ -66,14 +66,14 @@ function speckle(ctx: Ctx, x: number, y: number, w: number, h: number, seed: num
 }
 
 /** Speckle limited to a polygon */
-function speckleIn(ctx: Ctx, pts: ReadonlyArray<Pt>, x: number, y: number, w: number, h: number, seed: number, cols: readonly string[], density: number): void {
+export function speckleIn(ctx: Ctx, pts: ReadonlyArray<Pt>, x: number, y: number, w: number, h: number, seed: number, cols: readonly string[], density: number): void {
   clipPoly(ctx, pts);
   speckle(ctx, x, y, w, h, seed, cols, density);
   ctx.restore();
 }
 
 /** Fills a polygon pixel by pixel from a tone function (runs of equal tone become one rect) */
-function toneFill(ctx: Ctx, pts: ReadonlyArray<Pt>, toneAt: (x: number, y: number) => number): void {
+export function toneFill(ctx: Ctx, pts: ReadonlyArray<Pt>, toneAt: (x: number, y: number) => number): void {
   let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
   for (const [x, y] of pts) {
     x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
@@ -95,7 +95,7 @@ function toneFill(ctx: Ctx, pts: ReadonlyArray<Pt>, toneAt: (x: number, y: numbe
 }
 
 /** Ashlar masonry: courses of dressed blocks with mortar lines, bevelled edges, grain and chips */
-function blockWall(
+export function blockWall(
   ctx: Ctx, x: number, y: number, w: number, h: number, ch: number, bw: number, seed: number, tone0: number, grad = 0,
 ): void {
   rect(ctx, x, y, w, h, tone(tone0 + 2.6 + grad * 0.5));
@@ -127,7 +127,7 @@ function blockWall(
 }
 
 /** A rounded moulding / torus: lit left, dark right, light top row, dark bottom row */
-function roll(ctx: Ctx, x: number, y: number, w: number, h: number): void {
+export function roll(ctx: Ctx, x: number, y: number, w: number, h: number): void {
   for (let i = 0; i < w; i++) {
     const b = 0.4 + (i / Math.max(1, w - 1)) * 3.4;
     rect(ctx, x + i, y, 1, h, tone(b));
@@ -139,7 +139,7 @@ function roll(ctx: Ctx, x: number, y: number, w: number, h: number): void {
 }
 
 /** Fluted column shaft, lit left to dark right, optionally with a broken (ragged) top */
-function shaft(
+export function shaft(
   ctx: Ctx, x: number, y0: number, y1: number, w: number, seed: number, flute: number, top?: (i: number) => number,
 ): void {
   for (let i = 0; i < w; i++) {
@@ -167,7 +167,7 @@ function drumJoint(ctx: Ctx, x: number, y: number, w: number): void {
   rect(ctx, x, y + 1, w, 1, 'rgba(255, 232, 180, 0.2)');
 }
 
-function crack(ctx: Ctx, x: number, y: number, len: number, seed: number): void {
+export function crack(ctx: Ctx, x: number, y: number, len: number, seed: number): void {
   let cx = x;
   for (let i = 0; i < len; i++) {
     const n = hash2(i, seed, 7);
@@ -224,7 +224,7 @@ function tuft(ctx: Ctx, x: number, y: number, seed: number): void {
 }
 
 /** A leafy bush sitting on a ledge */
-function bush(ctx: Ctx, cx: number, cy: number, r: number): void {
+export function bush(ctx: Ctx, cx: number, cy: number, r: number): void {
   fillLeafClump(ctx, cx, cy, r, MOSS[0]);
   fillLeafClump(ctx, cx - 1, cy - 1, r - 1, MOSS[1]);
   fillLeafClump(ctx, cx - 2, cy - 2, Math.max(2, r - 3), MOSS[2]);
@@ -232,14 +232,14 @@ function bush(ctx: Ctx, cx: number, cy: number, r: number): void {
 }
 
 /** One loose block (its own bevelled mini wall) */
-function chunk(ctx: Ctx, x: number, y: number, w: number, h: number, seed: number, t: number): void {
+export function chunk(ctx: Ctx, x: number, y: number, w: number, h: number, seed: number, t: number): void {
   blockWall(ctx, x, y, w, h, h, w + 2, seed, t);
   px(ctx, x, y, 'rgba(0,0,0,0)');
   cut(ctx, [[x - 1, y - 1], [x + 2, y - 1], [x - 1, y + 2]]);
 }
 
 /** Missing block: a recess in the wall */
-function hole(ctx: Ctx, x: number, y: number, w: number, h: number): void {
+export function hole(ctx: Ctx, x: number, y: number, w: number, h: number): void {
   rect(ctx, x, y, w, h, ST[5]);
   rect(ctx, x, y, w, 2, ST[6]);
   rect(ctx, x, y, 2, h, ST[6]);
@@ -265,14 +265,14 @@ function glyphPixels(g: readonly string[], x: number, y: number, s: number, fn: 
 }
 
 /** A glyph cut into the stone: dark groove with a lit lower edge */
-function carve(ctx: Ctx, x: number, y: number, k: number, light: string = ST[1], dark: string = ST[6]): void {
+export function carve(ctx: Ctx, x: number, y: number, k: number, light: string = ST[1], dark: string = ST[6]): void {
   const g = GLYPHS[Math.abs(Math.floor(k)) % GLYPHS.length];
   glyphPixels(g, x + 1, y + 1, 1, (gx, gy) => px(ctx, gx, gy, light));
   glyphPixels(g, x, y, 1, (gx, gy) => px(ctx, gx, gy, dark));
 }
 
 /** A glowing rune: soft halo, bright tube, white-hot spots */
-function rune(ctx: Ctx, x: number, y: number, k: number, s = 1, colour = CYAN, halo = 'rgba(44, 246, 255, 0.16)'): void {
+export function rune(ctx: Ctx, x: number, y: number, k: number, s = 1, colour = CYAN, halo = 'rgba(44, 246, 255, 0.16)'): void {
   const g = GLYPHS[Math.abs(Math.floor(k)) % GLYPHS.length];
   glyphPixels(g, x, y, s, (gx, gy) => rect(ctx, gx - 2, gy - 2, s + 4, s + 4, halo));
   glyphPixels(g, x, y, s, (gx, gy) => rect(ctx, gx - 1, gy - 1, s + 2, s + 2, halo));
@@ -283,7 +283,7 @@ function rune(ctx: Ctx, x: number, y: number, k: number, s = 1, colour = CYAN, h
 }
 
 /** Fire: column-wise tongues, hot white-yellow core, orange body, red edges, with sparks above */
-function flame(ctx: Ctx, cx: number, baseY: number, w: number, h: number, seed: number, sway = 0): void {
+export function flame(ctx: Ctx, cx: number, baseY: number, w: number, h: number, seed: number, sway = 0): void {
   const half = w / 2;
   const tongues = w >= 24 ? 5 : 3;
   for (let x = Math.round(cx - half); x <= Math.round(cx + half); x++) {
@@ -308,7 +308,7 @@ function flame(ctx: Ctx, cx: number, baseY: number, w: number, h: number, seed: 
 }
 
 /** Soft warm light around a fire */
-function fireGlow(ctx: Ctx, cx: number, cy: number, r: number, colour = '255, 140, 40', a = 0.45): void {
+export function fireGlow(ctx: Ctx, cx: number, cy: number, r: number, colour = '255, 140, 40', a = 0.45): void {
   const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
   g.addColorStop(0, `rgba(${colour}, ${a})`);
   g.addColorStop(1, `rgba(${colour}, 0)`);
@@ -320,7 +320,7 @@ function fireGlow(ctx: Ctx, cx: number, cy: number, r: number, colour = '255, 14
  * Last step: one pass that makes edges crisp (alpha threshold), lifts the lit top and left
  * rims and adds a dark outline around the silhouette.
  */
-function finish(ctx: Ctx, w: number, h: number): void {
+export function finish(ctx: Ctx, w: number, h: number): void {
   const img = ctx.getImageData(0, 0, w, h);
   const d = img.data;
   const solid = new Uint8Array(w * h);
@@ -349,7 +349,7 @@ function finish(ctx: Ctx, w: number, h: number): void {
 }
 
 /** Dark oval under the sprite, drawn behind everything */
-function groundShadow(ctx: Ctx, cx: number, h: number, rx: number, ry: number): void {
+export function groundShadow(ctx: Ctx, cx: number, h: number, rx: number, ry: number): void {
   ctx.save();
   ctx.globalCompositeOperation = 'destination-over';
   for (let y = h - ry; y < h; y++) {

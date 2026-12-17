@@ -81,6 +81,14 @@ export type RoadsideSpriteKind =
   | 'ruinFallenColumn'
   | 'ruinMonolith'
   | 'rubble'
+  // Egypt (Valley of Kings)
+  | 'egyptPyramid'
+  | 'sphinx'
+  | 'templePylon'
+  | 'lotusColumn'
+  | 'anubisShrine'
+  | 'pharaohColossus'
+  | 'papyrus'
   // More tree styles
   | 'royalPalm'
   | 'fanPalm'
