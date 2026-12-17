@@ -11,10 +11,11 @@ import './gallery.css';
 import { buildSpriteAtlas } from '../assets/sprites';
 import { TRAFFIC_PAINTS, type CarSpriteSet } from '../assets/carSprite';
 import { allZoneIds, buildDemoTrack, zoneInfo, type ZoneId } from '../engine/track';
-import { ALL_ROUTES, ROUTE_NAMES } from '../engine/route';
+import { ALL_ROUTES, FINISH_ROUTES, ROUTE_NAMES } from '../engine/route';
+import { createRouteMap } from '../engine/routeMap';
 import type { RoadsideSpriteKind, RouteId, SpriteAtlas } from '../types';
 
-type Page = { kind: 'biome'; zone: ZoneId } | { kind: 'cars' } | { kind: 'shared' } | { kind: 'props' };
+type Page = { kind: 'biome'; zone: ZoneId } | { kind: 'cars' } | { kind: 'shared' } | { kind: 'props' } | { kind: 'screens' };
 
 interface BiomeUse {
   zone: ZoneId;
@@ -300,6 +301,25 @@ function sharedPage(main: HTMLElement): void {
   );
 }
 
+/** Full-screen art: the route map that will sit over the game before the race */
+function screensPage(main: HTMLElement): void {
+  header(
+    main,
+    'SCREENS',
+    'screens',
+    'Full-screen overlays (960×540, the game screen). The route map shows the whole branching course; below it, how it looks with each finish chosen.',
+  );
+  const track = buildDemoTrack();
+  section(main, 'ROUTE MAP', [{ ref: 'screen.routeMap', image: createRouteMap(track, atlas) }]);
+  section(
+    main,
+    'ROUTE MAP: EACH FINISH CHOSEN',
+    FINISH_ROUTES.map((id) => ({ ref: `screen.routeMap.${id}`, image: createRouteMap(track, atlas, id), meta: ROUTE_NAMES[id] })),
+    undefined,
+    0.5,
+  );
+}
+
 function propsPage(main: HTMLElement): void {
   const used = new Set<RoadsideSpriteKind>();
   for (const b of biomes) for (const k of b.kinds.keys()) used.add(k);
@@ -329,6 +349,7 @@ function parseHash(): { page: Page; ref?: string } {
   if (params.has('cars')) return { page: { kind: 'cars' }, ref };
   if (params.has('shared')) return { page: { kind: 'shared' }, ref };
   if (params.has('props')) return { page: { kind: 'props' }, ref };
+  if (params.has('screens')) return { page: { kind: 'screens' }, ref };
   return { page: { kind: 'biome', zone: biomes[0].zone }, ref };
 }
 
@@ -358,6 +379,7 @@ function nav(current: Page): HTMLElement {
   link({ kind: 'cars' }, 'Car models');
   link({ kind: 'shared' }, 'Sky, road & pickups');
   link({ kind: 'props' }, 'Every prop');
+  link({ kind: 'screens' }, 'Screens');
   return n;
 }
 
@@ -371,6 +393,7 @@ function render(): void {
   if (page.kind === 'biome') biomePage(main, biomes.find((b) => b.zone === page.zone)!);
   else if (page.kind === 'cars') carsPage(main);
   else if (page.kind === 'shared') sharedPage(main);
+  else if (page.kind === 'screens') screensPage(main);
   else propsPage(main);
   window.scrollTo(0, scrollY);
   if (ref) {
