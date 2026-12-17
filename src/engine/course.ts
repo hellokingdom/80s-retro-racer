@@ -9,7 +9,7 @@ import type { ZoneId } from './track';
  *   START -> shared road -> FORK -+- forest -> FORK -+- ancient ruins  -> FINISH
  *                                 |                  '- deep forest    -> FINISH
  *                                 '- beach  -> FORK -+- neon city      -> FINISH
- *                                                    '- coast highway -> FORK -+- desert highway -> FINISH
+ *                                                    '- coast highway -> FORK -+- autumn roads   -> FINISH
  *                                                                              '- surf coast     -> FINISH
  *
  * Every number here is fixed, so the road is identical on every run. Roadside scenery
@@ -56,7 +56,7 @@ export interface ForkStep {
 /**
  * Every road forks three times before it finishes, so there are eight finishes.
  * main: forest or beach. forest: ancient ruins or deep forest. beach: neon city or the coast
- * highway. shore (on the coast highway): desert or surf coast. ruins: lost temple or autumn
+ * highway. shore (on the coast highway): autumn roads or surf coast. ruins: lost temple or desert
  * roads. woods: misty hollow or cypress ridge. neon: downtown or the causeway.
  */
 export type ForkKind = 'main' | 'forest' | 'beach' | 'shore' | 'ruins' | 'woods' | 'neon';
@@ -165,7 +165,7 @@ const HAND_COURSE: CourseLayoutSteps = {
     s('ancientRuins', 25, 60, 25, 3.4, -14),
     s('ancientRuins', 30, 80, 30, -2.8, 8),
     s('ancientRuins', 30, 60, 30, 0, 4), // straight lead-in to the fork
-    { type: 'fork', kind: 'ruins' }, // LOST TEMPLE or AUTUMN ROADS
+    { type: 'fork', kind: 'ruins' }, // LOST TEMPLE or DESERT HIGHWAY
   ],
 
   // Ruins, left: the temple itself (~1,000 to the finish)
@@ -178,7 +178,7 @@ const HAND_COURSE: CourseLayoutSteps = {
     { type: 'finish', zone: 'egyptValley', lead: 120, runoff: 420 },
   ],
 
-  // Ruins, right: out through the autumn trees (~1,000 to the finish)
+  // Coast highway, left: inland through the autumn trees (~1,000 to the finish)
   autumn: [
     s('autumnRoad', 30, 80, 30, -2.4, 8),
     s('autumnRoad', 30, 80, 30, 2.8, -8),
@@ -274,10 +274,10 @@ const HAND_COURSE: CourseLayoutSteps = {
     s('coastHighway', 30, 80, 30, 3.0, -8),
     s('coastHighway', 30, 80, 30, -2.4, 6),
     s('coastHighway', 30, 60, 30, 0, -4), // straight lead-in to the fork
-    { type: 'fork', kind: 'shore' }, // DESERT or SURF COAST
+    { type: 'fork', kind: 'shore' }, // AUTUMN ROADS or SURF COAST
   ],
 
-  // Coast highway, left: inland into the desert (~1,000 to the finish)
+  // Ruins, right: out of the ruins into the desert (~1,000 to the finish)
   desert: [
     s('desert', 30, 80, 30, 2.4, 6),
     s('desert', 30, 80, 30, -2.2, -6),

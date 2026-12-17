@@ -6,8 +6,8 @@ export const ROUTE_TREE: Partial<Record<RouteId, { left: RouteId; right: RouteId
   trunk: { left: 'forest', right: 'beach' },
   forest: { left: 'ruins', right: 'woods' },
   beach: { left: 'neon', right: 'coast' },
-  coast: { left: 'desert', right: 'surf' },
-  ruins: { left: 'temple', right: 'autumn' },
+  coast: { left: 'autumn', right: 'surf' },
+  ruins: { left: 'temple', right: 'desert' },
   woods: { left: 'mist', right: 'canyon' },
   neon: { left: 'downtown', right: 'causeway' },
 };
@@ -15,7 +15,7 @@ export const ROUTE_TREE: Partial<Record<RouteId, { left: RouteId; right: RouteId
 /** Every route, parents before children */
 export const ALL_ROUTES: RouteId[] = [
   'trunk', 'forest', 'beach', 'ruins', 'woods', 'neon', 'coast',
-  'temple', 'autumn', 'mist', 'canyon', 'downtown', 'causeway', 'desert', 'surf',
+  'temple', 'desert', 'mist', 'canyon', 'downtown', 'causeway', 'autumn', 'surf',
 ];
 
 /**
@@ -33,11 +33,11 @@ export function roadDifficulty(id: RouteId): RoadDifficulty {
 }
 
 /** Routes that end in a finish line */
-export const FINISH_ROUTES: RouteId[] = ['temple', 'autumn', 'mist', 'canyon', 'downtown', 'causeway', 'desert', 'surf'];
+export const FINISH_ROUTES: RouteId[] = ['temple', 'desert', 'mist', 'canyon', 'downtown', 'causeway', 'autumn', 'surf'];
 
 /** Name shown on the results card */
 export const ROUTE_NAMES: Record<RouteId, string> = {
-  trunk: 'SHARED ROAD',
+  trunk: 'MIAMI STRIP',
   forest: 'FOREST',
   beach: 'BEACH',
   ruins: 'ANCIENT RUINS',

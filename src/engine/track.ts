@@ -697,13 +697,15 @@ class TrackBuilder {
           ? { kind: r < 0.5 ? 'bush' : 'dryShrub', offset: 0, scale: 1 }
           : { kind: 'beachUmbrella', offset: 0, scale: 1.1 };
       case 'ruinsFork':
-        return side < 0 ? { kind: 'ruinFallenColumn', offset: 0, scale: 1.1 } : { kind: 'rubble', offset: 0, scale: 1.1 };
+        // Left to the temple, right out into the desert
+        return side < 0 ? { kind: 'ruinFallenColumn', offset: 0, scale: 1.1 } : { kind: 'dryShrub', offset: 0, scale: 1.1 };
       case 'woodsFork':
       case 'neonFork':
         return { kind: 'bush', offset: 0, scale: 1.05 };
       case 'shoreFork':
+        // Left inland through the autumn trees, right down to the surf
         return side < 0
-          ? { kind: 'dryShrub', offset: 0, scale: 1.1 }
+          ? { kind: 'bush', offset: 0, scale: 1.1 }
           : { kind: r < 0.6 ? 'beachUmbrella' : 'surfboards', offset: 0, scale: 1 };
       default:
         return { kind: 'bush', offset: 0, scale: 1 };

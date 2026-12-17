@@ -337,9 +337,7 @@ export function createRouteMap(track: Track, sprites: SpriteAtlas, highlight?: R
     drawArcadeText(ctx, `STAGE ${d + 1}`, p[0], p[1], 'purple', 0.6, 'center');
   }
 
-  // Title, and the chosen route's forks
-  drawArcadeText(ctx, 'SELECT YOUR ROUTE', SCREEN_WIDTH / 2, 18, 'gold', 1.6, 'center');
-  drawArcadeText(ctx, 'AT EACH FORK: LEFT IS EASY  ·  RIGHT IS HARD', SCREEN_WIDTH / 2, 50, 'white', 0.62, 'center');
+  // The chosen route's forks (EASY / HARD are marked on the junctions)
   if (highlight) {
     const choices = choicesTo(track, highlight).map((c) => c.toUpperCase()).join(' · ');
     drawArcadeText(ctx, `${ROUTE_NAMES[highlight]}: ${choices}`, SCREEN_WIDTH / 2, SCREEN_HEIGHT - 26, 'cyan', 0.75, 'center');

@@ -261,7 +261,7 @@ export function drawCourseMap(
     // Two columns: the shared road and stems, then the four finishes
     const legend: RouteId[] = ['trunk', 'forest', 'beach', 'coast', 'ruins', 'woods', 'neon', 'desert', 'surf'];
     legend.forEach((id, i) => {
-      const text = ROUTE_NAMES[id] === 'SHARED ROAD' ? 'SHARED' : ROUTE_NAMES[id];
+      const text = id === 'trunk' ? 'MIAMI' : ROUTE_NAMES[id];
       const colour = ROUTE_COLOURS[id];
       const col = i < 4 ? 0 : 1;
       const row = i < 4 ? i : i - 4;

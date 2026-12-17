@@ -64,10 +64,11 @@ The course is fixed and written out by hand in `src/engine/course.ts`. Edit that
 - **OutRun-style branching:** The road forks up to three times, so there are five finishes.
   - The shared road runs through Ocean Drive, Palm Canopy, Neon Causeway, Sunset Promenade and Midtown Strip to the first fork: **FOREST** or **BEACH**.
   - The forest road passes Blossom Hills and Cypress Ridge to the **FOREST FORK**: **ANCIENT RUINS** or **DEEP FOREST**.
+  - The ruins end at the **RUINS FORK**: **LOST TEMPLE** or **DESERT HIGHWAY** (saguaros, Joshua trees and red-rock mesas).
   - Past the ruins, the **LOST TEMPLE** route runs through the **Valley of Kings**: an avenue of painted papyrus columns, Anubis shrines, pharaoh colossi and obelisks, the sphinx, temple gateways, and pyramids with gilded capstones on the skyline.
   - Past the Deep Forest, the **MISTY HOLLOW** route runs through the Lake District: **Patterdale** (Ullswater on the left behind a dry-stone wall, fields behind walls and post and rail fences, oaks and birches, Herdwick sheep, bracken, waterfalls off the fellside) and up **Kirkstone Pass** (walls on both kerbs, crags close to the road, waterfalls down the gullies, the Kirkstone Pass Inn near the top, and the fells all round).
   - The beach road passes Miami Beach (open sand, umbrellas, lifeguard towers, sailboats) and the Boardwalk to the **COAST FORK**: **NEON CITY** or **COAST HIGHWAY**.
-  - The Coast Highway runs right along the sea to the **SHORE FORK**: **DESERT HIGHWAY** or **SURF COAST** (beach huts, tiki bars, surfboards, volleyball nets, a lighthouse).
+  - The Coast Highway runs right along the sea to the **SHORE FORK**: **AUTUMN ROADS** (inland through the autumn trees) or **SURF COAST** (beach huts, tiki bars, surfboards, volleyball nets, a lighthouse).
   - At each fork, steer onto the left or right road. Each side shows a taste of where it goes, with signs overhead. Fork areas keep low scenery near the road, and each new road starts clear on the side facing the other road.
 - Each of the five routes ends at a FINISH banner. Your time is shown, then press `Enter` to race again.
 - Course maps are hidden for now.
