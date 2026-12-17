@@ -202,12 +202,12 @@ const HAND_COURSE: CourseLayoutSteps = {
 
   // Woods, left: deeper into the mist (~1,000 to the finish)
   mist: [
-    s('blossomHills', 30, 80, 30, -2.8, 8),
-    s('blossomHills', 30, 70, 30, 2.6, -10),
-    s('blossomHills', 30, 100, 30, 0, 0),
-    s('blossomHills', 30, 80, 30, -2.4, 6),
-    s('blossomHills', 30, 80, 30, 3.0, -4),
-    { type: 'finish', zone: 'blossomHills', lead: 120, runoff: 420 },
+    s('patterdale', 30, 80, 30, -2.8, 8),
+    s('patterdale', 30, 70, 30, 2.6, -10),
+    s('patterdale', 30, 100, 30, 0, 0),
+    s('kirkstonePass', 30, 80, 30, -2.4, 6),
+    s('kirkstonePass', 30, 80, 30, 3.0, -4),
+    { type: 'finish', zone: 'kirkstonePass', lead: 120, runoff: 420 },
   ],
 
   // Woods, right: up onto the cypress ridge (~1,000 to the finish)

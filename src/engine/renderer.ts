@@ -438,6 +438,13 @@ const KIND_SCALE: Partial<Record<string, number>> = {
   sphinx: 1.3,
   templePylon: 1.4,
   pharaohColossus: 1.2,
+  // Lake District: fells are landforms on the skyline, the inn a real two-storey building,
+  // sheep and bracken at life size
+  fell: 2.1,
+  kirkstoneInn: 1.35,
+  waterfall: 1.3,
+  herdwick: 0.55,
+  bracken: 0.7,
 }
 const TREE_KINDS: ReadonlySet<string> = new Set([
   'palmLeftUpright',

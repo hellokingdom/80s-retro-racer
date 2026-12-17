@@ -131,7 +131,7 @@ const ROUTE_ZONES: Record<Exclude<RouteId, 'trunk'>, ZoneId[]> = {
   desert: ['desert'],
   temple: ['egyptValley'],
   autumn: ['autumnRoad'],
-  mist: ['blossomHills'],
+  mist: ['patterdale', 'kirkstonePass'],
   canyon: ['cypressCanyon'],
   downtown: ['midtownStrip'],
   causeway: ['neonCorridor'],

@@ -89,6 +89,15 @@ export type RoadsideSpriteKind =
   | 'anubisShrine'
   | 'pharaohColossus'
   | 'papyrus'
+  // Lake District (Patterdale, Kirkstone Pass)
+  | 'drystoneWall'
+  | 'woodenFence'
+  | 'crag'
+  | 'waterfall'
+  | 'fell'
+  | 'kirkstoneInn'
+  | 'herdwick'
+  | 'bracken'
   // More tree styles
   | 'royalPalm'
   | 'fanPalm'

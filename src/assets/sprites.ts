@@ -15,6 +15,16 @@ import {
   createSphinxSprite,
   createTemplePylonSprite,
 } from './sprites/egypt';
+import {
+  createBrackenSprite,
+  createCragSprite,
+  createDrystoneWallSprite,
+  createFellSprite,
+  createHerdwickSprite,
+  createKirkstoneInnSprite,
+  createWaterfallSprite,
+  createWoodenFenceSprite,
+} from './sprites/lakes';
 import { createBeachHutSprite, createBeachUmbrellaSprite, createLifeguardTowerSprite, createSurfboardsSprite, createTikiBarSprite, createVolleyballNetSprite } from './sprites/beach';
 import { NEON_TOWER_COLOURS, NEON_TOWER_STYLES, createColumnSprite, createForkGantrySprite, createNeonSignSprite, createNeonTowerSprite, createStreetLightSprite } from './sprites/city';
 import { createObeliskSprite, createRubbleSprite, createRuinArchSprite, createRuinBrazierSprite, createRuinColumnSprite, createRuinFallenColumnSprite, createRuinMonolithSprite, createRuinPyramidSprite, createRuinStatueSprite, createRuinTempleSprite, createRuinWallSprite } from './sprites/ruins';
@@ -510,6 +520,7 @@ const PROP_TINTS: Partial<Record<RoadsideSpriteKind, Tint[]>> = {
   ruinFallenColumn: STONE_TINTS, ruinMonolith: STONE_TINTS,
   egyptPyramid: SAND_TINTS, sphinx: STONE_TINTS, templePylon: STONE_TINTS, lotusColumn: STONE_TINTS,
   pharaohColossus: STONE_TINTS, papyrus: TREE_TINTS,
+  drystoneWall: STONE_TINTS, crag: STONE_TINTS, fell: GREEN_SHADES, bracken: AUTUMN_TINTS,
   beachHutPink: BRIGHT_TINTS, beachHutMint: BRIGHT_TINTS, tikiBar: BRIGHT_TINTS,
   beachUmbrella: BRIGHT_TINTS, surfboards: BRIGHT_TINTS, volleyballNet: BRIGHT_TINTS,
   lifeguardTower: BRIGHT_TINTS, billboardTurbo: BRIGHT_TINTS, billboardSynth: BRIGHT_TINTS,
@@ -2073,6 +2084,14 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
     anubisShrine: createAnubisShrineSprite(),
     pharaohColossus: createPharaohColossusSprite(),
     papyrus: createPapyrusSprite(),
+    drystoneWall: createDrystoneWallSprite(),
+    woodenFence: createWoodenFenceSprite(),
+    crag: createCragSprite(),
+    waterfall: createWaterfallSprite(),
+    fell: createFellSprite(),
+    kirkstoneInn: createKirkstoneInnSprite(),
+    herdwick: createHerdwickSprite(),
+    bracken: createBrackenSprite(),
     royalPalm: createRoyalPalmSprite(),
     fanPalm: createFanPalmSprite(),
     joshuaTree: createJoshuaTreeSprite(),

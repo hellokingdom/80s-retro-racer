@@ -40,7 +40,9 @@ export type ZoneId =
   | 'boardwalk'
   | 'coastHighway'
   | 'surfBeach'
-  | 'egyptValley';
+  | 'egyptValley'
+  | 'patterdale'
+  | 'kirkstonePass';
 
 interface ZoneStyle {
   id: ZoneId;
@@ -200,6 +202,21 @@ const ZONES: Record<ZoneId, ZoneStyle> = {
     grassLight: '#d79a55',
     grassDark: '#c88a47',
   },
+  patterdale: {
+    id: 'patterdale',
+    name: 'PATTERDALE',
+    grassLight: '#3f6b3a',
+    grassDark: '#345c30',
+    // Ullswater on the left
+    waterSide: -1,
+    waterEdge: 3.4,
+  },
+  kirkstonePass: {
+    id: 'kirkstonePass',
+    name: 'KIRKSTONE PASS',
+    grassLight: '#5d6b47',
+    grassDark: '#515e3e',
+  },
   egyptValley: {
     id: 'egyptValley',
     name: 'VALLEY OF KINGS',
@@ -306,6 +323,10 @@ const FAR_SEA_EDGE = 18;
 /** Props low enough to keep right from the start of a new area */
 const LOW_PROPS = new Set<RoadsideSpriteKind>([
   'bush',
+  'drystoneWall',
+  'woodenFence',
+  'herdwick',
+  'bracken',
   'dryShrub',
   'rubble',
   'ruinFallenColumn',
@@ -1065,6 +1086,87 @@ class TrackBuilder {
         break;
       }
 
+      case 'patterdale': {
+        // Patterdale by Ullswater: the lake on the left behind a dry-stone wall, fields on the
+        // right behind walls and post and rail fences, oaks and birches, Herdwicks grazing,
+        // bracken, a waterfall coming off the fellside, and the fells all round
+        for (let i = start; i < end; i++) {
+          const local = i - start;
+          // Lakeside wall all the way along (a piece every segment, so it runs unbroken)
+          this.addSprite(i, { kind: 'drystoneWall', offset: -1.45, scale: 1.15 });
+          // Field side: stretches of wall, then fence
+          const fence = Math.floor(local / 40) % 2 === 1;
+          this.addSprite(i, { kind: fence ? 'woodenFence' : 'drystoneWall', offset: 1.45, scale: 1.15 });
+          // Trees: oaks (umbrella pines read as oaks), birches and the odd pine
+          if (local % 5 === 2) {
+            const r = rand(i * 2.3);
+            const kind: RoadsideSpriteKind = r < 0.45 ? 'umbrellaPine' : r < 0.8 ? 'birch' : 'pine';
+            this.addSprite(i, { kind, offset: 2.2 + rand(i * 2.9) * 1.6, scale: 1.2 + rand(i * 3.1) * 0.4 });
+          }
+          if (local % 11 === 6) {
+            this.addSprite(i, { kind: 'birch', offset: -(2.1 + rand(i * 3.7) * 0.6), scale: 1.15 });
+          }
+          // Sheep in the fields, bracken on the verges
+          if (local % 9 === 3) this.addSprite(i, { kind: 'herdwick', offset: 1.9 + rand(i * 4.3) * 1.6, scale: 1 });
+          if (local % 4 === 1) {
+            const side: -1 | 1 = rand(i * 5.1) < 0.5 ? -1 : 1;
+            this.addSprite(i, { kind: 'bracken', offset: side * (1.62 + rand(i * 5.7) * 0.5), scale: 1 });
+          }
+          // A waterfall off the fellside now and then, crags above the fields
+          if (local % 48 === 20) this.addSprite(i, { kind: 'waterfall', offset: 3.6 + rand(i * 6.3) * 1.2, scale: 1.4 });
+          if (local % 16 === 10) this.addSprite(i, { kind: 'crag', offset: 3.4 + rand(i * 6.9) * 1.4, scale: 1.3 });
+          // Fells: across the lake and behind the fields
+          if (local % 22 === 5) {
+            const side: -1 | 1 = local % 44 === 5 ? -1 : 1;
+            this.addSprite(i, { kind: 'fell', offset: side * (8 + rand(i * 7.7) * 4), scale: 2.2 + rand(i * 8.3) * 0.8 });
+          }
+        }
+        break;
+      }
+
+      case 'kirkstonePass': {
+        // Kirkstone Pass: the road climbs between crags and scree with dry-stone walls on
+        // both kerbs, waterfalls coming down the gullies, the inn at the top, and the high
+        // fells close on both sides
+        for (let i = start; i < end; i++) {
+          const local = i - start;
+          this.addSprite(i, { kind: 'drystoneWall', offset: -1.45, scale: 1.15 });
+          this.addSprite(i, { kind: 'drystoneWall', offset: 1.45, scale: 1.15 });
+          // Crags close to the road on both sides
+          if (local % 6 === 0) {
+            const side: -1 | 1 = local % 12 === 0 ? -1 : 1;
+            this.addSprite(i, { kind: 'crag', offset: side * (2.2 + rand(i * 2.7) * 1.2), scale: 1.2 + rand(i * 3.3) * 0.6 });
+          }
+          if (local % 8 === 5) {
+            const side: -1 | 1 = rand(i * 3.9) < 0.5 ? -1 : 1;
+            this.addSprite(i, { kind: 'crag', offset: side * (3.8 + rand(i * 4.1) * 1.5), scale: 1.6 + rand(i * 4.7) * 0.5 });
+          }
+          // Bracken and sheep on the rough ground, the odd wind-bent pine
+          if (local % 3 === 1) {
+            const side: -1 | 1 = rand(i * 5.3) < 0.5 ? -1 : 1;
+            this.addSprite(i, { kind: 'bracken', offset: side * (1.62 + rand(i * 5.9) * 0.6), scale: 1 });
+          }
+          if (local % 13 === 7) {
+            const side: -1 | 1 = rand(i * 6.1) < 0.5 ? -1 : 1;
+            this.addSprite(i, { kind: 'herdwick', offset: side * (1.9 + rand(i * 6.7) * 1.2), scale: 1 });
+          }
+          if (local % 17 === 9) this.addSprite(i, { kind: 'pine', offset: -(2.6 + rand(i * 7.3) * 1.2), scale: 1.1 });
+          // Waterfalls down the gullies
+          if (local % 34 === 15) {
+            const side: -1 | 1 = local % 68 === 15 ? 1 : -1;
+            this.addSprite(i, { kind: 'waterfall', offset: side * (3.2 + rand(i * 7.9) * 1), scale: 1.5 });
+          }
+          // The inn near the top of the pass
+          if (local % 140 === 70) this.addSprite(i, { kind: 'kirkstoneInn', offset: 2.6, scale: 1.2 });
+          // High fells close on both sides
+          if (local % 16 === 3) {
+            const side: -1 | 1 = local % 32 === 3 ? -1 : 1;
+            this.addSprite(i, { kind: 'fell', offset: side * (6 + rand(i * 8.9) * 3), scale: 2.4 + rand(i * 9.7) * 0.9 });
+          }
+        }
+        break;
+      }
+
       case 'egyptValley': {
         // Valley of Kings: an avenue of painted papyrus columns along the kerb, Anubis
         // shrines, colossi and obelisks a little back, the sphinx and temple gateways
@@ -1518,6 +1620,8 @@ class TrackBuilder {
       'forkGantry', 'forkGantryForest', 'forkGantryBeach', 'forkGantryShore', 'forkGantryRuins', 'forkGantryWoods', 'forkGantryNeon', 'startBanner', 'finishBanner',
       'chevronLeft', 'chevronRight', 'billboardTurbo', 'billboardSynth', 'billboardBeach', 'column',
       'neonSignArcade', 'neonSignDisco', 'streetLight', 'lighthouse', 'sailboat', 'lifeguardTower',
+      // Walls and fences run beside the road; scattered further back they'd make no sense
+      'drystoneWall', 'woodenFence', 'kirkstoneInn',
     ]);
     const FORK_ZONES = new Set(['THE FORK', 'FOREST FORK', 'COAST FORK', 'SHORE FORK', 'RUINS FORK', 'WOODS FORK', 'NEON FORK']);
     const DEEP_EVERY = 2; // one back-layer prop per this many segments, alternating sides
