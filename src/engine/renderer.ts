@@ -12,6 +12,7 @@ import type { DrawContext, GpuContext } from './pixiContext'
 import { ROAD_BEAT_AHEAD, STRIPE_BUMP_TIME } from './roadBeats'
 import { progressOf } from './traffic'
 import { formatParDelta, parDelta, parFor } from './par'
+import { MAP_CROP, SATNAV, createSatnavFrame, routeMapFor } from './routeMap'
 import musicSelectDeckUrl from '../assets/musicSelectDeck.webp'
 import cockpitPipUrl from '../assets/cockpitPip.png'
 import { CAR_CANVAS_HEIGHT, CAR_CANVAS_WIDTH, yawToFrameIndex } from '../assets/carSprite'
@@ -387,6 +388,136 @@ export function renderFrame(
     }
   }
   renderRaceOverlay(ctx, state)
+  renderStartScreen(ctx, state, track, sprites)
+}
+
+/** Seconds for the map to come in, and to fly off once start is pressed */
+const START_IN = 0.45
+const START_OUT = 0.55
+/** Seconds for a comet to run from the start line to its goal, and between comets */
+const COMET_RUN = 2.2
+const COMET_GAP = 0.32
+const COMET_TRAIL = 22
+const COMET_COLOURS = ['44, 246, 255', '255, 42, 133', '255, 233, 107']
+
+/**
+ * The start screen: the route map on an 80s satnav set into the screen like the other
+ * dashboard screens, with comets of light racing out along every route to the goals, the
+ * song and its par in a status bar, and a flashing PRESS START below. When start is pressed
+ * the screen flashes and the unit drops away as the countdown begins.
+ */
+function renderStartScreen(ctx: DrawContext, state: GameState, track: Track, sprites: SpriteAtlas): void {
+  const screen = state.startScreen
+  const launching = !screen && state.launchAge < START_OUT
+  if (!screen && !launching) return
+  const map = routeMapFor(track, sprites)
+  const frame = createSatnavFrame()
+  const ease = (t: number): number => 1 - Math.pow(1 - clamp(t, 0, 1), 3)
+  const inT = screen ? ease(screen.age / START_IN) : 1
+  const outT = launching ? clamp(state.launchAge / START_OUT, 0, 1) : 0
+  const alpha = screen ? inT : 1 - outT
+  const t = screen ? screen.age : 0
+
+  // The unit: centred, sliding down into place, dropping away on launch
+  const ux = Math.round((SCREEN_WIDTH - SATNAV.w) / 2)
+  const uy = Math.round(38 - (1 - inT) * 40 + outT * outT * 120)
+  const sc = SATNAV.screen
+  const sx = ux + sc.x
+  const sy = uy + sc.y
+  // Status bar across the top of the satnav screen, the map below it
+  const barH = 30
+  const mapScale = Math.min(sc.w / MAP_CROP.w, (sc.h - barH) / MAP_CROP.h)
+  const mw = Math.round(MAP_CROP.w * mapScale)
+  const mh = Math.round(MAP_CROP.h * mapScale)
+  const mx = sx + Math.round((sc.w - mw) / 2)
+  const my = sy + barH + Math.round((sc.h - barH - mh) / 2)
+
+  ctx.save()
+  ctx.globalAlpha = alpha
+  // Dim the grid a little behind it, and a drop shadow under the unit
+  ctx.fillStyle = 'rgba(6, 3, 16, 0.35)'
+  ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+  // (two overlapping rectangles, so the shadow's corners round off like the case's)
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.32)'
+  ctx.fillRect(ux + 30, uy + 14, SATNAV.w - 44, SATNAV.h - 2)
+  ctx.fillRect(ux + 14, uy + 30, SATNAV.w - 12, SATNAV.h - 34)
+  // The satnav screen: the map's own night sky, then the course
+  ctx.fillStyle = '#0d0526'
+  ctx.fillRect(sx, sy, sc.w, sc.h)
+  ctx.drawImage(map.canvas, MAP_CROP.x, MAP_CROP.y, MAP_CROP.w, MAP_CROP.h, mx, my, mw, mh)
+
+  // Comets: a light runs out along each route in turn, from START to its GOAL
+  if (screen) {
+    const routes = Object.values(map.paths)
+    const at = (p: [number, number]): [number, number] => [mx + (p[0] - MAP_CROP.x) * mapScale, my + (p[1] - MAP_CROP.y) * mapScale]
+    routes.forEach((pts, i) => {
+      if (!pts || pts.length < 2) return
+      const cycle = routes.length * COMET_GAP + COMET_RUN
+      const local = (t - i * COMET_GAP) % cycle
+      if (local < 0 || local > COMET_RUN) return
+      const head = Math.floor((local / COMET_RUN) * (pts.length - 1))
+      const colour = COMET_COLOURS[i % COMET_COLOURS.length]
+      // Tail first, thinning and fading behind the head
+      for (let k = COMET_TRAIL - 1; k >= 1; k--) {
+        const raw = pts[head - k]
+        if (!raw) continue
+        const p = at(raw)
+        const fade = 1 - k / COMET_TRAIL
+        const size = 2 + fade * 3
+        ctx.fillStyle = `rgba(${colour}, ${(0.85 * fade * alpha).toFixed(3)})`
+        ctx.fillRect(Math.round(p[0] - size / 2), Math.round(p[1] - size / 2), Math.round(size), Math.round(size))
+      }
+      // Head: a soft halo, a coloured core and a white-hot centre
+      const p = at(pts[head])
+      for (const [r, a] of [[13, 0.12], [9, 0.22], [6, 0.5]] as const) {
+        ctx.fillStyle = `rgba(${colour}, ${(a * alpha).toFixed(3)})`
+        ctx.fillRect(Math.round(p[0] - r / 2), Math.round(p[1] - r / 2), r, r)
+      }
+      ctx.fillStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`
+      ctx.fillRect(Math.round(p[0] - 1.5), Math.round(p[1] - 1.5), 3, 3)
+    })
+  }
+
+  // Status bar: the song, its artist and par
+  if (screen) {
+    ctx.fillStyle = 'rgba(8, 4, 22, 0.85)'
+    ctx.fillRect(sx, sy, sc.w, barH)
+    ctx.fillStyle = 'rgba(44, 246, 255, 0.55)'
+    ctx.fillRect(sx, sy + barH - 1, sc.w, 1)
+    const song = `♫ ${screen.title}`.toUpperCase()
+    const songText = song.length > 34 ? song.slice(0, 33) + '…' : song
+    drawArcadeText(ctx, songText, sx + 12, sy + 7, 'gold', 0.8, 'left')
+    const right = [screen.artist.toUpperCase().slice(0, 22), screen.par !== null ? `PAR ${formatRaceTime(screen.par).slice(0, 5)}` : '']
+      .filter(Boolean)
+      .join('  ·  ')
+    drawArcadeText(ctx, right, sx + sc.w - 12, sy + 9, 'cyan', 0.62, 'right')
+  }
+
+  // The unit itself on top (its screen window is see-through)
+  ctx.drawImage(frame, ux, uy)
+  ctx.restore()
+
+  if (screen) {
+    // PRESS START below the unit: flashing, with arrows sliding in towards it
+    const y = uy + SATNAV.h + 12
+    const label = state.touchControls ? 'TAP TO START' : 'PRESS A OR ENTER TO START'
+    const on = Math.floor(t * 3.2) % 2 === 0
+    const w = measureArcadeText(label, 1.1)
+    ctx.globalAlpha = inT
+    ctx.fillStyle = 'rgba(10, 6, 24, 0.8)'
+    ctx.fillRect(SCREEN_WIDTH / 2 - w / 2 - 64, y - 8, w + 128, 34)
+    if (on || t < START_IN) drawArcadeText(ctx, label, SCREEN_WIDTH / 2, y, Math.floor(t * 1.6) % 2 === 0 ? 'gold' : 'pink', 1.1, 'center')
+    const slide = (t * 40) % 24
+    drawArcadeText(ctx, '▶▶', SCREEN_WIDTH / 2 - w / 2 - 50 + slide * 0.5, y, 'cyan', 0.9, 'left')
+    drawArcadeText(ctx, '◀◀', SCREEN_WIDTH / 2 + w / 2 + 50 - slide * 0.5, y, 'cyan', 0.9, 'right')
+    ctx.globalAlpha = 1
+  }
+
+  // Launch: a white flash as the unit drops away
+  if (launching) {
+    ctx.fillStyle = `rgba(255, 255, 255, ${(0.75 * Math.pow(1 - outT, 2)).toFixed(3)})`
+    ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+  }
 }
 
 /** Course map (countdown / M key) and the corner minimap. Hidden for now. */

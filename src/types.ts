@@ -483,6 +483,13 @@ export interface GameState {
   /** Split against par at the last fork you passed (seconds, negative = ahead), and how long ago */
   parSplit: number | null;
   parSplitAge: number;
+  /**
+   * The start screen: after picking a song (or the built-in track) the route map waits on
+   * the grid until you press A / Enter / tap. The countdown and the music start then.
+   */
+  startScreen: { age: number; title: string; artist: string; par: number | null } | null;
+  /** Seconds since the start screen was dismissed (the map flies off), 99 when not */
+  launchAge: number;
   /** Completed runs; autopilot alternates forest / beach on this */
   runCount: number;
   /** Full-screen course map toggle */

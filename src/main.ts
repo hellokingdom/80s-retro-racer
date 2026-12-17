@@ -91,6 +91,8 @@ import { clamp } from './engine/projection';
 import { renderFrame } from './engine/renderer';
 import { PixiContext } from './engine/pixiContext';
 import { generateCourse } from './engine/courseGen';
+import { routeMapFor } from './engine/routeMap';
+import type { LibraryTrack } from './spotify/library';
 import { buildDemoTrack, buildTrack, setParFinish } from './engine/track';
 import type { GameState, InputState, RouteId, SpriteAtlas, Track } from './types';
 
@@ -209,6 +211,8 @@ async function bootstrap(): Promise<void> {
     parResult: null,
     parSplit: null,
     parSplitAge: 99,
+    startScreen: null,
+    launchAge: 99,
     runCount: 0,
     showMap: false,
     sceneryBounce: false,
@@ -259,6 +263,12 @@ async function bootstrap(): Promise<void> {
   const spotifyReady = spotify.start();
   const musicSelect = new MusicSelect();
   const localMusic = new LocalTrackPlayer();
+  /** The Spotify song picked, waiting on the start screen to be played */
+  let pendingSong: LibraryTrack | null = null;
+  /** Start pressed and the song is being started (Spotify takes a moment) */
+  let starting = false;
+  /** A song's course is being built (tempo lookup, par driver) */
+  let buildingCourse = false;
   let lastCountdownSpoken = 0;
   let launchCalloutDone = false;
   let forkWarnedRoute: RouteId | null = null;
@@ -279,9 +289,9 @@ async function bootstrap(): Promise<void> {
   /** Plays the selected song on your Spotify app, then starts the countdown */
   const confirmMusic = async (): Promise<void> => {
     const picked = musicSelect.selectedTrack;
-    if (!picked || !(await musicSelect.confirm()) || state.phase !== 'select') return;
+    if (!picked || state.phase !== 'select' || buildingCourse) return;
+    buildingCourse = true;
     localMusic.stop();
-    spotify.expect(picked);
 
     // Build this song's course: as long as the song, shaped by its tempo and mood
     const features = await fetchTempo(picked.id).catch(() => null);
@@ -306,8 +316,50 @@ async function bootstrap(): Promise<void> {
         if (tempoTrackId === picked.id) clock.setSong(tempo?.bpm ?? null);
       })
       .catch(() => {});
+    buildingCourse = false;
+    if (state.phase !== 'select') return;
+    // The song starts playing when you press start (so none of it is lost to the map)
+    pendingSong = picked;
+    showStartScreen(picked.title, picked.artist);
+  };
+
+  /** The route map over the grid, waiting for start */
+  const showStartScreen = (title: string, artist: string): void => {
+    resetToGrid(state);
+    state.traffic = spawnTraffic(track);
+    routeMapFor(track, sprites); // draw it now rather than on the first frame
+    const par = track.par ? Math.min(...Object.values(track.par.seconds).filter((v): v is number => v !== undefined)) : null;
+    state.startScreen = { age: 0, title, artist, par: Number.isFinite(par) ? par : null };
     state.phase = 'countdown';
     state.phaseTime = 0;
+  };
+
+  /**
+   * Start pressed on the start screen: the song starts (Spotify, or the built-in track) and
+   * the countdown runs. If Spotify can't play the song, back to the music list, which says why.
+   */
+  const startRace = async (): Promise<void> => {
+    if (!state.startScreen || starting) return;
+    starting = true;
+    const song = pendingSong;
+    if (song) {
+      const ok = await musicSelect.confirm();
+      if (!ok) {
+        starting = false;
+        state.startScreen = null;
+        state.phase = 'select';
+        return;
+      }
+      spotify.expect(song);
+    } else {
+      localMusic.start();
+    }
+    starting = false;
+    pendingSong = null;
+    state.startScreen = null;
+    state.launchAge = 0;
+    state.phaseTime = 0;
+    if (sfxEnabled) playTierUpSfx(false);
   };
   const showHint = (text: string): void => {
     state.music.hint = text;
@@ -353,12 +405,18 @@ async function bootstrap(): Promise<void> {
       resetToGrid(state);
       state.traffic = spawnTraffic(track);
     }
-    localMusic.start();
     tempoTrackId = localMusic.id;
     clock.setSong(localMusic.bpm);
-    state.phase = 'countdown';
-    state.phaseTime = 0;
+    pendingSong = null;
+    showStartScreen(localMusic.title, localMusic.artist);
   };
+
+  // Tap or click anywhere on the start screen (not on a button) to start
+  window.addEventListener('pointerdown', (event) => {
+    if (!state.startScreen) return;
+    if ((event.target as Element | null)?.closest('button, a, input, .options-screen, .guide')) return;
+    void startRace();
+  });
 
   const touchRoot = document.querySelector<HTMLElement>('.touch-controls');
   let optionsScreen: OptionsScreen | null = null;
@@ -640,6 +698,10 @@ async function bootstrap(): Promise<void> {
       }
     },
     onRestart: () => {
+      if (state.startScreen) {
+        void startRace();
+        return;
+      }
       if (state.phase === 'options') {
         optionsScreen?.confirm();
         return;
@@ -671,6 +733,12 @@ async function bootstrap(): Promise<void> {
       if (state.phase === 'options') optionsScreen?.toggleSelected();
     },
     onBack: () => {
+      // B / Esc on the start screen: back to the music list (Spotify songs)
+      if (state.startScreen && pendingSong) {
+        pendingSong = null;
+        toGrid(true);
+        return;
+      }
       guide?.hide();
       if (state.phase === 'options') optionsScreen?.back();
       else if (state.phase === 'connect') skipConnect();
@@ -751,7 +819,7 @@ async function bootstrap(): Promise<void> {
     // The controller cursor is always on over the connect screen's buttons
     padUi?.force(state.phase === 'connect', document.querySelector<HTMLElement>('.connect-primary:not(:disabled)'));
     input.pollGamepads(
-      state.phase === 'select' || state.phase === 'options',
+      state.phase === 'select' || state.phase === 'options' || state.startScreen !== null,
       state.phase === 'finished',
       padUi?.active ?? false,
     );
@@ -786,7 +854,7 @@ async function bootstrap(): Promise<void> {
       }
       if (sfxEnabled) {
         // 3 - 2 - 1 countdown voice synced to the on-screen digits
-        if (state.phase === 'countdown') {
+        if (state.phase === 'countdown' && !state.startScreen) {
           const digit = Math.ceil(COUNTDOWN_SECONDS - state.phaseTime);
           if (digit >= 1 && digit <= 3 && digit !== lastCountdownSpoken) {
             lastCountdownSpoken = digit;
@@ -1170,6 +1238,8 @@ function resetToGrid(state: GameState): void {
   state.parResult = null;
   state.parSplit = null;
   state.parSplitAge = 99;
+  state.startScreen = null;
+  state.launchAge = 99;
   state.skyProgress = 0;
   resetScore(state);
 }
@@ -1216,6 +1286,12 @@ function stepSimulation(
 ): void {
   state.time += dt;
   state.parSplitAge += dt;
+  state.launchAge += dt;
+  // On the start screen the grid waits: the countdown starts when you press start
+  if (state.startScreen) {
+    state.startScreen.age += dt;
+    state.phaseTime = -dt;
+  }
   state.phaseTime += dt;
   state.driftBackfireAge += dt;
   state.nearMissAge += dt;
