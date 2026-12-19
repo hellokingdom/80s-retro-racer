@@ -3918,7 +3918,9 @@ function renderBranchProgress(ctx: DrawContext, state: GameState, track: Track):
       : 'cyan'
   drawArcadeText(ctx, timeText, barX + barW + gap, barY - 1, timePal, timeScale, 'left')
 
-  // Row 2: upcoming branch destinations (left = easy, right = hard) or FINISH on final leg
+  // Row 2: upcoming branch destinations (left = easy, right = hard) or FINISH on final leg.
+  // Commented out for now to keep the HUD minimal — uncomment to bring the route choices back.
+  /*
   const optY = 99
   if (kids) {
     const leftText = `◀ ${ROUTE_NAMES[kids.left]}`
@@ -3959,6 +3961,7 @@ function renderBranchProgress(ctx: DrawContext, state: GameState, track: Track):
     const finPal: HudPalette = etaSec <= 4 && flash ? 'pink' : 'gold'
     drawArcadeText(ctx, 'FINISH', cx, optY, finPal, 0.68, 'center')
   }
+  */
 }
 
 /** Approaching a fork: the left road is the easy one, the right road the hard one */
