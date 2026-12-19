@@ -339,15 +339,15 @@ const LOW_PROPS = new Set<RoadsideSpriteKind>([
 ]);
 
 /** Music pickups: segments between notes in a row, notes per row, and gaps between rows */
-const PICKUP_SPACING = 15;
-const PICKUP_ROW_MIN = 5;
-const PICKUP_ROW_MAX = 8;
+const PICKUP_SPACING = 21;
+const PICKUP_ROW_MIN = 4;
+const PICKUP_ROW_MAX = 7;
 const PICKUP_GAP_MIN = 250;
 const PICKUP_GAP_MAX = 400;
 /** Rows only go where the road is this straight (per-segment curve)... */
-const PICKUP_MAX_CURVE = 0.6;
+const PICKUP_MAX_CURVE = 0.65;
 /** ...for this many segments either side of the row too, so rows stay clear of corners */
-const PICKUP_STRAIGHT_PAD = 12;
+const PICKUP_STRAIGHT_PAD = 10;
 /** Where a row doesn't fit, look again this many segments on */
 const PICKUP_RETRY_STEP = 10;
 /** Lane positions for rows (road half-widths from the centre) */

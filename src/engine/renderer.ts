@@ -149,18 +149,41 @@ export function renderFrame(
     maxY: number
   }
 
+  // The road not being followed stays visible: ahead of the junction while approaching a
+  // fork, and trailing off to the side for a while after you've committed
+  const kids = track.children[state.routeId]
+  let junctionN = Infinity
+  let altId: RouteId | null = null
+  if (kids && segments.length - baseIndex < DRAW_DISTANCE) {
+    junctionN = segments.length - baseIndex
+    altId = state.forkChoice === 'left' ? kids.right : kids.left
+  } else if (track.parent[state.routeId] && baseIndex < ALT_TRAIL_LENGTH) {
+    junctionN = -baseIndex
+    altId = siblingOf(track, state.routeId)
+  }
+  const hasAlt = Boolean(altId && junctionN < DRAW_DISTANCE)
+
+  interface VisibleSlice {
+    seg: RoadSegment
+    n: number
+    clipY: number
+  }
+
   /**
-   * Projects and paints one road strand near-to-far, hiding anything behind hills.
-   * `centreOf` gives the screen-space road-centre offsets at the near/far edge of the
-   * segment; by default they come from accumulating the strand's own curves.
+   * Projects one road strand near-to-far, computing hill clipping (`clipY`) and optionally
+   * painting immediately (fast single-strand path) or collecting slices for far-to-near
+   * interleaved rendering when a fork branch is visible.
    */
-  const walkStrand = (
+  const projectStrand = (
     getSeg: (n: number) => RoadSegment | undefined,
     fromN: number,
     start: Cursor,
-    ground: GroundFill,
+    drawImmediately: boolean,
+    isAlt: boolean,
+    outVisible: VisibleSlice[] | null,
     centreOf?: (n: number, seg: RoadSegment) => [number, number],
     onStep?: (n: number, cursor: Cursor) => void,
+    recordCorridor?: boolean,
   ): void => {
     const cursor = { ...start }
     for (let n = fromN; n < DRAW_DISTANCE; n++) {
@@ -200,7 +223,7 @@ export function renderFrame(
       cursor.curveDx += seg.curve
 
       seg.clip = cursor.maxY
-      entries.push({ seg, n })
+      entries.push({ seg, n, isAlt })
 
       if (
         seg.p1.camera.z <= CAMERA_DEPTH ||
@@ -210,16 +233,16 @@ export function renderFrame(
         continue
       }
 
-      setDistanceFog(ctx, state, seg.p1.camera.z)
-      renderRoadSegmentFromSprite(
-        ctx,
-        seg,
-        cursor.maxY,
-        sprites,
-        ground === 'full'
-          ? 'full'
-          : { side: ground.side, partner: ground.partner(n) },
-      )
+      const clipY = cursor.maxY
+      if (recordCorridor) {
+        recordChosenRoadSpan(seg, clipY)
+      }
+      if (drawImmediately) {
+        setDistanceFog(ctx, state, seg.p1.camera.z)
+        renderRoadSegmentFromSprite(ctx, seg, clipY, sprites)
+      } else if (outVisible) {
+        outVisible.push({ seg, n, clipY })
+      }
       cursor.maxY = seg.p2.screen.y
     }
   }
@@ -235,38 +258,53 @@ export function renderFrame(
 
   // Followed road's curve offset at every distance ahead, so the other branch can be placed relative to it
   const chosenX: number[] = []
-  walkStrand(chosen, 0, startCursor, 'full', undefined, (n, cursor) => {
-    chosenX[n] = cursor.curveX
-    chosenX[n + 1] = cursor.curveX + cursor.curveDx
-  })
+  if (!hasAlt) {
+    // Fast single-strand path: no fork branch in view
+    projectStrand(chosen, 0, startCursor, true, false, null, undefined, (n, cursor) => {
+      chosenX[n] = cursor.curveX
+      chosenX[n + 1] = cursor.curveX + cursor.curveDx
+    })
+  } else {
+    // Fork branch visible: project both strands, record the chosen road's screen corridor,
+    // and paint both strands strictly far-to-near so nearer chosen road and chosen asphalt
+    // are never painted over by an elevated or curving unchosen branch.
+    chosenRoadLeft.fill(Infinity)
+    chosenRoadRight.fill(-Infinity)
 
-  // The road not being followed stays visible: ahead of the junction while approaching a
-  // fork, and trailing off to the side for a while after you've committed
-  const kids = track.children[state.routeId]
-  let junctionN = Infinity
-  let altId: RouteId | null = null
-  if (kids && segments.length - baseIndex < DRAW_DISTANCE) {
-    junctionN = segments.length - baseIndex
-    altId = state.forkChoice === 'left' ? kids.right : kids.left
-  } else if (track.parent[state.routeId] && baseIndex < ALT_TRAIL_LENGTH) {
-    junctionN = -baseIndex
-    altId = siblingOf(track, state.routeId)
-  }
+    const chosenVisible: VisibleSlice[] = []
+    const chosenClipAt: number[] = []
+    projectStrand(
+      chosen,
+      0,
+      startCursor,
+      false,
+      false,
+      chosenVisible,
+      undefined,
+      (n, cursor) => {
+        chosenX[n] = cursor.curveX
+        chosenX[n + 1] = cursor.curveX + cursor.curveDx
+        chosenClipAt[n] = cursor.maxY
+      },
+      true,
+    )
 
-  if (altId && junctionN < DRAW_DISTANCE) {
-    const alt = track.routes[altId].segments
-    const rel = relativeOffsets(track, altId)
-    const altSide = sideOf(track, altId) < 0 ? -1 : 1
+    const alt = track.routes[altId!].segments
+    const rel = relativeOffsets(track, altId!)
+    const altSide: -1 | 1 = sideOf(track, altId!) < 0 ? -1 : 1
     const separation = (k: number): number =>
       2 * FORK_SEPARATION + ALT_DIVERGE * smoothstep(k / ALT_DIVERGE_LENGTH)
     const fromN = Math.max(0, junctionN)
     const sharedCursor: Cursor = { curveX: 0, curveDx: 0, maxY: SCREEN_HEIGHT }
+    const altVisible: VisibleSlice[] = []
 
-    walkStrand(
+    projectStrand(
       (n) => alt[n - junctionN],
       fromN,
       sharedCursor,
-      { side: altSide, partner: chosenSeg },
+      false,
+      true,
+      altVisible,
       (n, seg) => {
         // Followed road's centre, plus how far the two branches' curves have pulled apart
         // since the junction, plus the side-by-side separation (which keeps widening)
@@ -279,10 +317,49 @@ export function renderFrame(
         return [at(k, n) - seg.p1.world.x, at(k + 1, n + 1) - seg.p2.world.x]
       },
     )
+
+    // Clip alt-branch sprites behind any closer hill crest on the chosen road
+    for (const entry of entries) {
+      if (entry.isAlt) {
+        const cClip = chosenClipAt[entry.n]
+        if (cClip !== undefined && cClip < entry.seg.clip) {
+          entry.seg.clip = cClip
+        }
+      }
+    }
+
+    // Interleave far-to-near by segment distance `n` (both arrays are strictly ascending in `n`)
+    let ci = chosenVisible.length - 1
+    let ai = altVisible.length - 1
+    while (ci >= 0 || ai >= 0) {
+      const cn = ci >= 0 ? chosenVisible[ci].n : -1
+      const an = ai >= 0 ? altVisible[ai].n : -1
+      if (cn === an) {
+        const cItem = chosenVisible[ci--]
+        const aItem = altVisible[ai--]
+        // 1. Chosen road's full-width ground & sea (prevents any sky gaps between hillsides)
+        setDistanceFog(ctx, state, cItem.seg.p1.camera.z)
+        renderRoadGroundOnly(ctx, cItem.seg, cItem.clipY)
+        // 2. Unchosen branch (strictly clipped outside the chosen road corridor on every scanline)
+        setDistanceFog(ctx, state, aItem.seg.p1.camera.z)
+        renderAltRoadSegment(ctx, aItem.seg, aItem.clipY, sprites, altSide, chosenSeg(an))
+        // 3. Chosen road's asphalt, kerbs & markings on top
+        setDistanceFog(ctx, state, cItem.seg.p1.camera.z)
+        renderRoadDeckOnly(ctx, cItem.seg, cItem.clipY, sprites)
+      } else if (an > cn) {
+        const aItem = altVisible[ai--]
+        setDistanceFog(ctx, state, aItem.seg.p1.camera.z)
+        renderAltRoadSegment(ctx, aItem.seg, aItem.clipY, sprites, altSide, chosenSeg(an))
+      } else {
+        const cItem = chosenVisible[ci--]
+        setDistanceFog(ctx, state, cItem.seg.p1.camera.z)
+        renderRoadSegmentFromSprite(ctx, cItem.seg, cItem.clipY, sprites)
+      }
+    }
   }
 
-  // Farthest first so nearer scenery covers distant scenery, across both strands
-  entries.sort((a, b) => b.n - a.n)
+  // Farthest first so nearer scenery covers distant scenery, across both strands (chosen wins ties)
+  entries.sort((a, b) => b.n - a.n || (a.isAlt ? -1 : 1))
 
   setDistanceFog(ctx, state, 0)
   // Wet road at night: the sky glow shines off the far road
@@ -599,10 +676,30 @@ const TREE_KINDS: ReadonlySet<string> = new Set([
 interface StrandEntry {
   seg: RoadSegment
   n: number
+  isAlt: boolean
 }
 
-/** How the ground behind a road is filled: whole width, or only on one side of a partner road */
-type GroundFill = 'full' | { side: -1 | 1; partner: (n: number) => RoadSegment }
+/** Per-scanline horizontal bounds of the chosen road corridor (used to clip an unchosen fork branch) */
+const chosenRoadLeft = new Float32Array(SCREEN_HEIGHT)
+const chosenRoadRight = new Float32Array(SCREEN_HEIGHT)
+
+function recordChosenRoadSpan(seg: RoadSegment, clipY: number): void {
+  const yTop = Math.max(0, Math.floor(seg.p2.screen.y))
+  const yBottom = Math.min(SCREEN_HEIGHT, Math.ceil(Math.min(seg.p1.screen.y, clipY)))
+  const spanY = seg.p1.screen.y - seg.p2.screen.y
+  if (yBottom <= yTop || spanY <= 0.0001) return
+  for (let y = yTop; y < yBottom; y++) {
+    const t = clamp((y - seg.p2.screen.y) / spanY, 0, 1)
+    const centerX = lerp(seg.p2.screen.x, seg.p1.screen.x, t)
+    const halfRoadW = lerp(seg.p2.screen.w, seg.p1.screen.w, t)
+    const destHalfW = halfRoadW * ROAD_SPRITE_WIDTH_RATIO
+    const splitPx = seg.fork * FORK_SEPARATION * halfRoadW
+    const left = centerX - splitPx - destHalfW
+    const right = centerX + splitPx + destHalfW
+    if (left < chosenRoadLeft[y]) chosenRoadLeft[y] = left
+    if (right > chosenRoadRight[y]) chosenRoadRight[y] = right
+  }
+}
 
 /** Keep drawing the other branch for this many segments after the junction */
 const ALT_TRAIL_LENGTH = 380
@@ -1898,56 +1995,25 @@ const SEA_DARK = '#1aa8d0'
 const FOAM_LIGHT = '#f2fdff'
 const FOAM_DARK = '#c7f0f7'
 
-function renderRoadSegmentFromSprite(
+/** Draws only the full-width ground + sea for a chosen road segment (used before interleaving an alt branch) */
+function renderRoadGroundOnly(
   ctx: DrawContext,
   seg: RoadSegment,
   clipY: number,
-  sprites: SpriteAtlas,
-  ground: 'full' | { side: -1 | 1; partner: RoadSegment },
 ): void {
   const yTop = Math.max(0, Math.floor(seg.p2.screen.y))
-  const yBottom = Math.min(
-    SCREEN_HEIGHT,
-    Math.ceil(Math.min(seg.p1.screen.y, clipY)),
-  )
+  const yBottom = Math.min(SCREEN_HEIGHT, Math.ceil(Math.min(seg.p1.screen.y, clipY)))
   const spanY = seg.p1.screen.y - seg.p2.screen.y
-
   if (yBottom <= yTop || spanY <= 0.0001) return
 
-  const roadSprite = seg.isLight ? sprites.roadLight : sprites.roadDark
-  const grassColor = seg.isLight ? seg.grassLight : seg.grassDark
+  ctx.fillStyle = seg.isLight ? seg.grassLight : seg.grassDark
+  ctx.fillRect(0, yTop, SCREEN_WIDTH, yBottom - yTop)
 
-  ctx.fillStyle = grassColor
-  if (ground === 'full') {
-    ctx.fillRect(0, yTop, SCREEN_WIDTH, yBottom - yTop)
-  } else {
-    // Only this road's side of the screen, split halfway between the two roads
-    const midNear = (seg.p1.screen.x + ground.partner.p1.screen.x) / 2
-    const midFar = (seg.p2.screen.x + ground.partner.p2.screen.x) / 2
-    const edgeFar = SCREEN_WIDTH * (ground.side > 0 ? 1 : 0)
-    ctx.beginPath()
-    ctx.moveTo(midFar, yTop)
-    ctx.lineTo(edgeFar, yTop)
-    ctx.lineTo(edgeFar, yBottom)
-    ctx.lineTo(midNear, yBottom)
-    ctx.closePath()
-    ctx.fill()
-  }
-
-  const spriteW = roadSprite.width
-  const spriteH = roadSprite.height
-
-  for (let y = yTop; y < yBottom; y++) {
-    const t = clamp((y - seg.p2.screen.y) / spanY, 0, 1)
-    const centerX = lerp(seg.p2.screen.x, seg.p1.screen.x, t)
-    const halfRoadW = lerp(seg.p2.screen.w, seg.p1.screen.w, t)
-    const destHalfW = halfRoadW * ROAD_SPRITE_WIDTH_RATIO
-
-    // The other road's sea is only drawn on its far side, never across the road you're on
-    if (
-      seg.waterSide !== 0 &&
-      (ground === 'full' || ground.side === seg.waterSide)
-    ) {
+  if (seg.waterSide !== 0) {
+    for (let y = yTop; y < yBottom; y++) {
+      const t = clamp((y - seg.p2.screen.y) / spanY, 0, 1)
+      const centerX = lerp(seg.p2.screen.x, seg.p1.screen.x, t)
+      const halfRoadW = lerp(seg.p2.screen.w, seg.p1.screen.w, t)
       const edge = centerX + seg.waterSide * halfRoadW * seg.waterEdge
       const foamW = Math.max(1, halfRoadW * 0.07)
       const x0 = seg.waterSide > 0 ? edge : 0
@@ -1959,7 +2025,30 @@ function renderRoadSegmentFromSprite(
         ctx.fillRect(seg.waterSide > 0 ? edge : edge - foamW, y, foamW, 1)
       }
     }
+  }
+}
 
+/** Draws only the asphalt, kerbs & chequered markings for a chosen road segment */
+function renderRoadDeckOnly(
+  ctx: DrawContext,
+  seg: RoadSegment,
+  clipY: number,
+  sprites: SpriteAtlas,
+): void {
+  const yTop = Math.max(0, Math.floor(seg.p2.screen.y))
+  const yBottom = Math.min(SCREEN_HEIGHT, Math.ceil(Math.min(seg.p1.screen.y, clipY)))
+  const spanY = seg.p1.screen.y - seg.p2.screen.y
+  if (yBottom <= yTop || spanY <= 0.0001) return
+
+  const roadSprite = seg.isLight ? sprites.roadLight : sprites.roadDark
+  const spriteW = roadSprite.width
+  const spriteH = roadSprite.height
+
+  for (let y = yTop; y < yBottom; y++) {
+    const t = clamp((y - seg.p2.screen.y) / spanY, 0, 1)
+    const centerX = lerp(seg.p2.screen.x, seg.p1.screen.x, t)
+    const halfRoadW = lerp(seg.p2.screen.w, seg.p1.screen.w, t)
+    const destHalfW = halfRoadW * ROAD_SPRITE_WIDTH_RATIO
     const srcY = Math.min(spriteH - 1, Math.floor(t * spriteH))
     const splitPx = seg.fork * FORK_SEPARATION * halfRoadW
 
@@ -1976,8 +2065,6 @@ function renderRoadSegmentFromSprite(
         1,
       )
     } else {
-      // Two roads: shoulders and kerbs first, then both asphalt strips on top so that
-      // where the roads still overlap they read as one wider road
       for (const dir of [-1, 1]) {
         ctx.drawImage(
           roadSprite,
@@ -2008,7 +2095,6 @@ function renderRoadSegmentFromSprite(
       }
     }
 
-    // Chequered start / finish line: two rows of squares across the asphalt
     if (seg.checker) {
       const cols = 14
       const left = centerX - halfRoadW * ASPHALT_RATIO
@@ -2020,6 +2106,106 @@ function renderRoadSegmentFromSprite(
       }
     }
   }
+}
+
+/**
+ * Draws an unchosen fork branch segment, clipping its grass, sea, and road sprite per scanline
+ * so it can never paint over the chosen road corridor—even when the unchosen branch sits on a
+ * higher 3D elevation plane or curves behind the road you are driving on.
+ */
+function renderAltRoadSegment(
+  ctx: DrawContext,
+  seg: RoadSegment,
+  clipY: number,
+  sprites: SpriteAtlas,
+  altSide: -1 | 1,
+  partner: RoadSegment,
+): void {
+  const yTop = Math.max(0, Math.floor(seg.p2.screen.y))
+  const yBottom = Math.min(SCREEN_HEIGHT, Math.ceil(Math.min(seg.p1.screen.y, clipY)))
+  const spanY = seg.p1.screen.y - seg.p2.screen.y
+  if (yBottom <= yTop || spanY <= 0.0001) return
+
+  const roadSprite = seg.isLight ? sprites.roadLight : sprites.roadDark
+  const grassColor = seg.isLight ? seg.grassLight : seg.grassDark
+  const spriteW = roadSprite.width
+  const spriteH = roadSprite.height
+  const midNear = (seg.p1.screen.x + partner.p1.screen.x) / 2
+  const midFar = (seg.p2.screen.x + partner.p2.screen.x) / 2
+
+  for (let y = yTop; y < yBottom; y++) {
+    const t = clamp((y - seg.p2.screen.y) / spanY, 0, 1)
+    const centerX = lerp(seg.p2.screen.x, seg.p1.screen.x, t)
+    const halfRoadW = lerp(seg.p2.screen.w, seg.p1.screen.w, t)
+    const destHalfW = halfRoadW * ROAD_SPRITE_WIDTH_RATIO
+    const midX = lerp(midFar, midNear, t)
+
+    // Hard barrier at the chosen road's outer edge on this scanline (even if at a different depth/elevation)
+    const barrier = altSide > 0 ? chosenRoadRight[y] : chosenRoadLeft[y]
+
+    // 1. Clipped hillside grass on the unchosen branch's side
+    ctx.fillStyle = grassColor
+    if (altSide > 0) {
+      const gx0 = Math.max(0, Math.max(midX, barrier))
+      if (gx0 < SCREEN_WIDTH) ctx.fillRect(gx0, y, SCREEN_WIDTH - gx0, 1)
+    } else {
+      const gx1 = Math.min(SCREEN_WIDTH, Math.min(midX, barrier))
+      if (gx1 > 0) ctx.fillRect(0, y, gx1, 1)
+    }
+
+    // 2. Outer sea only on the unchosen branch's far side, never crossing the chosen road
+    if (seg.waterSide !== 0 && altSide === seg.waterSide) {
+      const edge = centerX + seg.waterSide * halfRoadW * seg.waterEdge
+      const foamW = Math.max(1, halfRoadW * 0.07)
+      if (altSide > 0) {
+        const sx0 = Math.max(edge, barrier)
+        const sw = SCREEN_WIDTH - sx0
+        if (sw > 0) {
+          ctx.fillStyle = seg.isLight ? SEA_LIGHT : SEA_DARK
+          ctx.fillRect(sx0, y, sw, 1)
+          if (edge >= barrier) {
+            ctx.fillStyle = seg.isLight ? FOAM_LIGHT : FOAM_DARK
+            ctx.fillRect(edge, y, foamW, 1)
+          }
+        }
+      } else {
+        const sx1 = Math.min(edge, barrier)
+        if (sx1 > 0) {
+          ctx.fillStyle = seg.isLight ? SEA_LIGHT : SEA_DARK
+          ctx.fillRect(0, y, sx1, 1)
+          if (edge <= barrier) {
+            ctx.fillStyle = seg.isLight ? FOAM_LIGHT : FOAM_DARK
+            ctx.fillRect(edge - foamW, y, foamW, 1)
+          }
+        }
+      }
+    }
+
+    // 3. Unchosen road sprite, horizontally cropped if it would encroach on the chosen road
+    const rx0 = centerX - destHalfW
+    const rx1 = centerX + destHalfW
+    const rawW = rx1 - rx0
+    if (rawW <= 0.01) continue
+    const clipX0 = altSide > 0 ? Math.max(rx0, barrier) : rx0
+    const clipX1 = altSide < 0 ? Math.min(rx1, barrier) : rx1
+    const drawW = clipX1 - clipX0
+    if (drawW <= 0.5) continue
+
+    const srcY = Math.min(spriteH - 1, Math.floor(t * spriteH))
+    const srcX = ((clipX0 - rx0) / rawW) * spriteW
+    const srcW = (drawW / rawW) * spriteW
+    ctx.drawImage(roadSprite, srcX, srcY, srcW, 1, clipX0, y, drawW, 1)
+  }
+}
+
+function renderRoadSegmentFromSprite(
+  ctx: DrawContext,
+  seg: RoadSegment,
+  clipY: number,
+  sprites: SpriteAtlas,
+): void {
+  renderRoadGroundOnly(ctx, seg, clipY)
+  renderRoadDeckOnly(ctx, seg, clipY, sprites)
 }
 
 /**
