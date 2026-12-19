@@ -4006,6 +4006,106 @@ function forkStartOf(segments: readonly { fork: number }[]): number {
 /** The EASY / HARD sign shows from this many segments before a fork until the roads part */
 const FORK_SIGN_AHEAD = 260
 
+/**
+ * Directly under the main race clock: compact progress bar + ETA countdown to the next fork
+ * (or the finish line on the final stage), with the upcoming left/right route options beneath it.
+ */
+function renderBranchProgress(ctx: DrawContext, state: GameState, track: Track): void {
+  if (state.phase !== 'racing') return
+  const route = track.routes[state.routeId]
+  const kids = track.children[state.routeId]
+  const here = state.position / SEGMENT_LENGTH
+  const seg = route.segments[Math.min(route.segments.length - 1, Math.floor(here))]
+  const startSeg = state.routeId === 'trunk' ? 30 : 0
+  const speedSegs = state.speed / SEGMENT_LENGTH
+  // Blend live speed with expected cruise pace so the ETA stays steady and readable
+  const pace = Math.max(75, state.speed > MAX_SPEED * 0.45 ? speedSegs * 0.4 + 108 * 0.6 : 108)
+
+  const targetSeg = kids
+    ? Math.max(startSeg + 1, forkStartOf(route.segments))
+    : (route.finishIndex ?? route.segments.length)
+  const progress = clamp((here - startSeg) / Math.max(1, targetSeg - startSeg), 0, 1)
+  const remSegs = Math.max(0, targetSeg - here)
+  const etaSec = Math.ceil(remSegs / pace)
+  const inSplit = Boolean(kids && (remSegs <= 10 || (seg && seg.fork > 0)))
+
+  const cx = SCREEN_WIDTH / 2
+  const barY = 74
+  const barW = 148
+  const barH = 9
+  const timeText = inSplit ? 'SPLIT!' : `${etaSec}S`
+  const timeScale = 0.65
+  const timeW = measureArcadeText(timeText, timeScale)
+  const gap = 7
+  const totalW = barW + gap + timeW
+  const barX = Math.round(cx - totalW / 2)
+
+  const flash = Math.floor(state.time * 10) % 2 === 0
+  const barColour = inSplit
+    ? flash
+      ? '#ff2a85'
+      : '#ffe96b'
+    : !kids
+      ? etaSec <= 4 && flash
+        ? '#ff2a85'
+        : '#ffe96b'
+      : etaSec <= 4
+        ? '#ffe96b'
+        : '#2cf6ff'
+
+  drawMiniChromeBar(ctx, barX, barY, barW, barH, progress, barColour)
+  const timePal: HudPalette = inSplit
+    ? flash
+      ? 'pink'
+      : 'gold'
+    : etaSec <= 4
+      ? 'gold'
+      : 'cyan'
+  drawArcadeText(ctx, timeText, barX + barW + gap, barY - 1, timePal, timeScale, 'left')
+
+  // Row 2: upcoming branch destinations (left = easy, right = hard) or FINISH on final leg
+  const optY = 89
+  if (kids) {
+    const leftText = `◀ ${ROUTE_NAMES[kids.left]}`
+    const rightText = `${ROUTE_NAMES[kids.right]} ▶`
+    const nearFork = remSegs < 320 || (seg && seg.fork > 0)
+    const committedSide =
+      seg && seg.fork > 0.25
+        ? state.forkChoice === 'left'
+          ? -1
+          : 1
+        : state.playerX < -0.35
+          ? -1
+          : state.playerX > 0.35
+            ? 1
+            : 0
+
+    const leftPal: HudPalette = nearFork
+      ? committedSide < 0
+        ? 'green'
+        : committedSide > 0
+          ? 'dim'
+          : 'green'
+      : 'green'
+    const rightPal: HudPalette = nearFork
+      ? committedSide > 0
+        ? 'red'
+        : committedSide < 0
+          ? 'dim'
+          : 'orange'
+      : 'orange'
+
+    const optScale = 0.62
+    const sepGap = 10
+    drawArcadeText(ctx, '/', cx, optY, 'dim', optScale, 'center')
+    drawArcadeText(ctx, leftText, cx - sepGap, optY, leftPal, optScale, 'right')
+    drawArcadeText(ctx, rightText, cx + sepGap, optY, rightPal, optScale, 'left')
+  } else {
+    const finPal: HudPalette = etaSec <= 4 && flash ? 'pink' : 'gold'
+    drawArcadeText(ctx, 'FINISH', cx, optY, finPal, 0.68, 'center')
+  }
+}
+
 /** Approaching a fork: the left road is the easy one, the right road the hard one */
 function renderForkSign(ctx: DrawContext, state: GameState, track: Track): void {
   if (state.phase !== 'racing' || !track.children[state.routeId]) return
@@ -4047,7 +4147,10 @@ function renderHud(
   const timeLabelPal: HudPalette = overtime ? (Math.floor(state.time * 3) % 2 === 0 ? 'red' : 'pink') : 'orange'
   drawArcadeText(ctx, overtime ? 'OVERTIME' : 'TIME', SCREEN_WIDTH / 2, 12, timeLabelPal, 1, 'center')
   drawBigArcadeDigits(ctx, clockStr, SCREEN_WIDTH / 2, 36, 0.95, 'center')
-  if (state.phase === 'racing') renderParLine(ctx, state, track, par)
+  if (state.phase === 'racing') {
+    renderParLine(ctx, state, track, par)
+    renderBranchProgress(ctx, state, track)
+  }
   renderForkSign(ctx, state, track)
 
   // Top-centre-right: Beat sync badge + Drift/Turbo gauge (appears while drifting or boosting)
