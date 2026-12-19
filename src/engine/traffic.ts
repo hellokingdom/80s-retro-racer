@@ -3,19 +3,21 @@ import { MAX_SPEED, SEGMENT_LENGTH } from './constants';
 import { choicesTo, forkOffset, isOnPathTo, nextRouteId, roadDifficulty, sideOf } from './route';
 
 /** Cars kept on the road around the player at once */
-const TRAFFIC_COUNT = 10;
+const TRAFFIC_COUNT = 11;
 /**
  * Traffic speed range, as a share of the player's top speed. Close to your pace, so you
  * reel cars in slowly and have time to pick a way past.
  */
 const MIN_SPEED = 0.7;
 const MAX_SPEED_SHARE = 0.86;
-/** Slower, rarer vintage camper bus speed range (share of player top speed) */
-export const CAMPER_MIN_SPEED = 0.46;
-export const CAMPER_MAX_SPEED = 0.56;
+/** Vintage camper bus speed range: slow cruisers (48-58%) and brisk highway vans (66-78%) */
+export const CAMPER_MIN_SPEED = 0.48;
+export const CAMPER_MAX_SPEED = 0.78;
+const CAMPER_SLOW_MAX = 0.58;
+const CAMPER_FAST_MIN = 0.66;
 /** Chance each spawned/recycled vehicle is a camper bus (capped by MAX_CAMPERS active) */
-const CAMPER_SPAWN_CHANCE = 0.14;
-const MAX_CAMPERS = 2;
+const CAMPER_SPAWN_CHANCE = 0.32;
+const MAX_CAMPERS = 4;
 /** Distance ahead a faster sports car checks for a slower vehicle in its lane before overtaking */
 const OVERTAKE_LOOK_AHEAD = 26 * SEGMENT_LENGTH;
 /** Lateral speed (road half-widths/sec) when a faster sports car shifts lanes around a camper */
@@ -80,13 +82,17 @@ function placeAt(
   car.kind = spawnCamper ? 'camper' : 'car';
 
   const lane = spawnCamper
-    ? (Math.random() < 0.75 ? pick(CAMPER_OUTER_LANES) : 0)
+    ? (Math.random() < 0.65 ? pick(CAMPER_OUTER_LANES) : 0)
     : pick(LANES);
   car.lane = lane;
   car.targetLane = lane;
 
   if (spawnCamper) {
-    car.speed = MAX_SPEED * (CAMPER_MIN_SPEED + Math.random() * (CAMPER_MAX_SPEED - CAMPER_MIN_SPEED));
+    // Roughly half are classic slow cruisers, half are brisker highway buses
+    const fastBus = Math.random() < 0.45;
+    const minShare = fastBus ? CAMPER_FAST_MIN : CAMPER_MIN_SPEED;
+    const maxShare = fastBus ? CAMPER_MAX_SPEED : CAMPER_SLOW_MAX;
+    car.speed = MAX_SPEED * (minShare + Math.random() * (maxShare - minShare));
     // Classic red & cream camper (0) shows up most often; other vintage two-tone paints share the rest
     car.paint = Math.random() < 0.42 ? 0 : 1 + Math.floor(Math.random() * 4);
   } else {
