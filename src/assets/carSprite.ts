@@ -6,6 +6,8 @@ export interface CarAnchors {
   frontTire?: { x: number; y: number };
   leftLight: { x: number; y: number; w: number; h: number };
   rightLight: { x: number; y: number; w: number; h: number };
+  /** Red clearance marker lights along the top roof edge (box trucks) */
+  roofLights?: Array<{ x: number; y: number }>;
   exhausts: Array<{ x: number; y: number }>;
 }
 

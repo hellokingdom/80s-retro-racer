@@ -1,6 +1,6 @@
 import type { CrashState, GameState, Track, TrafficCar } from '../types';
 import { MAX_SPEED, PLAYER_Z, SEGMENT_LENGTH } from './constants';
-import { CAMPER_MAX_SPEED, onYourRoad, progressOf, trafficCarX } from './traffic';
+import { CAMPER_MAX_SPEED, onYourRoad, progressOf, trafficCarX, TRUCK_MAX_SPEED } from './traffic';
 import { isHyper } from './score';
 
 /**
@@ -55,12 +55,13 @@ export function checkTrafficCollisions(state: GameState, track: Track): Impact {
   for (const car of state.traffic) {
     // Only cars on the same road, so both positions are measured across the same road
     if (car.route !== state.routeId || !onYourRoad(state, track, car)) continue;
-    const length = car.kind === 'camper' ? CAR_LENGTH * 1.15 : CAR_LENGTH;
+    const length = car.kind === 'truck' ? CAR_LENGTH * 1.35 : car.kind === 'camper' ? CAR_LENGTH * 1.15 : CAR_LENGTH;
+    const halfWidth = car.kind === 'truck' ? CAR_HALF_WIDTH * 1.12 : CAR_HALF_WIDTH;
     const gap = progressOf(track, car.route, car.z) - playerZ; // + = it's in front
     if (Math.abs(gap) >= length) continue;
     const dx = state.playerX - trafficCarX(track, car);
-    if (Math.abs(dx) >= CAR_HALF_WIDTH * 2) continue;
-    return hit(state, car, gap, dx, length);
+    if (Math.abs(dx) >= CAR_HALF_WIDTH + halfWidth) continue;
+    return hit(state, car, gap, dx, length, CAR_HALF_WIDTH + halfWidth);
   }
   return null;
 }
@@ -95,20 +96,25 @@ export function checkDriftNearMiss(state: GameState, track: Track): -1 | 0 | 1 {
   return 0;
 }
 
-function hit(state: GameState, car: TrafficCar, gap: number, dx: number, carLength: number): Impact {
+function hit(state: GameState, car: TrafficCar, gap: number, dx: number, carLength: number, touchWidth: number): Impact {
   const away: -1 | 1 = dx > 0 ? 1 : dx < 0 ? -1 : Math.random() < 0.5 ? -1 : 1;
   // How far the boxes overlap along and across the road (0 = just touching, 1 = fully)
   const alongOverlap = 1 - Math.abs(gap) / carLength;
-  const acrossOverlap = 1 - Math.abs(dx) / (CAR_HALF_WIDTH * 2);
+  const acrossOverlap = 1 - Math.abs(dx) / touchWidth;
   const closing = gap > 0 ? state.speed - car.speed : car.speed - state.speed;
-  const shoveCap = car.kind === 'camper' ? MAX_SPEED * (CAMPER_MAX_SPEED + 0.06) : MAX_SPEED * 0.85;
+  const shoveCap =
+    car.kind === 'truck'
+      ? MAX_SPEED * (TRUCK_MAX_SPEED + 0.04)
+      : car.kind === 'camper'
+        ? MAX_SPEED * (CAMPER_MAX_SPEED + 0.06)
+        : MAX_SPEED * 0.85;
   state.bumpCooldown = BUMP_COOLDOWN;
   state.driftDir = 0;
   state.driftCharge = 0;
 
   // Mostly alongside: a side-swipe. Knock the cars apart sideways.
   if (acrossOverlap < alongOverlap * 0.6 || closing <= 0) {
-    state.playerX += away * (CAR_HALF_WIDTH * 2 - Math.abs(dx));
+    state.playerX += away * (touchWidth - Math.abs(dx));
     state.lateralVelocity = away * Math.min(3, 1.3 + Math.abs(state.lateralVelocity) * 0.6);
     state.speed *= 0.93;
     state.shake = Math.max(state.shake, 0.35);

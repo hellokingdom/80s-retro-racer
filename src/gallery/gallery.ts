@@ -278,6 +278,7 @@ function carsPage(main: HTMLElement): void {
   CAMPER_PAINTS.forEach((paint, i) => {
     carSet(main, `${paint.name} (car.${paint.id})`, paint.id, atlas.trafficCampers[i]);
   });
+  carSet(main, 'TURBO COLA BOX TRUCK (car.colaTruck)', 'colaTruck', atlas.trafficTruck);
   carSet(main, 'GREEN PORSCHE (car.porsche), not in traffic for now', 'porsche', atlas.trafficCarGreen);
 }
 

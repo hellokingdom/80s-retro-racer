@@ -3,7 +3,7 @@ import { MAX_SPEED, SEGMENT_LENGTH } from './constants';
 import { choicesTo, forkOffset, isOnPathTo, nextRouteId, roadDifficulty, sideOf } from './route';
 
 /** Cars kept on the road around the player at once */
-const TRAFFIC_COUNT = 11;
+const TRAFFIC_COUNT = 12;
 /**
  * Traffic speed range, as a share of the player's top speed. Close to your pace, so you
  * reel cars in slowly and have time to pick a way past.
@@ -18,6 +18,11 @@ const CAMPER_FAST_MIN = 0.66;
 /** Chance each spawned/recycled vehicle is a camper bus (capped by MAX_CAMPERS active) */
 const CAMPER_SPAWN_CHANCE = 0.32;
 const MAX_CAMPERS = 4;
+/** Rare slow 80s Turbo Cola cab-over box truck (sightline blocker that holds its lane) */
+export const TRUCK_MIN_SPEED = 0.42;
+export const TRUCK_MAX_SPEED = 0.5;
+const TRUCK_SPAWN_CHANCE = 0.14;
+const MAX_TRUCKS = 2;
 /** Distance ahead a faster sports car checks for a slower vehicle in its lane before overtaking */
 const OVERTAKE_LOOK_AHEAD = 26 * SEGMENT_LENGTH;
 /** Lateral speed (road half-widths/sec) when a faster sports car shifts lanes around a camper */
@@ -78,16 +83,24 @@ function placeAt(
   otherCars: readonly TrafficCar[],
 ): void {
   const activeCampers = otherCars.reduce((n, c) => n + (c !== car && c.kind === 'camper' ? 1 : 0), 0);
-  const spawnCamper = activeCampers < MAX_CAMPERS && Math.random() < CAMPER_SPAWN_CHANCE;
-  car.kind = spawnCamper ? 'camper' : 'car';
+  const activeTrucks = otherCars.reduce((n, c) => n + (c !== car && c.kind === 'truck' ? 1 : 0), 0);
+  const roll = Math.random();
+  const spawnTruck = activeTrucks < MAX_TRUCKS && roll < TRUCK_SPAWN_CHANCE;
+  const spawnCamper = !spawnTruck && activeCampers < MAX_CAMPERS && roll < TRUCK_SPAWN_CHANCE + CAMPER_SPAWN_CHANCE;
+  car.kind = spawnTruck ? 'truck' : spawnCamper ? 'camper' : 'car';
 
-  const lane = spawnCamper
-    ? (Math.random() < 0.65 ? pick(CAMPER_OUTER_LANES) : 0)
-    : pick(LANES);
+  const lane = spawnTruck
+    ? (Math.random() < 0.85 ? pick(CAMPER_OUTER_LANES) : 0)
+    : spawnCamper
+      ? (Math.random() < 0.65 ? pick(CAMPER_OUTER_LANES) : 0)
+      : pick(LANES);
   car.lane = lane;
   car.targetLane = lane;
 
-  if (spawnCamper) {
+  if (spawnTruck) {
+    car.speed = MAX_SPEED * (TRUCK_MIN_SPEED + Math.random() * (TRUCK_MAX_SPEED - TRUCK_MIN_SPEED));
+    car.paint = 0;
+  } else if (spawnCamper) {
     // Roughly half are classic slow cruisers, half are brisker highway buses
     const fastBus = Math.random() < 0.45;
     const minShare = fastBus ? CAMPER_FAST_MIN : CAMPER_MIN_SPEED;
@@ -156,8 +169,8 @@ export function onYourRoad(state: GameState, track: Track, car: TrafficCar): boo
  */
 function updateLaneOvertaking(cars: readonly TrafficCar[], dt: number): void {
   for (const car of cars) {
-    if (car.kind === 'camper') {
-      // Campers hold their lane faithfully
+    if (car.kind !== 'car') {
+      // Campers and box trucks hold their lane faithfully
       car.targetLane = car.lane;
       continue;
     }

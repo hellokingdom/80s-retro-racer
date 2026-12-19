@@ -266,12 +266,12 @@ export interface CrashState {
   rolls: number;
 }
 
-/** Vehicle body style for traffic: sports cars weave past slower lane-holding camper buses */
-export type TrafficVehicleKind = 'car' | 'camper';
+/** Vehicle body style for traffic: sports cars weave past slower lane-holding camper buses & box trucks */
+export type TrafficVehicleKind = 'car' | 'camper' | 'truck';
 
 /** A traffic vehicle driving the course (you can hit it: see collision.ts) */
 export interface TrafficCar {
-  /** Sports car or slower, rarer camper bus that holds its lane */
+  /** Sports car, vintage camper bus, or slow outer-lane Turbo Cola box truck */
   kind: TrafficVehicleKind;
   route: RouteId;
   /** Distance along its route (world Z units) */
@@ -569,6 +569,8 @@ export interface SpriteAtlas {
   trafficCars: CarSpriteSet[];
   /** Slower, rarer vintage camper bus traffic sets (classic red + two-tone variants) */
   trafficCampers: CarSpriteSet[];
+  /** Rare slow outer-lane 80s Turbo Cola cab-over box truck */
+  trafficTruck: CarSpriteSet;
   /** Green Porsche-style car: built (and shown in the gallery) but not in traffic for now */
   trafficCarGreen: CarSpriteSet;
   /** Roadside props */

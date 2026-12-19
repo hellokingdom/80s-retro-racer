@@ -5,6 +5,7 @@ import {
   TRAFFIC_PAINTS,
 } from './carSprite';
 import { loadCamperSpriteSets } from './camperSprite';
+import { loadColaTruckSpriteSet } from './colaTruckSprite';
 import { loadFerrariSpriteSet, sliceTrafficFerrariSpriteSet } from './ferrariSprite';
 import { buildGreenPorscheSpriteSet } from './porscheSprite';
 import {
@@ -2119,9 +2120,10 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
     }
   }
 
-  const [car, trafficCampers] = await Promise.all([
+  const [car, trafficCampers, trafficTruck] = await Promise.all([
     loadFerrariSpriteSet(),
     loadCamperSpriteSets(),
+    loadColaTruckSpriteSet(),
   ]);
   // Traffic reuses the same Ferrari sprite art (inner yaw angles), in other paints
   const trafficBase = sliceTrafficFerrariSpriteSet(car);
@@ -2135,6 +2137,7 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
     car,
     trafficCars: buildPaintedCarSpriteSets(trafficBase, TRAFFIC_PAINTS),
     trafficCampers,
+    trafficTruck,
     trafficCarGreen: buildGreenPorscheSpriteSet(),
     props,
     propVariants,

@@ -1004,8 +1004,12 @@ function renderTraffic(
   const ordered = cars.length > 1 ? [...cars].sort((a, b) => a.z - b.z) : cars
 
   for (const car of ordered) {
-    const pool = car.kind === 'camper' ? sprites.trafficCampers : sprites.trafficCars
-    const set = pool[car.paint % pool.length]
+    const set =
+      car.kind === 'truck'
+        ? sprites.trafficTruck
+        : car.kind === 'camper'
+          ? sprites.trafficCampers[car.paint % sprites.trafficCampers.length]
+          : sprites.trafficCars[car.paint % sprites.trafficCars.length]
     const t = (car.z % SEGMENT_LENGTH) / SEGMENT_LENGTH
     const scale = lerp(seg.p1.screen.scale, seg.p2.screen.scale, t)
     if (scale <= 0 || seg.p1.camera.z <= CAMERA_DEPTH) continue
@@ -1043,6 +1047,7 @@ function renderTraffic(
     const sx = x - w / 2
     const kx = w / img.width
     const ky = h / img.height
+    const isTall = car.kind !== 'car'
     // Road-locked contact shadow under traffic vehicles
     if (visibleH >= h * 0.76 && w >= 10) {
       const lx = sx + a.leftTire.x * kx
@@ -1051,9 +1056,9 @@ function renderTraffic(
       const ry = top + a.rightTire.y * ky
       const cx = (lx + rx) / 2
       const cy = (ly + ry) / 2
-      const shadowAlpha = 0.44 * (1 - nightLevel * 0.35)
-      const shadowRy = car.kind === 'camper' ? Math.max(1.5, w * 0.032) : Math.max(1.5, h * 0.065)
-      const shadowRx = car.kind === 'camper' ? Math.max(4, Math.abs(rx - lx) * 0.68) : Math.max(4, w * 0.38)
+      const shadowAlpha = (car.kind === 'truck' ? 0.5 : 0.44) * (1 - nightLevel * 0.35)
+      const shadowRy = isTall ? Math.max(1.5, w * 0.032) : Math.max(1.5, h * 0.065)
+      const shadowRx = isTall ? Math.max(4, Math.abs(rx - lx) * 0.68) : Math.max(4, w * 0.38)
       ctx.fillStyle = `rgba(6, 3, 14, ${shadowAlpha.toFixed(3)})`
       ctx.beginPath()
       ctx.ellipse(cx, cy, shadowRx, shadowRy, 0, 0, Math.PI * 2)
@@ -1082,7 +1087,10 @@ function renderTraffic(
       const lcy = top + (a.leftLight.y + a.leftLight.h * 0.5) * ky
       const rcx = sx + (a.rightLight.x + a.rightLight.w * 0.5) * kx
       const rcy = top + (a.rightLight.y + a.rightLight.h * 0.5) * ky
-      renderTrafficLights(ctx, lcx, lcy, rcx, rcy, groundY, w, h, car.kind === 'camper')
+      const roofPts = a.roofLights
+        ? a.roofLights.map((p) => [sx + p.x * kx, top + p.y * ky] as const)
+        : undefined
+      renderTrafficLights(ctx, lcx, lcy, rcx, rcy, groundY, w, h, isTall, roofPts)
     }
   }
 }
@@ -1110,7 +1118,7 @@ function renderLightPool(ctx: DrawContext, seg: RoadSegment, offset: number): vo
   ctx.restore()
 }
 
-/** Traffic tail lights at night (they glow, and bloom), and their streaks on a wet road */
+/** Traffic tail lights & roof clearance markers at night, plus wet-road streaks */
 function renderTrafficLights(
   ctx: DrawContext,
   lx0: number,
@@ -1120,12 +1128,13 @@ function renderTrafficLights(
   groundY: number,
   w: number,
   h: number,
-  isCamper: boolean,
+  isTall: boolean,
+  roofLights?: ReadonlyArray<readonly [number, number]>,
 ): void {
   const halo = getTailGlow()
   ctx.globalCompositeOperation = 'lighter'
-  const r = Math.max(2, w * (isCamper ? 0.065 : 0.09))
-  const streakH = isCamper ? w * 0.45 : h * 0.9
+  const r = Math.max(2, w * (isTall ? 0.065 : 0.09))
+  const streakH = isTall ? w * 0.45 : h * 0.9
   for (const [lx, ly] of [[lx0, ly0], [lx1, ly1]] as const) {
     ctx.globalAlpha = nightLevel * 0.75
     ctx.drawImage(halo, lx - r * 1.6, ly - r, r * 3.2, r * 2)
@@ -1133,6 +1142,13 @@ function renderTrafficLights(
       // A long red streak down the road, broken up like a reflection in a wet surface
       ctx.globalAlpha = nightLevel * weather.wet * 0.55
       ctx.drawImage(halo, lx - r * 0.7, groundY - r * 0.2, r * 1.4, streakH)
+    }
+  }
+  if (roofLights) {
+    const mr = Math.max(1.5, w * 0.036)
+    ctx.globalAlpha = nightLevel * 0.7
+    for (const [mx, my] of roofLights) {
+      ctx.drawImage(halo, mx - mr * 1.6, my - mr, mr * 3.2, mr * 2)
     }
   }
   ctx.globalAlpha = 1
