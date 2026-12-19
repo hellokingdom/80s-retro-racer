@@ -10,8 +10,20 @@ const TRAFFIC_COUNT = 10;
  */
 const MIN_SPEED = 0.7;
 const MAX_SPEED_SHARE = 0.86;
+/** Slower, rarer vintage camper bus speed range (share of player top speed) */
+export const CAMPER_MIN_SPEED = 0.46;
+export const CAMPER_MAX_SPEED = 0.56;
+/** Chance each spawned/recycled vehicle is a camper bus (capped by MAX_CAMPERS active) */
+const CAMPER_SPAWN_CHANCE = 0.14;
+const MAX_CAMPERS = 2;
+/** Distance ahead a faster sports car checks for a slower vehicle in its lane before overtaking */
+const OVERTAKE_LOOK_AHEAD = 26 * SEGMENT_LENGTH;
+/** Lateral speed (road half-widths/sec) when a faster sports car shifts lanes around a camper */
+const LANE_CHANGE_SPEED = 0.9;
 /** The three lane centres (the road has two dashed dividers) */
 const LANES = [-2 / 3, 0, 2 / 3];
+/** Campers favour the outer slow lanes (75%) and stay locked in whichever lane they pick */
+const CAMPER_OUTER_LANES = [-2 / 3, 2 / 3];
 /** Cars this far behind (segments) are moved ahead again... */
 const RECYCLE_BEHIND = 20;
 /** ...to somewhere this far ahead (segments), beyond the draw distance */
@@ -56,12 +68,34 @@ function followRoad(track: Track, car: TrafficCar): void {
 }
 
 /** Puts a car at a course distance along the roads its fork choices lead to. */
-function placeAt(track: Track, car: TrafficCar, progress: number, choices: ForkChoice[]): void {
-  car.lane = pick(LANES);
-  car.speed = MAX_SPEED * (MIN_SPEED + Math.random() * (MAX_SPEED_SHARE - MIN_SPEED));
+function placeAt(
+  track: Track,
+  car: TrafficCar,
+  progress: number,
+  choices: ForkChoice[],
+  otherCars: readonly TrafficCar[],
+): void {
+  const activeCampers = otherCars.reduce((n, c) => n + (c !== car && c.kind === 'camper' ? 1 : 0), 0);
+  const spawnCamper = activeCampers < MAX_CAMPERS && Math.random() < CAMPER_SPAWN_CHANCE;
+  car.kind = spawnCamper ? 'camper' : 'car';
+
+  const lane = spawnCamper
+    ? (Math.random() < 0.75 ? pick(CAMPER_OUTER_LANES) : 0)
+    : pick(LANES);
+  car.lane = lane;
+  car.targetLane = lane;
+
+  if (spawnCamper) {
+    car.speed = MAX_SPEED * (CAMPER_MIN_SPEED + Math.random() * (CAMPER_MAX_SPEED - CAMPER_MIN_SPEED));
+    // Classic red & cream camper (0) shows up most often; other vintage two-tone paints share the rest
+    car.paint = Math.random() < 0.42 ? 0 : 1 + Math.floor(Math.random() * 4);
+  } else {
+    car.speed = MAX_SPEED * (MIN_SPEED + Math.random() * (MAX_SPEED_SHARE - MIN_SPEED));
+    car.paint = Math.floor(Math.random() * 64);
+  }
   car.choices = choices;
   car.ahead = true;
-  car.paint = Math.floor(Math.random() * 64);
+  car.nearMissed = false;
   car.route = 'trunk';
   car.z = progress;
   followRoad(track, car);
@@ -71,9 +105,19 @@ function placeAt(track: Track, car: TrafficCar, progress: number, choices: ForkC
 export function spawnTraffic(track: Track): TrafficCar[] {
   const cars: TrafficCar[] = [];
   for (let i = 0; i < TRAFFIC_COUNT; i++) {
-    const car: TrafficCar = { route: 'trunk', z: 0, lane: 0, speed: 0, choices: [], paint: 0, ahead: true };
+    const car: TrafficCar = {
+      kind: 'car',
+      route: 'trunk',
+      z: 0,
+      lane: 0,
+      targetLane: 0,
+      speed: 0,
+      choices: [],
+      paint: 0,
+      ahead: true,
+    };
     const ahead = GRID_CLEAR + ((RESPAWN_AHEAD_MAX - GRID_CLEAR) * (i + Math.random())) / TRAFFIC_COUNT;
-    placeAt(track, car, ahead * SEGMENT_LENGTH, [randomChoice(), randomChoice(), randomChoice()]);
+    placeAt(track, car, ahead * SEGMENT_LENGTH, [randomChoice(), randomChoice(), randomChoice()], cars);
     cars.push(car);
   }
   return cars;
@@ -101,12 +145,67 @@ export function onYourRoad(state: GameState, track: Track, car: TrafficCar): boo
 }
 
 /**
+ * Lets faster sports cars switch smoothly into an open lane when catching a slower vehicle
+ * (such as a camper bus) ahead. Camper buses never change lanes.
+ */
+function updateLaneOvertaking(cars: readonly TrafficCar[], dt: number): void {
+  for (const car of cars) {
+    if (car.kind === 'camper') {
+      // Campers hold their lane faithfully
+      car.targetLane = car.lane;
+      continue;
+    }
+
+    // Check whether a slower vehicle blocks our target lane ahead on the same route
+    let blocked = false;
+    for (const other of cars) {
+      if (other === car || other.route !== car.route) continue;
+      const gap = other.z - car.z;
+      if (gap <= 0 || gap > OVERTAKE_LOOK_AHEAD) continue;
+      if (other.speed >= car.speed - 20) continue;
+      if (Math.abs(other.lane - car.targetLane) < 0.45) {
+        blocked = true;
+        break;
+      }
+    }
+
+    if (blocked) {
+      // Pick the nearest alternative lane that has no vehicle right alongside/ahead
+      const candidates = LANES.filter((l) => Math.abs(l - car.targetLane) > 0.25)
+        .sort((a, b) => Math.abs(a - car.lane) - Math.abs(b - car.lane));
+      for (const cand of candidates) {
+        const occupied = cars.some((other) => {
+          if (other === car || other.route !== car.route) return false;
+          const gap = other.z - car.z;
+          return gap > -8 * SEGMENT_LENGTH && gap < OVERTAKE_LOOK_AHEAD && Math.abs(other.lane - cand) < 0.48;
+        });
+        if (!occupied) {
+          car.targetLane = cand;
+          break;
+        }
+      }
+    }
+
+    // Smoothly glide into targetLane
+    const diff = car.targetLane - car.lane;
+    if (Math.abs(diff) > 0.002) {
+      const step = LANE_CHANGE_SPEED * dt;
+      car.lane += Math.abs(diff) <= step ? diff : Math.sign(diff) * step;
+    } else {
+      car.lane = car.targetLane;
+    }
+  }
+}
+
+/**
  * Moves traffic forward and recycles cars that are behind you or on a road you can no
  * longer reach. Returns how many cars on your road you overtook this step.
  */
 export function updateTraffic(state: GameState, track: Track, dt: number): number {
   const playerProgress = progressOf(track, state.routeId, state.position);
   let passes = 0;
+
+  updateLaneOvertaking(state.traffic, dt);
 
   for (const car of state.traffic) {
     car.z += car.speed * dt;
@@ -130,7 +229,13 @@ export function updateTraffic(state: GameState, track: Track, dt: number): numbe
       const ahead = RESPAWN_AHEAD_MIN + Math.random() * (furthest - RESPAWN_AHEAD_MIN);
       // New cars follow your road so far; at forks still ahead of you they go either way
       const path = choicesTo(track, state.routeId);
-      placeAt(track, car, playerProgress + ahead * SEGMENT_LENGTH, [0, 1, 2].map((d) => path[d] ?? randomChoice()));
+      placeAt(
+        track,
+        car,
+        playerProgress + ahead * SEGMENT_LENGTH,
+        [0, 1, 2].map((d) => path[d] ?? randomChoice()),
+        state.traffic,
+      );
     }
   }
   return passes;

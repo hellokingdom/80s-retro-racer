@@ -1,6 +1,6 @@
 import type { CrashState, GameState, Track, TrafficCar } from '../types';
 import { MAX_SPEED, PLAYER_Z, SEGMENT_LENGTH } from './constants';
-import { onYourRoad, progressOf, trafficCarX } from './traffic';
+import { CAMPER_MAX_SPEED, onYourRoad, progressOf, trafficCarX } from './traffic';
 import { isHyper } from './score';
 
 /**
@@ -55,11 +55,12 @@ export function checkTrafficCollisions(state: GameState, track: Track): Impact {
   for (const car of state.traffic) {
     // Only cars on the same road, so both positions are measured across the same road
     if (car.route !== state.routeId || !onYourRoad(state, track, car)) continue;
+    const length = car.kind === 'camper' ? CAR_LENGTH * 1.15 : CAR_LENGTH;
     const gap = progressOf(track, car.route, car.z) - playerZ; // + = it's in front
-    if (Math.abs(gap) >= CAR_LENGTH) continue;
+    if (Math.abs(gap) >= length) continue;
     const dx = state.playerX - trafficCarX(track, car);
     if (Math.abs(dx) >= CAR_HALF_WIDTH * 2) continue;
-    return hit(state, car, gap, dx);
+    return hit(state, car, gap, dx, length);
   }
   return null;
 }
@@ -94,12 +95,13 @@ export function checkDriftNearMiss(state: GameState, track: Track): -1 | 0 | 1 {
   return 0;
 }
 
-function hit(state: GameState, car: TrafficCar, gap: number, dx: number): Impact {
+function hit(state: GameState, car: TrafficCar, gap: number, dx: number, carLength: number): Impact {
   const away: -1 | 1 = dx > 0 ? 1 : dx < 0 ? -1 : Math.random() < 0.5 ? -1 : 1;
   // How far the boxes overlap along and across the road (0 = just touching, 1 = fully)
-  const alongOverlap = 1 - Math.abs(gap) / CAR_LENGTH;
+  const alongOverlap = 1 - Math.abs(gap) / carLength;
   const acrossOverlap = 1 - Math.abs(dx) / (CAR_HALF_WIDTH * 2);
   const closing = gap > 0 ? state.speed - car.speed : car.speed - state.speed;
+  const shoveCap = car.kind === 'camper' ? MAX_SPEED * (CAMPER_MAX_SPEED + 0.06) : MAX_SPEED * 0.85;
   state.bumpCooldown = BUMP_COOLDOWN;
   state.driftDir = 0;
   state.driftCharge = 0;
@@ -126,8 +128,8 @@ function hit(state: GameState, car: TrafficCar, gap: number, dx: number): Impact
       state.groove = 0;
     }
     // The other car is shoved on down the road
-    car.speed = Math.min(MAX_SPEED * 0.85, car.speed + closing * 0.4);
-    car.z += (CAR_LENGTH - Math.abs(gap)) * (gap > 0 ? 1 : -1);
+    car.speed = Math.min(shoveCap, car.speed + closing * 0.4);
+    car.z += (carLength - Math.abs(gap)) * (gap > 0 ? 1 : -1);
     car.z = Math.max(0, car.z);
     return 'crash';
   }
@@ -136,8 +138,8 @@ function hit(state: GameState, car: TrafficCar, gap: number, dx: number): Impact
   const strength = closing / CRASH_SPEED; // 0..1
   if (gap > 0) {
     state.speed = Math.max(0, car.speed - closing * 0.35);
-    car.speed = Math.min(MAX_SPEED * 0.85, car.speed + closing * 0.3);
-    car.z += CAR_LENGTH - gap;
+    car.speed = Math.min(shoveCap, car.speed + closing * 0.3);
+    car.z += carLength - gap;
   } else {
     // Hit from behind: you get shoved forward, it brakes
     state.speed = state.speed + closing * 0.4;

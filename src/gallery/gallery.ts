@@ -10,6 +10,7 @@
 import './gallery.css';
 import { buildSpriteAtlas } from '../assets/sprites';
 import { TRAFFIC_PAINTS, type CarSpriteSet } from '../assets/carSprite';
+import { CAMPER_PAINTS } from '../assets/camperSprite';
 import { allZoneIds, buildDemoTrack, zoneInfo, type ZoneId } from '../engine/track';
 import { ALL_ROUTES, FINISH_ROUTES, ROUTE_NAMES } from '../engine/route';
 import { createRouteMap } from '../engine/routeMap';
@@ -273,6 +274,9 @@ function carsPage(main: HTMLElement): void {
   carSet(main, 'PLAYER CAR (car.player)', 'player', atlas.car);
   TRAFFIC_PAINTS.forEach((paint, i) => {
     carSet(main, `${paint.name} TRAFFIC (car.${paint.id})`, paint.id, atlas.trafficCars[i]);
+  });
+  CAMPER_PAINTS.forEach((paint, i) => {
+    carSet(main, `${paint.name} (car.${paint.id})`, paint.id, atlas.trafficCampers[i]);
   });
   carSet(main, 'GREEN PORSCHE (car.porsche), not in traffic for now', 'porsche', atlas.trafficCarGreen);
 }

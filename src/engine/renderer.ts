@@ -1004,7 +1004,8 @@ function renderTraffic(
   const ordered = cars.length > 1 ? [...cars].sort((a, b) => a.z - b.z) : cars
 
   for (const car of ordered) {
-    const set = sprites.trafficCars[car.paint % sprites.trafficCars.length]
+    const pool = car.kind === 'camper' ? sprites.trafficCampers : sprites.trafficCars
+    const set = pool[car.paint % pool.length]
     const t = (car.z % SEGMENT_LENGTH) / SEGMENT_LENGTH
     const scale = lerp(seg.p1.screen.scale, seg.p2.screen.scale, t)
     if (scale <= 0 || seg.p1.camera.z <= CAMERA_DEPTH) continue
@@ -1038,12 +1039,12 @@ function renderTraffic(
     const visibleH = Math.min(h, seg.clip - top)
     if (visibleH <= 0) continue
     if (weather.dust > 0.01) renderTrafficDust(ctx, x, groundY, w, car, state)
-    // Road-locked contact shadow under traffic cars (since the Ferrari sprite is shadowless)
+    const a = set.anchors[frame]
+    const sx = x - w / 2
+    const kx = w / img.width
+    const ky = h / img.height
+    // Road-locked contact shadow under traffic vehicles
     if (visibleH >= h * 0.76 && w >= 10) {
-      const a = set.anchors[frame]
-      const sx = x - w / 2
-      const kx = w / img.width
-      const ky = h / img.height
       const lx = sx + a.leftTire.x * kx
       const ly = top + a.leftTire.y * ky
       const rx = sx + a.rightTire.x * kx
@@ -1051,15 +1052,17 @@ function renderTraffic(
       const cx = (lx + rx) / 2
       const cy = (ly + ry) / 2
       const shadowAlpha = 0.44 * (1 - nightLevel * 0.35)
+      const shadowRy = car.kind === 'camper' ? Math.max(1.5, w * 0.032) : Math.max(1.5, h * 0.065)
+      const shadowRx = car.kind === 'camper' ? Math.max(4, Math.abs(rx - lx) * 0.68) : Math.max(4, w * 0.38)
       ctx.fillStyle = `rgba(6, 3, 14, ${shadowAlpha.toFixed(3)})`
       ctx.beginPath()
-      ctx.ellipse(cx, cy, Math.max(4, w * 0.38), Math.max(1.5, h * 0.065), 0, 0, Math.PI * 2)
+      ctx.ellipse(cx, cy, shadowRx, shadowRy, 0, 0, Math.PI * 2)
       ctx.fill()
       if (a.frontTire) {
         const fx = sx + a.frontTire.x * kx
         const fy = top + a.frontTire.y * ky
         ctx.beginPath()
-        ctx.ellipse(fx, fy, Math.max(2.5, w * 0.1), Math.max(1.2, h * 0.04), 0, 0, Math.PI * 2)
+        ctx.ellipse(fx, fy, Math.max(2.5, w * 0.095), Math.max(1.2, shadowRy * 0.65), 0, 0, Math.PI * 2)
         ctx.fill()
       }
     }
@@ -1074,7 +1077,13 @@ function renderTraffic(
       Math.round(w),
       Math.round(visibleH),
     )
-    if (nightLevel > 0.05 && visibleH >= h * 0.6) renderTrafficLights(ctx, x, groundY, w, h)
+    if (nightLevel > 0.05 && visibleH >= h * 0.6) {
+      const lcx = sx + (a.leftLight.x + a.leftLight.w * 0.5) * kx
+      const lcy = top + (a.leftLight.y + a.leftLight.h * 0.5) * ky
+      const rcx = sx + (a.rightLight.x + a.rightLight.w * 0.5) * kx
+      const rcy = top + (a.rightLight.y + a.rightLight.h * 0.5) * ky
+      renderTrafficLights(ctx, lcx, lcy, rcx, rcy, groundY, w, h, car.kind === 'camper')
+    }
   }
 }
 
@@ -1102,19 +1111,28 @@ function renderLightPool(ctx: DrawContext, seg: RoadSegment, offset: number): vo
 }
 
 /** Traffic tail lights at night (they glow, and bloom), and their streaks on a wet road */
-function renderTrafficLights(ctx: DrawContext, x: number, groundY: number, w: number, h: number): void {
+function renderTrafficLights(
+  ctx: DrawContext,
+  lx0: number,
+  ly0: number,
+  lx1: number,
+  ly1: number,
+  groundY: number,
+  w: number,
+  h: number,
+  isCamper: boolean,
+): void {
   const halo = getTailGlow()
   ctx.globalCompositeOperation = 'lighter'
-  for (const side of [-1, 1]) {
-    const lx = x + side * w * 0.3
-    const ly = groundY - h * 0.42
-    const r = Math.max(2, w * 0.09)
+  const r = Math.max(2, w * (isCamper ? 0.065 : 0.09))
+  const streakH = isCamper ? w * 0.45 : h * 0.9
+  for (const [lx, ly] of [[lx0, ly0], [lx1, ly1]] as const) {
     ctx.globalAlpha = nightLevel * 0.75
     ctx.drawImage(halo, lx - r * 1.6, ly - r, r * 3.2, r * 2)
     if (weather.wet > 0.01) {
       // A long red streak down the road, broken up like a reflection in a wet surface
       ctx.globalAlpha = nightLevel * weather.wet * 0.55
-      ctx.drawImage(halo, lx - r * 0.7, groundY - r * 0.2, r * 1.4, h * 0.9)
+      ctx.drawImage(halo, lx - r * 0.7, groundY - r * 0.2, r * 1.4, streakH)
     }
   }
   ctx.globalAlpha = 1

@@ -266,18 +266,25 @@ export interface CrashState {
   rolls: number;
 }
 
-/** A traffic car driving the course (you can hit it: see collision.ts) */
+/** Vehicle body style for traffic: sports cars weave past slower lane-holding camper buses */
+export type TrafficVehicleKind = 'car' | 'camper';
+
+/** A traffic vehicle driving the course (you can hit it: see collision.ts) */
 export interface TrafficCar {
+  /** Sports car or slower, rarer camper bus that holds its lane */
+  kind: TrafficVehicleKind;
   route: RouteId;
   /** Distance along its route (world Z units) */
   z: number;
-  /** Lane centre across its road, in road half-widths (-2/3, 0, +2/3) */
+  /** Current lateral position across its road, in road half-widths (-2/3, 0, +2/3) */
   lane: number;
+  /** Desired lane centre when a faster sports car shifts lanes to overtake; campers never change lanes */
+  targetLane: number;
   /** World units per second */
   speed: number;
   /** Which way it goes at each fork, by fork depth (first fork, second, third) */
   choices: ForkChoice[];
-  /** Which paint it has: an index into the traffic car sets (wrapped to how many there are) */
+  /** Which paint it has: an index into the vehicle's sprite sets (wrapped to how many there are) */
   paint: number;
   /** Still in front of you (used to count overtakes) */
   ahead: boolean;
@@ -560,6 +567,8 @@ export interface SpriteAtlas {
   car: CarSpriteSet;
   /** The car for traffic, in each of the TRAFFIC_PAINTS (white, black, yellow...) */
   trafficCars: CarSpriteSet[];
+  /** Slower, rarer vintage camper bus traffic sets (classic red + two-tone variants) */
+  trafficCampers: CarSpriteSet[];
   /** Green Porsche-style car: built (and shown in the gallery) but not in traffic for now */
   trafficCarGreen: CarSpriteSet;
   /** Roadside props */
