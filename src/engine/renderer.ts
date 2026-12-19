@@ -14,7 +14,7 @@ import { progressOf } from './traffic'
 import { formatParDelta, parDelta, parFor } from './par'
 import { MAP_CROP, SATNAV, createSatnavFrame, routeMapFor } from './routeMap'
 import musicSelectDeckUrl from '../assets/musicSelectDeck.webp'
-import cockpitPipUrl from '../assets/cockpitPip.png'
+import cockpitPipSheetUrl from '../assets/cockpitPipSheet.webp'
 import { CAR_CANVAS_HEIGHT, CAR_CANVAS_WIDTH, yawToFrameIndex } from '../assets/carSprite'
 import type {
   GameState,
@@ -3601,24 +3601,31 @@ function renderMusicCard(
   ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace'
 }
 
-// Eagerly preload the pixel-art cockpit PiP frame
+// Eagerly preload the animated cockpit PiP sprite sheet (30 frames @ 10fps, 6×5 grid)
 const cockpitPipImg = new Image()
 cockpitPipImg.decoding = 'async'
-cockpitPipImg.src = cockpitPipUrl
+cockpitPipImg.src = cockpitPipSheetUrl
 
-const PIP_SCALE = 2
-const PIP_IN_TIME = 0.32
-const PIP_HOLD_TIME = 4.8
-const PIP_OUT_TIME = 0.36
+const PIP_FRAME_W = 240
+const PIP_FRAME_H = 135
+const PIP_SHEET_COLS = 6
+const PIP_STRIDE_X = PIP_FRAME_W + 2
+const PIP_STRIDE_Y = PIP_FRAME_H + 2
+const PIP_FRAME_COUNT = 30
+const PIP_FPS = 10
+
+const PIP_IN_TIME = 0.22
+const PIP_HOLD_TIME = 2.6
+const PIP_OUT_TIME = 0.3
 const PIP_TOTAL_TIME = PIP_IN_TIME + PIP_HOLD_TIME + PIP_OUT_TIME
 
 let pipLaunched = false
 let pipStartTime = 0
 
 /**
- * Picture-in-picture cockpit cameo in the top-right corner when setting off in a race:
- * crisp 2x pixel-art filtered Ferrari cockpit inside a retro CRT monitor bezel with
- * subtle road-bump vibration, scanlines, and a blinking LIVE indicator.
+ * Animated picture-in-picture cockpit cameo in the top-right corner when setting off in
+ * a race: plays all 30 frames of the cockpit clip inside a retro monitor bezel with subtle
+ * scanlines and a blinking LIVE indicator.
  */
 function renderCockpitPip(
   ctx: DrawContext,
@@ -3654,30 +3661,38 @@ function renderCockpitPip(
   }
   if (open <= 0.01) return
 
-  const fullW = cockpitPipImg.naturalWidth * PIP_SCALE
-  const fullH = cockpitPipImg.naturalHeight * PIP_SCALE
+  const fullW = PIP_FRAME_W
+  const fullH = PIP_FRAME_H
   const drawH = Math.max(4, Math.round(fullH * (0.15 + 0.85 * open)))
   const slideX = Math.round((1 - open) * 28)
-  const speedRatio = clamp(state.speed / MAX_SPEED, 0, 1.2)
-  // Subtle quantized 1px road/engine vibration so the cockpit feels alive at speed
-  const bobY = open > 0.9 ? Math.round(Math.sin(state.time * 26) * (0.4 + speedRatio * 0.6)) : 0
 
   const x = SCREEN_WIDTH - 20 - fullW + slideX
   const baseY = 88
-  const y = baseY + Math.round((fullH - drawH) / 2) + bobY
+  const y = baseY + Math.round((fullH - drawH) / 2)
+
+  const frameIdx = Math.min(PIP_FRAME_COUNT - 1, Math.floor(age * PIP_FPS))
+  const col = frameIdx % PIP_SHEET_COLS
+  const row = Math.floor(frameIdx / PIP_SHEET_COLS)
 
   const kick = state.beatPulse
 
-  // Outer retro CRT PiP bezel
+  // Outer retro PiP bezel
   ctx.globalAlpha = open
   ctx.fillStyle = 'rgba(8, 5, 18, 0.9)'
   ctx.fillRect(x - 5, y - 5, fullW + 10, drawH + 10)
 
-  // Pixel-art cockpit frame (exact nearest-neighbour scaling for crisp pixels)
-  const smoothing = ctx.imageSmoothingEnabled
-  ctx.imageSmoothingEnabled = false
-  ctx.drawImage(cockpitPipImg, x, y, fullW, drawH)
-  ctx.imageSmoothingEnabled = smoothing
+  // Crisp full-color animated cockpit frame
+  ctx.drawImage(
+    cockpitPipImg,
+    col * PIP_STRIDE_X,
+    row * PIP_STRIDE_Y,
+    PIP_FRAME_W,
+    PIP_FRAME_H,
+    x,
+    y,
+    fullW,
+    drawH,
+  )
 
   // Subtle retro CRT scanlines across the PiP image
   ctx.fillStyle = 'rgba(0, 0, 0, 0.16)'
