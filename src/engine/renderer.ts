@@ -401,7 +401,7 @@ export function renderFrame(
   renderSkidMarks(ctx, state)
   renderParticles(ctx, state, 'back')
   renderPlayerCar(ctx, state, sprites, slope)
-  renderPickupFlash(ctx, state, sprites)
+  renderPickupFlash(ctx, state)
   renderParticles(ctx, state, 'front')
   renderLightStreaks(ctx, state)
 
@@ -1776,53 +1776,25 @@ interface PickupBurst {
   points: number
   cx: number
   cy: number
-  seed: number
 }
 
-const PICKUP_BURST_DURATION = 0.78
+const PICKUP_BURST_DURATION = 0.72
 const pickupBursts: PickupBurst[] = []
 let lastSeenPickupCount = 0
 
-const PICKUP_STYLES: Record<
-  GameState['lastPickupKind'],
-  { rgb: string; accentRgb: string; palette: HudPalette; accentPalette: HudPalette; sparks: number; boost: number }
-> = {
-  note: {
-    rgb: '255, 233, 107',
-    accentRgb: '44, 246, 255',
-    palette: 'gold',
-    accentPalette: 'cyan',
-    sparks: 10,
-    boost: 1,
-  },
-  doubleNote: {
-    rgb: '44, 246, 255',
-    accentRgb: '255, 233, 107',
-    palette: 'cyan',
-    accentPalette: 'gold',
-    sparks: 14,
-    boost: 1.18,
-  },
-  vinyl: {
-    rgb: '255, 42, 133',
-    accentRgb: '255, 233, 107',
-    palette: 'pink',
-    accentPalette: 'gold',
-    sparks: 18,
-    boost: 1.38,
-  },
+const PICKUP_PALETTES: Record<GameState['lastPickupKind'], HudPalette> = {
+  note: 'gold',
+  doubleNote: 'cyan',
+  vinyl: 'pink',
 }
 
 /**
- * Multi-layered 80s synthwave burst over the car when collecting a musical note, double note,
- * or vinyl: additive flash & anamorphic flare, tarmac shockwaves, popping note icon, radial
- * starburst sparks, floating mini ♪ glyphs, and a crisp arcade +PTS popup. Supports overlapping
- * rapid-fire chains of notes.
+ * Clean floating arcade "+PTS" popup right above the car when collecting a note, double note,
+ * or vinyl (the collected note itself disappears immediately from the road).
  */
 function renderPickupFlash(
   ctx: DrawContext,
   state: GameState,
-  sprites: SpriteAtlas,
 ): void {
   if (state.pickupCount < lastSeenPickupCount) {
     pickupBursts.length = 0
@@ -1837,7 +1809,6 @@ function renderPickupFlash(
       points: state.lastPickupPoints,
       cx,
       cy,
-      seed: state.pickupCount * 17.31 + state.time,
     })
     if (pickupBursts.length > 6) pickupBursts.shift()
     lastSeenPickupCount = state.pickupCount
@@ -1851,139 +1822,23 @@ function renderPickupFlash(
       continue
     }
 
-    const st = PICKUP_STYLES[b.kind]
-    const k = st.boost
-
-    // 1. Additive core flash + horizontal anamorphic lens flare (0..0.26s)
-    if (age < 0.26) {
-      const f = 1 - age / 0.26
-      const f2 = f * f
-      ctx.globalCompositeOperation = 'lighter'
-
-      const rad = (58 + (1 - f) * 76) * k
-      const glow = ctx.createRadialGradient(b.cx, b.cy, 2, b.cx, b.cy, rad)
-      glow.addColorStop(0, `rgba(255, 255, 255, ${(0.85 * f2).toFixed(3)})`)
-      glow.addColorStop(0.32, `rgba(${st.rgb}, ${(0.65 * f2).toFixed(3)})`)
-      glow.addColorStop(1, `rgba(${st.rgb}, 0)`)
-      ctx.fillStyle = glow
-      ctx.fillRect(b.cx - rad, b.cy - rad, rad * 2, rad * 2)
-
-      // Horizontal 80s anamorphic flare streak slicing across the car
-      const flareW = (110 + (1 - f) * 210) * k
-      const flareH = Math.max(2, 11 * f2 * k)
-      const flare = ctx.createLinearGradient(b.cx - flareW, b.cy, b.cx + flareW, b.cy)
-      flare.addColorStop(0, `rgba(${st.rgb}, 0)`)
-      flare.addColorStop(0.35, `rgba(${st.rgb}, ${(0.55 * f2).toFixed(3)})`)
-      flare.addColorStop(0.5, `rgba(255, 255, 255, ${(0.95 * f2).toFixed(3)})`)
-      flare.addColorStop(0.65, `rgba(${st.rgb}, ${(0.55 * f2).toFixed(3)})`)
-      flare.addColorStop(1, `rgba(${st.rgb}, 0)`)
-      ctx.fillStyle = flare
-      ctx.fillRect(b.cx - flareW, b.cy - flareH / 2, flareW * 2, flareH)
-      ctx.globalCompositeOperation = 'source-over'
-    }
-
-    // 2. Popping, glowing musical note sprite springing up from the car roof (0..0.48s)
-    if (age < 0.48) {
-      const t = age / 0.48
-      const easeOut = 1 - (1 - t) * (1 - t)
-      const popScale =
-        t < 0.22
-          ? 0.75 + (t / 0.22) * 0.65
-          : 1.4 - ((t - 0.22) / 0.78) * 0.35
-      const iconAlpha = t < 0.55 ? 1 : 1 - (t - 0.55) / 0.45
-      const icon = sprites.pickups[b.kind]
-      const iw = icon.width * 1.15 * popScale
-      const ih = icon.height * 1.15 * popScale
-      const ix = b.cx + Math.sin(t * 10 + b.seed) * 6 - iw / 2
-      const iy = b.cy - 22 - easeOut * 58 - ih / 2
-
-      // Soft neon aura behind the popping icon
-      ctx.globalCompositeOperation = 'lighter'
-      const haloR = Math.max(iw, ih) * 0.78
-      const halo = ctx.createRadialGradient(ix + iw / 2, iy + ih / 2, 2, ix + iw / 2, iy + ih / 2, haloR)
-      halo.addColorStop(0, `rgba(${st.rgb}, ${(0.62 * iconAlpha).toFixed(3)})`)
-      halo.addColorStop(1, `rgba(${st.rgb}, 0)`)
-      ctx.fillStyle = halo
-      ctx.fillRect(ix + iw / 2 - haloR, iy + ih / 2 - haloR, haloR * 2, haloR * 2)
-      ctx.globalCompositeOperation = 'source-over'
-
-      const prevSmooth = ctx.imageSmoothingEnabled
-      ctx.imageSmoothingEnabled = false
-      ctx.globalAlpha = iconAlpha
-      ctx.drawImage(icon, Math.round(ix), Math.round(iy), Math.round(iw), Math.round(ih))
-      ctx.globalAlpha = 1
-      ctx.imageSmoothingEnabled = prevSmooth
-    }
-
-    // 4. Radiating pixel starburst sparks & twinkling cross glints (0..0.68s)
-    if (age < 0.68) {
-      const t = age / 0.68
-      const ease = 1 - Math.pow(1 - t, 2.2)
-      ctx.globalCompositeOperation = 'lighter'
-      for (let s = 0; s < st.sparks; s++) {
-        const ang = (s / st.sparks) * Math.PI * 2 + (b.seed % 1) * 0.6 - Math.PI / 2
-        const spd = (55 + hash01(b.seed + s * 3.7) * 85) * k
-        const sx = b.cx + Math.cos(ang) * spd * ease
-        const sy = b.cy - 10 + Math.sin(ang) * spd * 0.62 * ease - 24 * ease + 38 * t * t
-        const fade = (1 - t) * (0.65 + 0.35 * Math.sin(age * 28 + s * 2.1))
-        const isStar = s % 3 === 0
-        const col =
-          s % 4 === 0 ? '255, 255, 255' : s % 2 === 0 ? st.rgb : st.accentRgb
-        ctx.fillStyle = `rgba(${col}, ${Math.max(0, fade).toFixed(3)})`
-        if (isStar) {
-          const arm = Math.max(2, Math.round((7 - 4 * t) * k))
-          ctx.fillRect(Math.round(sx - arm), Math.round(sy - 1), arm * 2 + 1, 2)
-          ctx.fillRect(Math.round(sx - 1), Math.round(sy - arm), 2, arm * 2 + 1)
-        } else {
-          const sz = Math.max(2, Math.round((5 - 2.5 * t) * k))
-          ctx.fillRect(Math.round(sx - sz / 2), Math.round(sy - sz / 2), sz, sz)
-        }
-      }
-      ctx.globalCompositeOperation = 'source-over'
-
-      // 3 crisp floating mini ♪ glyphs drifting upward and outward
-      const noteCount = b.kind === 'vinyl' ? 4 : b.kind === 'doubleNote' ? 3 : 2
-      for (let n = 0; n < noteCount; n++) {
-        const nt = clamp((age - n * 0.04) / 0.6, 0, 1)
-        if (nt <= 0 || nt >= 1) continue
-        const side = n % 2 === 0 ? -1 : 1
-        const spread = 24 + n * 16
-        const nx = b.cx + side * (spread * nt + Math.sin(nt * 7 + n) * 8)
-        const ny = b.cy - 28 - nt * (64 + n * 12)
-        ctx.globalAlpha = nt < 0.65 ? 1 : 1 - (nt - 0.65) / 0.35
-        drawArcadeText(
-          ctx,
-          '♪',
-          nx,
-          ny,
-          n % 2 === 0 ? st.palette : st.accentPalette,
-          0.72 * (1 - nt * 0.25),
-          'center',
-        )
-      }
-      ctx.globalAlpha = 1
-    }
-
-    // 5. Punchy floating arcade "+PTS" popup right above the car (0..0.75s)
-    if (age < 0.75) {
-      const t = age / 0.75
-      const easeOut = 1 - Math.pow(1 - t, 2.5)
-      const pop = t < 0.16 ? 0.65 + (t / 0.16) * 0.55 : 1.2 - ((t - 0.16) / 0.84) * 0.28
-      const alpha = t < 0.62 ? 1 : 1 - (t - 0.62) / 0.38
-      const label = b.kind === 'vinyl' ? `VINYL +${b.points}!` : `+${b.points}`
-      const py = b.cy - 52 - easeOut * 56
-      ctx.globalAlpha = Math.max(0, alpha)
-      drawArcadeText(
-        ctx,
-        label,
-        b.cx,
-        py,
-        b.kind === 'vinyl' ? 'pink' : st.palette,
-        pop * (b.kind === 'vinyl' ? 1.05 : 0.92),
-        'center',
-      )
-      ctx.globalAlpha = 1
-    }
+    const t = age / PICKUP_BURST_DURATION
+    const easeOut = 1 - Math.pow(1 - t, 2.5)
+    const pop = t < 0.16 ? 0.65 + (t / 0.16) * 0.55 : 1.2 - ((t - 0.16) / 0.84) * 0.28
+    const alpha = t < 0.62 ? 1 : 1 - (t - 0.62) / 0.38
+    const label = b.kind === 'vinyl' ? `VINYL +${b.points}!` : `+${b.points}`
+    const py = b.cy - 44 - easeOut * 54
+    ctx.globalAlpha = Math.max(0, alpha)
+    drawArcadeText(
+      ctx,
+      label,
+      b.cx,
+      py,
+      PICKUP_PALETTES[b.kind],
+      pop * (b.kind === 'vinyl' ? 1.05 : 0.92),
+      'center',
+    )
+    ctx.globalAlpha = 1
   }
 }
 
