@@ -1048,6 +1048,7 @@ let lastVocalAt = -Infinity;
 let lastVocalKey: VocalCallout | null = null;
 let activeVocalSrc: AudioBufferSourceNode | null = null;
 let activeVocalUntil = 0;
+let activeVocalProtected = false;
 
 function fetchVocalBytes(key: VocalCallout): Promise<ArrayBuffer | null> {
   let req = vocalRawCache.get(key);
@@ -1067,24 +1068,47 @@ export function preloadVocals(): void {
   }
 }
 
-/** Prefetches the vocal callout clips for upcoming fork branches. */
+/** Prefetches (and decodes if audio is running) the vocal callout clips for upcoming fork branches. */
 export function preloadRouteVocals(routes: readonly RouteId[]): void {
+  const ac = ctx && ctx.state === 'running' ? ctx : null;
   for (const id of routes) {
     const key = ROUTE_VOCALS[id];
-    if (key) void fetchVocalBytes(key);
+    if (!key) continue;
+    const req = fetchVocalBytes(key);
+    if (ac && !vocalBufferCache.has(key) && !vocalDecoding.has(key)) {
+      vocalDecoding.add(key);
+      void req
+        .then((bytes) => (bytes ? ac.decodeAudioData(bytes.slice(0)) : null))
+        .then((buf) => {
+          vocalDecoding.delete(key);
+          if (buf) vocalBufferCache.set(key, buf);
+        })
+        .catch(() => {
+          vocalDecoding.delete(key);
+        });
+    }
   }
 }
 
-/** Announces entering a chosen fork branch destination (e.g. "Neon City! Light up the night!"). */
+/**
+ * Announces entering a chosen fork branch destination (e.g. "Neon City! Light up the night!").
+ * Uses `force` so other chatter can never block or cut off a route announcement.
+ */
 export function playRouteCallout(routeId: RouteId): void {
   const key = ROUTE_VOCALS[routeId];
-  if (key) playVocalCallout([key], 'priority');
+  if (key) playVocalCallout([key], 'force');
 }
 
-function playDecodedVocal(ac: AudioContext, buf: AudioBuffer, priority: boolean): void {
+function playDecodedVocal(
+  ac: AudioContext,
+  buf: AudioBuffer,
+  mode: 'normal' | 'priority' | 'force',
+): void {
   const now = ac.currentTime;
   if (activeVocalSrc && now < activeVocalUntil) {
-    if (!priority) return;
+    // Normal chatter never interrupts; priority never interrupts a protected route/countdown/finish callout
+    if (mode === 'normal') return;
+    if (mode === 'priority' && activeVocalProtected) return;
     try {
       activeVocalSrc.stop();
     } catch {
@@ -1097,18 +1121,22 @@ function playDecodedVocal(ac: AudioContext, buf: AudioBuffer, priority: boolean)
   gain.gain.value = 0.65;
   src.connect(gain).connect(ac.destination);
   src.onended = () => {
-    if (activeVocalSrc === src) activeVocalSrc = null;
+    if (activeVocalSrc === src) {
+      activeVocalSrc = null;
+      activeVocalProtected = false;
+    }
   };
   activeVocalSrc = src;
   activeVocalUntil = now + buf.duration;
+  activeVocalProtected = mode === 'force';
   src.start(now);
 }
 
 /**
  * Shouts an 80s arcade announcer vocal callout.
  * - `mode = 'normal'`: throttled (3.2s cooldown), never interrupts an active vocal.
- * - `mode = 'priority'`: shorter cooldown (1.0s), can interrupt normal chatter (tier-ups, forks, crashes).
- * - `mode = 'force'`: zero cooldown, always fires immediately (3-2-1-GO countdown, finish).
+ * - `mode = 'priority'`: shorter cooldown (1.0s), can interrupt normal chatter but never cuts off a route/finish callout.
+ * - `mode = 'force'`: zero cooldown, always fires immediately and is protected from interruption (route branches, 3-2-1-GO, finish).
  */
 export function playVocalCallout(
   choices: readonly VocalCallout[],
@@ -1117,6 +1145,11 @@ export function playVocalCallout(
   if (choices.length === 0 || document.hidden) return;
   const ac = audio(true);
   if (!ac || ac.state !== 'running') return;
+
+  // Never interrupt an active protected announcement (route branch, countdown, finish) with lesser chatter
+  if (mode !== 'force' && activeVocalSrc && ac.currentTime < activeVocalUntil && activeVocalProtected) {
+    return;
+  }
 
   const nowMs = performance.now();
   const minCooldownMs = mode === 'force' ? 0 : mode === 'priority' ? 1000 : 3200;
@@ -1127,11 +1160,10 @@ export function playVocalCallout(
 
   lastVocalAt = nowMs;
   lastVocalKey = pick;
-  const interrupt = mode !== 'normal';
 
   const cached = vocalBufferCache.get(pick);
   if (cached) {
-    playDecodedVocal(ac, cached, interrupt);
+    playDecodedVocal(ac, cached, mode);
     return;
   }
 
@@ -1144,7 +1176,7 @@ export function playVocalCallout(
       if (!buf) return;
       vocalBufferCache.set(pick, buf);
       if (ac.state === 'running' && !document.hidden) {
-        playDecodedVocal(ac, buf, interrupt);
+        playDecodedVocal(ac, buf, mode);
       }
     })
     .catch(() => {

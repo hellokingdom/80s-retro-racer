@@ -4030,7 +4030,7 @@ function renderBranchProgress(ctx: DrawContext, state: GameState, track: Track):
   const inSplit = Boolean(kids && (remSegs <= 10 || (seg && seg.fork > 0)))
 
   const cx = SCREEN_WIDTH / 2
-  const barY = 74
+  const barY = 84
   const barW = 148
   const barH = 9
   const timeText = inSplit ? 'SPLIT!' : `${etaSec}S`
@@ -4064,7 +4064,7 @@ function renderBranchProgress(ctx: DrawContext, state: GameState, track: Track):
   drawArcadeText(ctx, timeText, barX + barW + gap, barY - 1, timePal, timeScale, 'left')
 
   // Row 2: upcoming branch destinations (left = easy, right = hard) or FINISH on final leg
-  const optY = 89
+  const optY = 99
   if (kids) {
     const leftText = `◀ ${ROUTE_NAMES[kids.left]}`
     const rightText = `${ROUTE_NAMES[kids.right]} ▶`
@@ -4115,7 +4115,7 @@ function renderForkSign(ctx: DrawContext, state: GameState, track: Track): void 
   const here = Math.floor(state.position / SEGMENT_LENGTH)
   const seg = route.segments[here]
   if (here < start - FORK_SIGN_AHEAD || (seg && seg.fork > 0.5)) return
-  const y = 118
+  const y = 128
   const leaning = state.playerX < -0.5 ? -1 : state.playerX > 0.5 ? 1 : 0
   drawArcadeText(ctx, '◀ EASY', SCREEN_WIDTH / 2 - 150, y, leaning < 0 ? 'green' : 'white', 1, 'center')
   drawArcadeText(ctx, 'HARD ▶▶▶', SCREEN_WIDTH / 2 + 150, y, leaning > 0 ? 'red' : 'white', 1, 'center')
