@@ -1358,7 +1358,10 @@ function stepSimulation(
   state.isBraking = wantsBrake && state.speed > 200;
 
   // Smooth steering ramp for responsive, non-twitchy handling
-  const steerLerpRate = rawSteer !== 0 ? 14 : 13;
+  // Catch a slide promptly on release or reversal; ease full-lock taps at racing speed.
+  const steerLerpRate = rawSteer === 0 || rawSteer * state.steerAmount < 0
+    ? 22
+    : 19 - 5 * Math.min(speedRatio, 1);
   state.steerAmount += (rawSteer - state.steerAmount) * Math.min(1, dt * steerLerpRate);
   if (Math.abs(state.steerAmount) < 0.01 && rawSteer === 0) {
     state.steerAmount = 0;
@@ -1406,13 +1409,13 @@ function stepSimulation(
     const brakeSwap =
       !state.autopilot && canDrift && (state.brakeExitArmed || brakeTap) && oppSteer >= DRIFT_ENTRY_STEER;
     // 2. Button-drift counter-flick swap
-    const counter = oppSteer > 0.2;
+    const counter = wantsDrift && oppSteer >= DRIFT_SWITCH_STEER;
     state.counterSteerTime = counter ? state.counterSteerTime + dt : 0;
     const buttonSwap =
       !state.driftByBrake &&
       !state.autopilot &&
       canDrift &&
-      oppSteer >= DRIFT_SWITCH_STEER &&
+      counter &&
       state.counterSteerTime >= DRIFT_SWITCH_TIME;
 
     if (brakeSwap || buttonSwap) {
@@ -1548,7 +1551,8 @@ function stepSimulation(
   }
 
   const boosting = state.boostTimer > 0;
-  const topSpeed = boosting ? BOOST_MAX_SPEED : MAX_SPEED;
+  // Let earned overspeed bleed off over several ticks instead of snapping to the limiter.
+  const topSpeed = boosting ? BOOST_MAX_SPEED : Math.max(MAX_SPEED, state.speed - MAX_SPEED * 0.35 * dt);
 
   if (state.phase === 'countdown' || state.phase === 'select' || state.phase === 'connect' || state.phase === 'options') {
     state.speed = 0;
@@ -1559,12 +1563,12 @@ function stepSimulation(
     // updateCrash scrubs the speed off
   } else if (state.autopilot) {
     state.speed += (autopilotTargetSpeed - state.speed) * Math.min(1, dt * 2.2);
+  } else if (wantsBrake) {
+    state.speed += BRAKING * dt;
   } else if (boosting) {
     state.speed += BOOST_ACCEL * dt;
   } else if (wantsGas) {
     state.speed += ACCEL * dt;
-  } else if (wantsBrake) {
-    state.speed += BRAKING * dt;
   } else {
     state.speed += DECEL * dt;
   }
@@ -1582,9 +1586,6 @@ function stepSimulation(
     }
   }
 
-  if (!boosting && state.speed > MAX_SPEED) {
-    state.speed = Math.max(MAX_SPEED, state.speed - MAX_SPEED * 0.35 * dt);
-  }
   state.speed = clamp(state.speed, 0, topSpeed);
 
   state.position += state.speed * dt;
@@ -1642,7 +1643,7 @@ function stepSimulation(
   const centrifugal =
     activeSpeedFactor * activeSpeedFactor * currentSegment.curve * CENTRIFUGAL_FORCE * centrifugalMult;
 
-  const responseRate = state.driftDir !== 0 ? 9.5 : 15;
+  const responseRate = state.driftDir !== 0 ? 10 : 19;
   // While crashed the car just slides where the impact threw it
   if (!crashed) {
     state.lateralVelocity += (targetLatVel - centrifugal - state.lateralVelocity) * Math.min(1, dt * responseRate);

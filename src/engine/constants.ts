@@ -53,7 +53,7 @@ export const STEER_SPEED = 3.0;
  *
  * Start a drift at speed by steering with the drift button held, or by tapping the brake and
  * steering within DRIFT_BRAKE_TAP_WINDOW. A button drift lasts while the button is held; a
- * brake drift lasts until you counter-steer for DRIFT_COUNTER_EXIT seconds.
+ * brake drift lasts until the tyres catch under counter-steer or a second brake tap breaks it out.
  *
  * With the button held, counter-steering hard flicks the drift the other way, keeping the
  * charge, so S-bends chain into one long drift.
@@ -79,13 +79,13 @@ export const DRIFT_MIN_ANGLE = 0.08;
 /** Slip angle below which committed counter-steering causes the rear tyres to catch / hook up into grip */
 export const DRIFT_CATCH_ANGLE = 0.24;
 /** Ridge Racer natural carving bias: even with stick centred, the car carves gently in the direction its nose points */
-export const DRIFT_CARVE_BIAS = 0.24;
-const DRIFT_INWARD_GAIN = 0.88;
-const DRIFT_COUNTER_GAIN = 0.82;
+export const DRIFT_CARVE_BIAS = 0.18;
+const DRIFT_INWARD_GAIN = 0.80;
+const DRIFT_COUNTER_GAIN = 0.72;
 /** Sideways speed scale inside a drift, as a multiple of STEER_SPEED */
-export const DRIFT_STEER_MULT = 1.48;
+export const DRIFT_STEER_MULT = 1.16;
 /** Drifting cancels most of the outward push, so a drift holds a line grip can't */
-export const DRIFT_CENTRIFUGAL_MULT = 0.14;
+export const DRIFT_CENTRIFUGAL_MULT = 0.21;
 /** Speed scrubbed at deep inward lock (neutral and counter-steer shed drag cleanly) */
 export const DRIFT_DRAG = -MAX_SPEED / 15;
 /**
@@ -94,7 +94,7 @@ export const DRIFT_DRAG = -MAX_SPEED / 15;
 export const DRIFT_CHARGE_RATE = 1.1;
 /** Counter-steering a button drift this hard for this long flicks it the other way, charge kept (a shorter tap just runs wide) */
 export const DRIFT_SWITCH_STEER = 0.55;
-export const DRIFT_SWITCH_TIME = 0.18;
+export const DRIFT_SWITCH_TIME = 0.22;
 /** Groove for releasing a drift at each mini-turbo level (feeds the score tiers) */
 export const DRIFT_GROOVE = [4, 8, 14] as const;
 /** Timing window (seconds from nearest beat) for an on-beat PERFECT BOOST drift release */
@@ -103,9 +103,9 @@ export const PERFECT_BOOST_WINDOW = 0.125;
 /**
  * Ridge Racer carving arc for steering input into the drift (-1 full counter .. +1 full lock in):
  * - 0 (centred): carves gently in the drift direction (+DRIFT_CARVE_BIAS) following the nose.
- * - +1 (lock in): tight hairpin bite (+1.12).
- * - ~-0.29 (light counter): cancels the carve to hold straight / widen gently without ending the drift.
- * - -1 (full counter): widens smoothly (-0.58) while unwinding the tail toward tyre hook-up.
+ * - +1 (lock in): tight hairpin bite (+0.98).
+ * - -0.25 (light counter): cancels the carve to hold straight / widen gently without ending the drift.
+ * - -1 (full counter): widens smoothly (-0.54) while unwinding the tail toward tyre hook-up.
  */
 export function driftLine(intoDrift: number): number {
   return intoDrift >= 0
