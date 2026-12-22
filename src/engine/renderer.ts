@@ -6,6 +6,7 @@ import {
   measureArcadeText,
   type HudPalette,
 } from './arcadeHud'
+import { drawCoastSprite, coastInView, coastPropY, drawCoastGround, recordCoastHorizon } from './coastTerrain'
 import { BRIDGE_LENGTH, BRIDGE_SCALE, LANDMARK_KINDS } from './routeLandmarks'
 import { crashAirTime } from './collision'
 import { canvasChanged } from './pixiContext'
@@ -164,6 +165,8 @@ export function renderFrame(
   }
   const hasAlt = Boolean(altId && junctionN < DRAW_DISTANCE)
 
+  const coastalPass = !hasAlt && coastInView(route, baseIndex)
+
   interface VisibleSlice {
     seg: RoadSegment
     n: number
@@ -261,7 +264,7 @@ export function renderFrame(
   const chosenX: number[] = []
   if (!hasAlt) {
     // Fast single-strand path: no fork branch in view
-    projectStrand(chosen, 0, startCursor, true, false, null, undefined, (n, cursor) => {
+    projectStrand(chosen, 0, startCursor, !coastalPass, false, null, undefined, (n, cursor) => {
       chosenX[n] = cursor.curveX
       chosenX[n + 1] = cursor.curveX + cursor.curveDx
     })
@@ -362,6 +365,18 @@ export function renderFrame(
   // Farthest first so nearer scenery covers distant scenery, across both strands (chosen wins ties)
   entries.sort((a, b) => b.n - a.n || (a.isAlt ? -1 : 1))
 
+  if (coastalPass) {
+    // Terrain can rise above a road crest or fall below it. Paint the relief in depth
+    // order, keeping the existing asphalt pass, projection and clipping untouched.
+    for (let i = entries.length - 1; i >= 0; i--) recordCoastHorizon(entries[i].seg, entries[i].n)
+    for (const { seg } of entries) {
+      if (seg.p1.camera.z <= CAMERA_DEPTH) continue
+      setDistanceFog(ctx, state, seg.p1.camera.z)
+      if (!drawCoastGround(ctx, seg)) renderRoadGroundOnly(ctx, seg, seg.clip)
+      renderRoadDeckOnly(ctx, seg, seg.clip, sprites)
+    }
+  }
+
   setDistanceFog(ctx, state, 0)
   // Wet road at night: the sky glow shines off the far road
   renderWetSheen(ctx, chosen)
@@ -389,7 +404,7 @@ export function renderFrame(
     // Scenery fades in out of the distance instead of popping in at the draw limit
     sceneryAlpha = smoothstep01((DRAW_DISTANCE - n) / SCENERY_FADE_SEGMENTS)
     if (seg.bridgeStep !== undefined) renderBridgeCables(ctx, seg, seg.bridgeStep)
-    if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state)
+    if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state, coastalPass ? n : -1)
     sceneryAlpha = 1
     if (seg.pickups.length > 0) renderSegmentPickups(ctx, seg, sprites, state)
     const cars = carsBySeg.get(seg)
@@ -418,7 +433,7 @@ export function renderFrame(
       continue
     }
     if (seg.bridgeStep !== undefined) renderBridgeCables(ctx, seg, seg.bridgeStep)
-    if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state)
+    if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state, coastalPass ? n : -1)
     if (seg.pickups.length > 0) renderSegmentPickups(ctx, seg, sprites, state)
     const cars = carsBySeg.get(seg)
     if (cars) renderTraffic(ctx, track, seg, cars, sprites, state)
@@ -1679,6 +1694,7 @@ function renderSegmentSprites(
   seg: RoadSegment,
   sprites: SpriteAtlas,
   state: GameState,
+  coastRow: number,
 ): void {
   const scale = seg.p1.screen.scale
   if (scale <= 0) return
@@ -1691,7 +1707,7 @@ function renderSegmentSprites(
     const spriteX =
       seg.p1.screen.x +
       scale * item.offset * ROAD_HALF_WIDTH * (SCREEN_WIDTH / 2)
-    const spriteY = seg.p1.screen.y
+    const spriteY = coastRow < 0 ? seg.p1.screen.y : coastPropY(seg, item.offset)
 
     const variants = sprites.propVariants[item.kind]
     const variantIdx = variants ? (item.variant ?? 0) % variants.length : 0
@@ -1729,7 +1745,8 @@ function renderSegmentSprites(
 
     if (destX + destW < 0 || destX > SCREEN_WIDTH) continue
 
-    const clipH = Math.max(0, destY + destH - seg.clip)
+    const clip = coastRow < 0 ? seg.clip : SCREEN_HEIGHT
+    const clipH = Math.max(0, spriteY - clip)
     if (clipH >= destH) continue
 
     const visibleDestH = destH - clipH
@@ -1738,7 +1755,8 @@ function renderSegmentSprites(
     if (item.kind === 'streetLight' && nightLevel > 0.05) renderLightPool(ctx, seg, item.offset)
 
     ctx.globalAlpha = sceneryAlpha
-    ctx.drawImage(
+    if (coastRow >= 0) drawCoastSprite(ctx, spriteCanvas, coastRow, destX, destY, destW, destH)
+    else ctx.drawImage(
       spriteCanvas,
       0,
       0,
@@ -1767,7 +1785,8 @@ function renderSegmentSprites(
         left -= 1
       ) {
         ctx.globalAlpha = Math.min(1, left) * sceneryAlpha
-        ctx.drawImage(
+        if (coastRow >= 0) drawCoastSprite(ctx, glow, coastRow, destX, destY, destW, destH)
+        else ctx.drawImage(
           glow,
           0,
           0,

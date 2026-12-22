@@ -9,6 +9,7 @@ import type {
   Track,
 } from '../types';
 import { AUTUMN_TREE_KINDS, FORK_SEPARATION, ROAD_HALF_WIDTH, RUMBLE_LENGTH, SEA_EDGE, SEGMENT_LENGTH, TREE_AUTUMN, TREE_SHADES } from './constants';
+import { installCoastPrototype } from './coastTerrain';
 import { stageLandmark } from './routeLandmarks';
 import { easeIn, easeInOut, easeOut } from './projection';
 import { ALL_ROUTES, FINISH_ROUTES, ROUTE_TREE, roadDifficulty } from './route';
@@ -1790,7 +1791,9 @@ export function buildTrack(course: CourseLayout = { routes: COURSE }): Track {
 
 /** The hand-made course from course.ts */
 export function buildDemoTrack(): Track {
-  return buildTrack({ routes: COURSE });
+  const track = buildTrack({ routes: COURSE });
+  installCoastPrototype(track.routes.coast);
+  return track;
 }
 
 /**
