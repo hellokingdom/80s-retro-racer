@@ -1917,6 +1917,62 @@ function renderRoadGroundOnly(
   }
 }
 
+// Surface detail is authored in road-half-widths and fractions of a segment, never
+// screen pixels. Share the same scanline clipping as the deck, including the other fork.
+function asphaltWear(seg: RoadSegment, spanY: number) {
+  if (seg.checker || seg.fork > 0) return null
+  const farWidth = seg.p2.screen.w
+  const visibility = smoothstep01((farWidth - 45) / 110)
+  if (visibility === 0) return null
+
+  const bite = smoothstep01((Math.abs(seg.curve) - 1.45) / 1.4)
+  // One repair per block, with irregular spacing. Its thickness is 0.10 segments;
+  // fade while it still covers a couple of pixels, including at half resolution.
+  const block = Math.floor(seg.index / 208)
+  const seam = seg.index % 208 === 32 + Math.floor(hash01(block + 17) * 140)
+    ? smoothstep01((spanY * 0.10 - 1.5) / 3) : 0
+  if (bite === 0 && seam === 0) return null
+
+  const side = Math.sign(seg.curve)
+  const line = (index: number) => side * (0.58 + 0.075 * Math.sin(index * 0.037))
+  return {
+    nearLine: line(seg.index), farLine: line(seg.index + 1),
+    rubber: bite > 0 ? `rgba(19, 15, 28, ${(0.33 * bite * visibility).toFixed(2)})` : '',
+    tar: seam > 0 ? `rgba(17, 15, 24, ${(0.53 * seam * visibility).toFixed(2)})` : '',
+  }
+}
+
+function drawWearRow(
+  ctx: DrawContext, wear: NonNullable<ReturnType<typeof asphaltWear>>, seg: RoadSegment,
+  t: number, x: number, w: number, y: number, minX: number, maxX: number,
+): void {
+  // t is the screen-space fraction toward the near edge. Recover the world-space
+  // fraction toward the far edge so the tar joint doesn't swim as a segment passes.
+  const z0 = seg.p1.camera.z, z1 = seg.p2.camera.z
+  const along = (1 - t) * z0 / lerp(z0, z1, t)
+  if (wear.rubber) {
+    const line = lerp(wear.nearLine, wear.farLine, along)
+    ctx.fillStyle = wear.rubber
+    for (let tyre = -1; tyre <= 1; tyre += 2) {
+      const cx = x + w * (line + tyre * 0.092)
+      const left = Math.max(minX, cx - w * 0.025)
+      const right = Math.min(maxX, cx + w * 0.025)
+      if (right > left) ctx.fillRect(left, y, right - left, 1)
+    }
+  }
+  if (wear.tar) {
+    ctx.fillStyle = wear.tar
+    // Two lengths of tar meet slightly out of true at the middle of the road.
+    for (let half = 0; half <= 1; half++) {
+      const u = (along - 0.20 - half * 0.065) / 0.24 - 0.92
+      const a = Math.max(half === 0 ? -0.92 : 0, u - 0.10 / 0.24)
+      const b = Math.min(half === 0 ? 0 : 0.92, u)
+      const left = Math.max(minX, x + w * a), right = Math.min(maxX, x + w * b)
+      if (right > left) ctx.fillRect(left, y, right - left, 1)
+    }
+  }
+}
+
 /** Draws only the asphalt, kerbs & chequered markings for a chosen road segment */
 function renderRoadDeckOnly(
   ctx: DrawContext,
@@ -1929,6 +1985,7 @@ function renderRoadDeckOnly(
   const spanY = seg.p1.screen.y - seg.p2.screen.y
   if (yBottom <= yTop || spanY <= 0.0001) return
 
+  const wear = asphaltWear(seg, spanY)
   const roadSprite = seg.isLight ? sprites.roadLight : sprites.roadDark
   const spriteW = roadSprite.width
   const spriteH = roadSprite.height
@@ -1984,6 +2041,7 @@ function renderRoadDeckOnly(
       }
     }
 
+    if (wear) drawWearRow(ctx, wear, seg, t, centerX, halfRoadW, y, 0, SCREEN_WIDTH)
     if (seg.checker) {
       const cols = 14
       const left = centerX - halfRoadW * ASPHALT_RATIO
@@ -2015,6 +2073,7 @@ function renderAltRoadSegment(
   const spanY = seg.p1.screen.y - seg.p2.screen.y
   if (yBottom <= yTop || spanY <= 0.0001) return
 
+  const wear = asphaltWear(seg, spanY)
   const roadSprite = seg.isLight ? sprites.roadLight : sprites.roadDark
   const grassColor = seg.isLight ? seg.grassLight : seg.grassDark
   const spriteW = roadSprite.width
@@ -2084,6 +2143,7 @@ function renderAltRoadSegment(
     const srcX = ((clipX0 - rx0) / rawW) * spriteW
     const srcW = (drawW / rawW) * spriteW
     ctx.drawImage(roadSprite, srcX, srcY, srcW, 1, clipX0, y, drawW, 1)
+    if (wear) drawWearRow(ctx, wear, seg, t, centerX, halfRoadW, y, clipX0, clipX1)
   }
 }
 
