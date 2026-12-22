@@ -9,6 +9,7 @@ import type {
   Track,
 } from '../types';
 import { AUTUMN_TREE_KINDS, FORK_SEPARATION, ROAD_HALF_WIDTH, RUMBLE_LENGTH, SEA_EDGE, SEGMENT_LENGTH, TREE_AUTUMN, TREE_SHADES } from './constants';
+import { stageLandmark } from './routeLandmarks';
 import { easeIn, easeInOut, easeOut } from './projection';
 import { ALL_ROUTES, FINISH_ROUTES, ROUTE_TREE, roadDifficulty } from './route';
 import { COURSE, START_LINE_SEGMENT } from './course';
@@ -1778,6 +1779,11 @@ export function buildTrack(course: CourseLayout = { routes: COURSE }): Track {
     const route = track.routes[id];
     route.finishRange = [plan.min, plan.max];
     moveFinishLine(route, plan.expected);
+  }
+  for (const id of ALL_ROUTES) {
+    const route = routes[id];
+    const end = route.finishRange?.[0] ?? route.finishIndex ?? (route.segments.length - FORK_LENGTH);
+    stageLandmark(route, end, roadDifficulty(id));
   }
   return track;
 }

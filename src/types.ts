@@ -26,7 +26,13 @@ export interface SegmentPoint {
   screen: ScreenPoint;
 }
 
+export type LandmarkKind =
+  | 'sunsetMarquee' | 'forestLookout' | 'boardwalkWheel' | 'sunDial' | 'timberTrestle'
+  | 'neonJukebox' | 'marinaSails' | 'jackalGate' | 'autumnMill' | 'mistViaduct'
+  | 'canyonNeedle' | 'decoCrown' | 'bridgeTower' | 'bridgeHanger' | 'desertObservatory' | 'surfWave';
+
 export type RoadsideSpriteKind =
+  | LandmarkKind
   | 'palmLeftUpright'
   | 'palmRightUpright'
   | 'palmLeftArch'
@@ -144,6 +150,8 @@ export interface RoadSegment {
   curve: number;
   /** Vertical clip line (screen Y) computed during road render for hill occlusion */
   clip: number;
+  /** Segment offset along the suspension bridge, from the first tower to the second. */
+  bridgeStep?: number;
   /** Alternating stripe parity for classic 80s speed perception */
   isLight: boolean;
   /** Named neighborhood/biome zone for progression feel */

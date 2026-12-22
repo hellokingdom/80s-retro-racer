@@ -6,6 +6,7 @@ import {
   measureArcadeText,
   type HudPalette,
 } from './arcadeHud'
+import { BRIDGE_LENGTH, BRIDGE_SCALE, LANDMARK_KINDS } from './routeLandmarks'
 import { crashAirTime } from './collision'
 import { canvasChanged } from './pixiContext'
 import type { DrawContext, GpuContext } from './pixiContext'
@@ -387,6 +388,7 @@ export function renderFrame(
     setDistanceFog(ctx, state, seg.p1.camera.z)
     // Scenery fades in out of the distance instead of popping in at the draw limit
     sceneryAlpha = smoothstep01((DRAW_DISTANCE - n) / SCENERY_FADE_SEGMENTS)
+    if (seg.bridgeStep !== undefined) renderBridgeCables(ctx, seg, seg.bridgeStep)
     if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state)
     sceneryAlpha = 1
     if (seg.pickups.length > 0) renderSegmentPickups(ctx, seg, sprites, state)
@@ -415,6 +417,7 @@ export function renderFrame(
     ) {
       continue
     }
+    if (seg.bridgeStep !== undefined) renderBridgeCables(ctx, seg, seg.bridgeStep)
     if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state)
     if (seg.pickups.length > 0) renderSegmentPickups(ctx, seg, sprites, state)
     const cars = carsBySeg.get(seg)
@@ -1630,6 +1633,7 @@ const sceneryBounceEnergy = (state: GameState): number => {
 const BEAT_PROP_OFFBEAT_SIDE = 0.45
 /** Overhead signs and banners stay still so they remain readable */
 const STATIC_PROPS: ReadonlySet<string> = new Set([
+  ...LANDMARK_KINDS,
   'forkGantry',
   'forkGantryForest',
   'forkGantryBeach',
@@ -1640,6 +1644,35 @@ const STATIC_PROPS: ReadonlySet<string> = new Set([
   'startBanner',
   'finishBanner',
 ])
+
+// Heights and lateral offsets in bridge sprite pixels, measured from bottom centre.
+// The main cables sag between the 404px tower saddles. The hangers meet the same curve.
+function cableHeight(step: number): number {
+  const t = 2 * step / BRIDGE_LENGTH - 1
+  return 116 + 288 * t * t
+}
+
+function renderBridgeCables(ctx: DrawContext, seg: RoadSegment, step: number): void {
+  if (step >= BRIDGE_LENGTH) return
+  const a = seg.p1.screen, b = seg.p2.screen
+  const sa = a.scale * SPRITE_WORLD_SCALE * BRIDGE_SCALE, sb = b.scale * SPRITE_WORLD_SCALE * BRIDGE_SCALE
+  const ay = a.y - cableHeight(step) * sa, by = b.y - cableHeight(step + 1) * sb
+  if (Math.min(ay, by) >= seg.clip || Math.max(ay, by) < -12) return
+  ctx.save()
+  ctx.globalAlpha = sceneryAlpha
+  ctx.strokeStyle = '#f49a6d'
+  ctx.lineWidth = Math.max(0.8, (sa + sb) * 1.7)
+  for (const side of [-228, 228]) {
+    const ax = a.x + side * sa, bx = b.x + side * sb
+    // Clip the sloping cable at the same hill crest as its tower sprite.
+    const cut = ay === by ? 0 : clamp((seg.clip - ay) / (by - ay), 0, 1)
+    ctx.beginPath()
+    ctx.moveTo(ay > seg.clip ? lerp(ax, bx, cut) : ax, Math.min(ay, seg.clip))
+    ctx.lineTo(by > seg.clip ? lerp(ax, bx, cut) : bx, Math.min(by, seg.clip))
+    ctx.stroke()
+  }
+  ctx.restore()
+}
 
 function renderSegmentSprites(
   ctx: DrawContext,
@@ -1687,7 +1720,8 @@ function renderSegmentSprites(
       item.scale *
       kindScale *
       (isTree ? TREE_HEIGHT_SCALE : 1) *
-      (1 + BEAT_PROP_STRETCH * beat)
+      (1 + BEAT_PROP_STRETCH * beat) *
+      (item.kind === 'bridgeHanger' && seg.bridgeStep !== undefined ? cableHeight(seg.bridgeStep) / 222 : 1)
     if (destW < 1 || destH < 1) continue
 
     const destX = spriteX - destW / 2

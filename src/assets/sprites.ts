@@ -27,6 +27,8 @@ import {
   createWaterfallSprite,
   createWoodenFenceSprite,
 } from './sprites/lakes';
+import { coastalLandmarks } from './sprites/coastalLandmarks';
+import { inlandLandmarks } from './sprites/inlandLandmarks';
 import { createBeachHutSprite, createBeachUmbrellaSprite, createLifeguardTowerSprite, createSurfboardsSprite, createTikiBarSprite, createVolleyballNetSprite } from './sprites/beach';
 import { NEON_TOWER_COLOURS, NEON_TOWER_STYLES, createColumnSprite, createForkGantrySprite, createNeonSignSprite, createNeonTowerSprite, createStreetLightSprite } from './sprites/city';
 import { createObeliskSprite, createRubbleSprite, createRuinArchSprite, createRuinBrazierSprite, createRuinColumnSprite, createRuinFallenColumnSprite, createRuinMonolithSprite, createRuinPyramidSprite, createRuinStatueSprite, createRuinTempleSprite, createRuinWallSprite } from './sprites/ruins';
@@ -1975,6 +1977,25 @@ function buildPickupSprites(): Record<CollectibleKind, HTMLCanvasElement> {
   return { note: createNoteSprite(), doubleNote: createDoubleNoteSprite(), vinyl: createVinylSprite() };
 }
 
+/** A freestanding Googie marquee for the opening drive. */
+function sunsetMarquee(): HTMLCanvasElement {
+  const [canvas, ctx] = createCanvas(244, 244);
+  fillPoly(ctx, [[114, 244], [140, 244], [143, 66], [130, 54]], '#492843');
+  fillPoly(ctx, [[119, 238], [125, 238], [139, 66], [135, 66]], '#65d7cd');
+  stripedSun(ctx, 144, 69, 60, '#702749');
+  fillPoly(ctx, [[3, 98], [233, 62], [213, 144], [39, 156]], '#381731');
+  fillPoly(ctx, [[9, 99], [228, 66], [209, 138], [42, 150]], '#fa7191');
+  fillPoly(ctx, [[15, 102], [222, 71], [204, 132], [45, 143]], '#214851');
+  ctx.save();
+  ctx.translate(119, 109);
+  ctx.rotate(-0.13);
+  chromeText(ctx, 'OCEAN DRIVE', 0, 0, 24, '#fff5bd', '#53e5df');
+  ctx.restore();
+  ctx.fillStyle = '#562543';
+  ctx.fillRect(96, 238, 62, 6);
+  return canvas;
+}
+
 /** Build all retro sprites on offscreen canvases (loading the Ferrari sprite sheet) */
 export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
   const uprightPalm: PalmVariantConfig = {
@@ -2028,6 +2049,7 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
   addBuildings('neonTowerCyan', neonMakers(1));
 
   const props: Record<RoadsideSpriteKind, HTMLCanvasElement> = {
+    ...coastalLandmarks(), ...inlandLandmarks(), sunsetMarquee: sunsetMarquee(),
     palmLeftUpright: createPalmSprite(false, uprightPalm),
     palmRightUpright: createPalmSprite(true, uprightPalm),
     palmLeftArch: createPalmSprite(false, archPalm),
