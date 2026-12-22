@@ -20,6 +20,8 @@ export interface CarSpriteSet {
   frames: Array<[HTMLCanvasElement, HTMLCanvasElement]>;
   /** Precomputed 3D-projected anchor positions for each yaw frame */
   anchors: CarAnchors[];
+  /** Player only: per-yaw glass and fender masks, pink and cyan stacked vertically. */
+  reflectionMasks?: HTMLCanvasElement[];
 }
 
 export const CAR_CANVAS_WIDTH = 340;

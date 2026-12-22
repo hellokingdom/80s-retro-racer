@@ -400,7 +400,7 @@ export function renderFrame(
   // 5. Tire Skid Marks, Smoke, High-Detail 3D-Rotated Car Sprite & Drift Sparks
   renderSkidMarks(ctx, state)
   renderParticles(ctx, state, 'back')
-  renderPlayerCar(ctx, state, sprites, slope)
+  renderPlayerCar(ctx, state, sprites, slope, chosen, basePercent, cameraLateral)
   renderPickupFlash(ctx, state)
   renderParticles(ctx, state, 'front')
   renderLightStreaks(ctx, state)
@@ -2847,11 +2847,52 @@ function renderPlayerCarGroundLayer(
   }
 }
 
+// Each sign sweeps a narrow strip from the rear glass towards its side of the car.
+// Work in sprite coordinates: body roll, bob and drift perspective apply to both passes.
+function renderSceneryGlints(
+  ctx: DrawContext, mask: HTMLCanvasElement, chosen: (n: number) => RoadSegment | undefined,
+  carSegment: number, worldX: number, rearCentre: number, driftYaw: number,
+): void {
+  const reach = 18 // segments on either side of the car, ~0.29 s total at top speed
+  const height = mask.height / 2
+  ctx.save()
+  const opacity = ctx.globalAlpha * (0.38 + 0.58 * nightLevel)
+  ctx.globalCompositeOperation = 'lighter'
+  for (let n = Math.ceil(carSegment - reach); n <= carSegment + reach; n++) {
+    const seg = chosen(n)
+    if (!seg) continue
+    const pass = (carSegment - n) / reach // -1 approaching .. +1 passed
+    for (const item of seg.sprites) {
+      const pink = item.kind === 'miamiHotel' || item.kind === 'neonSignArcade'
+      if (!pink && item.kind !== 'miamiClub' && item.kind !== 'neonSignDisco') continue
+      const lateral = seg.lateral + item.offset - worldX
+      const strength = (1 - pass * pass) ** 2 * clamp(1 - Math.abs(lateral) / 4.5, 0, 1)
+      if (strength < 0.015) continue
+      const side = Math.sign(lateral)
+      const straightSweep = side * (32 + pass * 120)
+      // In a slide the glass catches the sign first, then the outside shoulder turns through it.
+      const outside = -Math.sign(driftYaw)
+      const driftSweep = outside * (28 + pass * 115) + side * 15 * (1 - pass) / 2
+      const centre = rearCentre + lerp(straightSweep, driftSweep, smoothstep01(Math.abs(driftYaw) / 0.55))
+      const x = Math.round(centre - 10)
+      const row = pink ? 0 : height
+      ctx.globalAlpha = strength * opacity
+      ctx.drawImage(mask, x, row, 18, height, x, 0, 18, height)
+      ctx.globalAlpha *= 0.46
+      ctx.drawImage(mask, x + 22, row, 3, height, x + 22, 0, 3, height)
+    }
+  }
+  ctx.restore()
+}
+
 function renderPlayerCar(
   ctx: DrawContext,
   state: GameState,
   sprites: SpriteAtlas,
   slope: number,
+  chosen: (n: number) => RoadSegment | undefined,
+  basePercent: number,
+  cameraLateral: number,
 ): void {
   const frameIdx = yawToFrameIndex(state.visualYaw, sprites.car.count)
   const wheelFrame: 0 | 1 = Math.floor(state.position / 90) % 2 === 0 ? 0 : 1
@@ -2923,19 +2964,23 @@ function renderPlayerCar(
   const frameYaw = (frameIdx / Math.max(1, sprites.car.count - 1)) * 2 - 1
   const subRoll = clamp((state.visualYaw - frameYaw) * 0.08 + state.driftAngle * 0.012, -0.022, 0.022)
 
+  ctx.save()
   if (ghost) ctx.globalAlpha = 0.35
+  ctx.translate(carX, carY)
   if (Math.abs(subRoll) > 0.002) {
-    const pivotX = carX + carDrawW / 2
-    const pivotY = carY + carDrawH * 0.76
-    ctx.save()
-    ctx.translate(pivotX, pivotY)
+    ctx.translate(carDrawW / 2, carDrawH * 0.76)
     ctx.rotate(subRoll)
-    ctx.drawImage(car, -carDrawW / 2, -carDrawH * 0.76, carDrawW, carDrawH)
-    ctx.restore()
-  } else {
-    ctx.drawImage(car, carX, carY, carDrawW, carDrawH)
+    ctx.translate(-carDrawW / 2, -carDrawH * 0.76)
   }
-  ctx.globalAlpha = 1
+  ctx.scale(scaleX, scaleY)
+  ctx.drawImage(car, 0, 0)
+  const mask = sprites.car.reflectionMasks?.[frameIdx]
+  if (mask) {
+    const rearCentre = (anchors.leftLight.x + anchors.rightLight.x + anchors.rightLight.w) / 2
+    renderSceneryGlints(ctx, mask, chosen, basePercent + PLAYER_Z / SEGMENT_LENGTH,
+      state.playerX + cameraLateral, rearCentre, state.driftDir ? state.visualYaw : 0)
+  }
+  ctx.restore()
 
   // Super mode: a light beam runs back from each rear tyre towards the camera (widening
   // with perspective), and the tyres glow. Pink left, cyan right; fades out as it ends.

@@ -103,6 +103,38 @@ function buildRollingWheelFrame(src: HTMLCanvasElement, anchors: CarAnchors): HT
   return out;
 }
 
+// Read each yaw frame once at load time. Keep the glass mullions, spoiler and gaps
+// transparent; only the narrow shoulder above the tail lamps takes a paint glint.
+function reflectionMask(frame: HTMLCanvasElement, anchors: CarAnchors): HTMLCanvasElement {
+  const height = Math.max(anchors.leftLight.y, anchors.rightLight.y);
+  const mask = document.createElement('canvas');
+  mask.width = frame.width;
+  mask.height = height * 2;
+  const ctx = mask.getContext('2d')!;
+  const src = frame.getContext('2d')!.getImageData(0, 0, mask.width, height).data;
+  const out = ctx.createImageData(mask.width, mask.height);
+  const left = anchors.leftLight;
+  const right = anchors.rightLight;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < mask.width; x++) {
+      const i = (y * mask.width + x) * 4;
+      if (src[i + 3] < 224) continue;
+      const r = src[i], g = src[i + 1], b = src[i + 2];
+      const glass = b > r * 1.25 && g > r * 1.12 && b > 75;
+      const across = (x - left.x) / (right.x + right.w - left.x);
+      const lampY = left.y + (right.y - left.y) * across;
+      const shoulder = (across < 0.27 || across > 0.73) && y > lampY - 12 && y < lampY - 5
+        && r > 145 && r > g * 1.35 && r > b * 1.1;
+      if (!glass && !shoulder) continue;
+      const alpha = glass ? 210 : 155;
+      out.data.set([255, 80, 169, alpha], i);
+      out.data.set([68, 235, 255, alpha], i + src.length);
+    }
+  }
+  ctx.putImageData(out, 0, 0);
+  return mask;
+}
+
 /** Loads the Nano Banana 3 Ferrari sprite sheet and slices all 21 turn angles × 2 wheel frames */
 export async function loadFerrariSpriteSet(): Promise<CarSpriteSet> {
   const sheet = await loadImage(ferrariSheetUrl);
@@ -138,6 +170,7 @@ export async function loadFerrariSpriteSet(): Promise<CarSpriteSet> {
     maxYawRad: PLAYER_MAX_YAW_RAD,
     frames,
     anchors: FERRARI_ANCHORS,
+    reflectionMasks: frames.map(([frame], i) => reflectionMask(frame, FERRARI_ANCHORS[i])),
   };
 }
 
