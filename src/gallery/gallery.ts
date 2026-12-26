@@ -9,6 +9,7 @@
  */
 import './gallery.css';
 import { buildSpriteAtlas } from '../assets/sprites';
+import { ALL_BACKDROP_IDS } from '../assets/backdrops';
 import { TRAFFIC_PAINTS, type CarSpriteSet } from '../assets/carSprite';
 import { CAMPER_PAINTS } from '../assets/camperSprite';
 import { allZoneIds, buildDemoTrack, zoneInfo, type ZoneId } from '../engine/track';
@@ -272,6 +273,28 @@ function carsPage(main: HTMLElement): void {
   );
   controls(main, { night: false, wheel: true });
   carSet(main, 'PLAYER CAR (car.player)', 'player', atlas.car);
+  section(
+    main,
+    `PLAYER 3D CRASH BARREL ROLL: ALL ${atlas.carCrash.count} 3D ANGLES`,
+    atlas.carCrash.frames.map((image, i) => ({
+      ref: `car.crash.r${String(i).padStart(2, '0')}`,
+      image,
+      meta: `${Math.round((i / atlas.carCrash.count) * 360)}°`,
+    })),
+    undefined,
+    0.7,
+  );
+  section(
+    main,
+    `PLAYER 3D FORWARD FLIP (HIGH-ENERGY OUTRUN): ALL ${atlas.carCrashFlip.count} 3D ANGLES`,
+    atlas.carCrashFlip.frames.map((image, i) => ({
+      ref: `car.crashFlip.p${String(i).padStart(2, '0')}`,
+      image,
+      meta: `${Math.round((i / atlas.carCrashFlip.count) * 360)}°`,
+    })),
+    undefined,
+    0.7,
+  );
   TRAFFIC_PAINTS.forEach((paint, i) => {
     carSet(main, `${paint.name} TRAFFIC (car.${paint.id})`, paint.id, atlas.trafficCars[i]);
   });
@@ -283,13 +306,23 @@ function carsPage(main: HTMLElement): void {
 }
 
 function sharedPage(main: HTMLElement): void {
-  header(main, 'SKY, ROAD & PICKUPS', 'shared', 'Art used in every biome.');
+  header(main, 'SKY, ROAD & PICKUPS', 'shared', 'Per-course parallax backdrops, road strips, and pickups.');
   controls(main, { night: false });
-  section(main, 'BACKGROUND', [
-    { ref: 'mountains', image: atlas.mountains },
-    { ref: 'hills', image: atlas.hills },
-    { ref: 'moon', image: atlas.moon },
-  ], undefined, 0.5);
+  section(
+    main,
+    'COURSE BACKDROPS (MOUNTAINS, HILLS & CLOUDS)',
+    ALL_BACKDROP_IDS.flatMap((id) => {
+      const b = atlas.backdrops[id];
+      return [
+        { ref: `backdrop.${id}.mountains`, image: b.mountains, meta: b.label },
+        { ref: `backdrop.${id}.hills`, image: b.hills, meta: b.label },
+        { ref: `backdrop.${id}.clouds`, image: b.clouds, meta: b.label },
+      ];
+    }),
+    undefined,
+    0.45,
+  );
+  section(main, 'MOON', [{ ref: 'moon', image: atlas.moon }], undefined, 1);
   section(main, 'ROAD', [
     { ref: 'roadLight', image: atlas.roadLight },
     { ref: 'roadDark', image: atlas.roadDark },

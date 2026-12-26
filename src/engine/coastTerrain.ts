@@ -36,7 +36,7 @@ export function installCoastPrototype(route: Route): void {
     // The generic deep-scenery pass also scatters land plants on the water side.
     // Leave the open water to the boats and rocks in this stretch.
     s.sprites = s.sprites.filter(p => p.offset < s.waterEdge || p.kind === 'seaRock' || p.kind === 'sailboat');
-    const water = s.isLight ? '#22c3e6' : '#1aa8d0', foam = s.isLight ? '#f2fdff' : '#c7f0f7';
+    const water = s.isLight ? '#1bc9f2' : '#12a4d6', foam = s.isLight ? '#f7feff' : '#c4f5ff';
     const material = ['#577c55', '#63894f', '#789850', '#94a95d', grass, '#989b62', '#ad916f', '#c5a586', foam, water];
     const colours = material.map((c, k) => mix(k < 8 ? grass : k === 8 ? foam : water, c, fade(i + .5)));
     patches.set(s, { near: sections[i - START], far: sections[i - START + 1], colours });

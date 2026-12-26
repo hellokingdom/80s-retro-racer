@@ -39,7 +39,7 @@ const RESPAWN_AHEAD_MAX = 360;
 /** On a hard (right-hand) road cars come back closer, so the traffic is about half as far apart */
 const HARD_ROAD_RESPAWN_AHEAD_MAX = 280;
 /** Matches how long the renderer keeps drawing the other branch after the junction */
-const OTHER_BRANCH_VISIBLE = 380;
+const OTHER_BRANCH_VISIBLE = 480;
 /** A car counts as passed once it is this far behind you (and as ahead again once this far in front) */
 const PASS_MARGIN = 2;
 /** No traffic on the starting grid */

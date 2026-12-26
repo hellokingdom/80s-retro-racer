@@ -57,16 +57,24 @@ export interface GeneratedCourse {
 export const EXPECTED_SEGMENTS_PER_SECOND = 108;
 /** The song is started when you press Enter; this much of it plays before GO (countdown) */
 const PRE_RACE_SECONDS = 3.3;
-const MIN_RACE_SECONDS = 45;
+/**
+ * Floor on course length: courses are allowed to run longer than short songs so all four
+ * stages and three fork transitions stay unhurried and never feel condensed.
+ */
+const MIN_RACE_SECONDS = 180;
 const MAX_RACE_SECONDS = 9 * 60;
 /** Bars per area (a musical phrase) */
 const PHRASE_BARS = 8;
 /**
  * Share of the race on each road that ends in a fork, by how many forks come before it:
- * the shared road, then forest / beach, then ruins / woods / neon / coast highway. Finish routes
- * take the rest.
+ * evenly balanced across all four stages (~24% / 24% / 24% / 28%) so middle stages never
+ * get squeezed between forks.
  */
-const FORKING_SHARE = [0.22, 0.17, 0.12];
+const FORKING_SHARE = [0.24, 0.24, 0.24];
+/** Minimum driving segments per stage (excluding fork & approach) so transitions breathe */
+const MIN_TRUNK_PLAY = 2600;
+const MIN_STAGE_PLAY = 2000;
+const MIN_FINAL_PLAY = 2000;
 /**
  * Where the par driver's finish can be, as shares of the whole expected race. It's
  * normally close to 100% (the expected pace is the autopilot's); easy roads run a little
@@ -76,8 +84,8 @@ const FINISH_EARLIEST = 0.6;
 const FINISH_LATEST = 1.35;
 /** Straight run-off after the furthest possible finish */
 const RUNOFF = 420;
-/** Fork and branch approach lengths in segments (fixed by track.ts and course.ts) */
-const FORK_SEGMENTS = 450;
+/** Fork length in segments (matches FORK_LENGTH in track.ts) */
+const FORK_SEGMENTS = 640;
 const MAX_CURVE = 4.8;
 /**
  * Easy (left) and hard (right) roads, by roadDifficulty: hairpin chance and bend
@@ -316,7 +324,8 @@ export function generateCourse(song: SongShape): GeneratedCourse {
 
   const writer = (difficulty: RoadDifficulty = 0): SectionWriter =>
     new SectionWriter(rand, barSegs, energy, hillScale, barsPerBend, difficulty);
-  const leadIn = Math.round(barSegs);
+  // Generous flat straight lead-in before every fork so intersections are entered level and calm
+  const leadIn = Math.max(160, Math.round(barSegs));
   /**
    * Fills a route with areas from `from` to `to` segments along it. `start` is where the
    * route begins in the whole run, so areas change on the run's phrase boundaries.
@@ -345,7 +354,7 @@ export function generateCourse(song: SongShape): GeneratedCourse {
   const trunkZones = sunny
     ? [...TRUNK_ZONES_SUNNY, ...TRUNK_ZONES_SUNNY, ...TRUNK_ZONES_NIGHT]
     : [...TRUNK_ZONES_NIGHT, ...TRUNK_ZONES_NIGHT, ...TRUNK_ZONES_SUNNY];
-  const trunkTarget = Math.max(phraseSegs * 2, total * FORKING_SHARE[0]);
+  const trunkTarget = Math.max(phraseSegs * 2, MIN_TRUNK_PLAY + leadIn, total * FORKING_SHARE[0]);
   let trunkLen = fillTo(trunk, 0, sectionLength(COURSE.trunk[0]), trunkTarget - leadIn, trunkZones);
   trunk.add({ type: 'section', zone: 'midtownStrip', enter: 0, hold: leadIn, leave: 0, curve: 0, hill: 0 });
   trunk.add({ type: 'fork', kind: 'main' });
@@ -357,6 +366,7 @@ export function generateCourse(song: SongShape): GeneratedCourse {
   const startOf = { trunk: 0 } as Record<RouteId, number>;
   const lengthOf = { trunk: trunkLen } as Record<RouteId, number>;
   const depthOf = { trunk: 0 } as Record<RouteId, number>;
+  let maxExpectedTotal = total;
 
   // Walk the tree, parents first: forking roads get their share and end in a fork, and
   // finish routes run to the furthest possible finish line
@@ -379,25 +389,30 @@ export function generateCourse(song: SongShape): GeneratedCourse {
 
     const forkKind = FORK_KIND[id];
     if (forkKind) {
-      const target = Math.max(len + phraseSegs, total * (FORKING_SHARE[depthOf[id]] ?? 0.15));
+      const target = Math.max(len + phraseSegs, len + MIN_STAGE_PLAY + leadIn, total * (FORKING_SHARE[depthOf[id]] ?? 0.24));
       len = fillTo(w, start, len, target - leadIn, zones);
       w.add({ type: 'section', zone: zones[0], enter: 0, hold: leadIn, leave: 0, curve: 0, hill: 0 });
       w.add({ type: 'fork', kind: forkKind });
       len += leadIn + FORK_SEGMENTS;
     } else {
-      const earliest = Math.max(phraseSegs, Math.round(total * FINISH_EARLIEST - start));
-      const furthestTarget = Math.max(earliest + phraseSegs, Math.round(total * FINISH_LATEST - start));
+      const earliest = Math.max(phraseSegs, MIN_FINAL_PLAY, Math.round(total * FINISH_EARLIEST - start));
+      const desiredTotal = Math.max(total, start + earliest + 300);
+      const furthestTarget = Math.max(earliest + phraseSegs, Math.round(desiredTotal * FINISH_LATEST - start));
       const filled = fillTo(w, start, len, furthestTarget, zones);
-      // A short straight lead, the furthest finish line, then the run-off
-      w.add({ type: 'finish', zone: zones[0], lead: 60, runoff: RUNOFF });
-      const furthest = filled + 60;
-      const expected = Math.min(furthest, Math.max(earliest, total - start));
+      // A straight lead, the furthest finish line, then the run-off
+      w.add({ type: 'finish', zone: zones[0], lead: 120, runoff: RUNOFF });
+      const furthest = filled + 120;
+      const expected = Math.min(furthest, Math.max(earliest, desiredTotal - start));
       finish[id] = { expected, min: Math.min(earliest, furthest), max: furthest };
+      maxExpectedTotal = Math.max(maxExpectedTotal, start + expected);
       len = furthest + RUNOFF;
     }
     routes[id] = w.steps;
     lengthOf[id] = len;
   }
 
-  return { routes, finish, raceSeconds, segments: total };
+  // If minimum uncondensed stage lengths extend beyond the song, grow raceSeconds to match
+  const effectiveRaceSeconds = Math.max(raceSeconds, maxExpectedTotal / EXPECTED_SEGMENTS_PER_SECOND);
+
+  return { routes, finish, raceSeconds: effectiveRaceSeconds, segments: maxExpectedTotal };
 }

@@ -15,6 +15,7 @@ import {
   BOOST_ACCEL,
   BOOST_MAX_SPEED,
   BRAKING,
+  CAMERA_DEPTH,
   CENTRIFUGAL_FORCE,
   COUNTDOWN_SECONDS,
   DECEL,
@@ -45,6 +46,7 @@ import {
   OFF_ROAD_DECEL,
   OFF_ROAD_LIMIT,
   PERFECT_BOOST_WINDOW,
+  PLAYER_Z,
   playerCarPlacement,
   SCREEN_HEIGHT,
   SCREEN_WIDTH,
@@ -82,7 +84,7 @@ import { PadUi } from './padUi';
 import { MusicSelect } from './spotify/musicSelect';
 import { SpotifyNowPlaying } from './spotify/nowPlaying';
 import { choicesTo, FINISH_ROUTES, forkOffset, isOffRoad, isOnPathTo, nextRouteId } from './engine/route';
-import { checkDriftNearMiss, checkTrafficCollisions, updateCrash } from './engine/collision';
+import { checkDriftNearMiss, checkTrafficCollisions, computeCrashPose, updateCrash } from './engine/collision';
 import { resetRoadBeats, updateRoadBeats } from './engine/roadBeats';
 import type { Impact } from './engine/collision';
 import { START_LINE_SEGMENT } from './engine/course';
@@ -126,9 +128,9 @@ async function bootstrap(): Promise<void> {
   loading.setProgress(0.15);
   await nextFrame();
   const sprites = await buildSpriteAtlas();
-  // Most sprites onto a few shared GPU pages so they draw in long batches (mountains and
-  // hills stay separate: they're also copied into offscreen canvases, which need real ones)
-  ctx.packImages(sprites, new Set([sprites.mountains, sprites.hills]));
+  // Most sprites onto a few shared GPU pages so they draw in long batches (backdrop layers
+  // stay separate: they're also copied into offscreen canvases for beat RGB split/glitch)
+  ctx.packImages(sprites, new Set<unknown>([sprites.mountains, sprites.hills, sprites.backdrops]));
   loading.setProgress(0.7);
   await nextFrame();
   // The hand-made course, used when no song was picked; song courses replace it per race
@@ -1167,7 +1169,7 @@ function computePar(track: Track, template: GameState, sprites: SpriteAtlas, rac
       roadBeats: [],
       crash: null,
     };
-    resetToGrid(sim);
+    resetToGrid(sim, true);
     sim.autopilot = true;
     sim.runCount = runCount;
     sim.phase = 'racing';
@@ -1196,9 +1198,35 @@ function computePar(track: Track, template: GameState, sprites: SpriteAtlas, rac
   track.par = par;
 }
 
-function resetToGrid(state: GameState): void {
+/**
+ * Shuffled bag of all 8 fork-choice bitmasks (0..7) for live autopilot runs so auto mode
+ * explores both left and right branches across every intersection instead of always going
+ * left-left-left on run 0.
+ */
+const autoRouteBag: number[] = [];
+function nextAutoRouteBits(): number {
+  if (autoRouteBag.length === 0) {
+    const fresh = [0, 1, 2, 3, 4, 5, 6, 7];
+    for (let i = fresh.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [fresh[i], fresh[j]] = [fresh[j], fresh[i]];
+    }
+    // Avoid starting the very first demo run on all-left (0) or all-right (7)
+    if (fresh[fresh.length - 1] === 0 || fresh[fresh.length - 1] === 7) {
+      const swapIdx = fresh.findIndex((b) => b !== 0 && b !== 7);
+      [fresh[fresh.length - 1], fresh[swapIdx]] = [fresh[swapIdx], fresh[fresh.length - 1]];
+    }
+    autoRouteBag.push(...fresh);
+  }
+  return autoRouteBag.pop()!;
+}
+
+function resetToGrid(state: GameState, headless = false): void {
+  if (!headless) {
+    state.runCount = nextAutoRouteBits();
+  }
   state.routeId = 'trunk';
-  state.forkChoice = 'right';
+  state.forkChoice = state.runCount & 1 ? 'right' : 'left';
   state.position = 0;
   state.playerX = 0;
   state.lateralVelocity = 0;
@@ -1315,15 +1343,17 @@ function stepSimulation(
   const segIndex = Math.floor(state.position / SEGMENT_LENGTH) % route.segments.length;
   const currentSegment = route.segments[segIndex];
 
-  // At a fork the road ahead follows whichever side the player leans to. The autopilot
-  // works through all four finishes in turn: run 0 left-left, 1 right-left, 2 left-right...
-  if (track.children[state.routeId] && currentSegment.fork > 0.25) {
+  // At a fork the road ahead follows whichever side the player leans to. In auto mode,
+  // commit the planned branch for this depth up front so steering & projection agree smoothly.
+  if (track.children[state.routeId]) {
     if (state.autopilot) {
       state.forkChoice = (state.runCount >> track.depth[state.routeId]) & 1 ? 'right' : 'left';
-    } else if (state.playerX < -0.5) {
-      state.forkChoice = 'left';
-    } else if (state.playerX > 0.5) {
-      state.forkChoice = 'right';
+    } else if (currentSegment.fork > 0.05) {
+      if (state.playerX < -0.35) {
+        state.forkChoice = 'left';
+      } else if (state.playerX > 0.35) {
+        state.forkChoice = 'right';
+      }
     }
   }
   state.fogMix += ((currentSegment.foggy ? 1 : 0) - state.fogMix) * Math.min(1, dt * 1.5);
@@ -1705,6 +1735,7 @@ function stepSimulation(
   // --- 7. Traffic: drive it on, check hits, and reward mid-skid near-misses ---
   if (state.phase === 'racing' || state.phase === 'finished') updateTraffic(state, track, dt);
   spawnImpactEffects(state, checkTrafficCollisions(state, track));
+  updateCrashEffects(state);
   const nearMissSide = checkDriftNearMiss(state, track);
   if (nearMissSide !== 0) {
     state.nearMissAge = 0;
@@ -1774,6 +1805,79 @@ function spawnImpactEffects(state: GameState, impact: Impact): void {
         maxLife: 0.6 + Math.random() * 0.6,
         kind: 'smoke',
         color: Math.random() < 0.5 ? '#e8e4f7' : '#8d86a8',
+      });
+    }
+  }
+}
+
+/** Midair smoke/spark trail during a 3D crash flip, plus a touchdown slam burst back on the wheels */
+function updateCrashEffects(state: GameState): void {
+  const c = state.crash;
+  if (!c) return;
+  const pose = computeCrashPose(c);
+  const depthZoom = PLAYER_Z / (PLAYER_Z + pose.worldZ);
+  const horizonY = SCREEN_HEIGHT * 0.5;
+  const groundX = SCREEN_WIDTH / 2 + pose.screenDx * depthZoom;
+  const groundY = horizonY + (SCREEN_HEIGHT - 30 - horizonY) * depthZoom;
+  const airPx = pose.worldY * (CAMERA_DEPTH / (PLAYER_Z + pose.worldZ)) * (SCREEN_HEIGHT / 2);
+
+  if (pose.phase === 'air') {
+    if (Math.random() < 0.55) {
+      state.particles.push({
+        x: groundX + (Math.random() - 0.5) * 90 * depthZoom,
+        y: groundY - airPx - 20 * depthZoom + (Math.random() - 0.5) * 40 * depthZoom,
+        vx: -c.dir * (30 + Math.random() * 50) + (Math.random() - 0.5) * 40,
+        vy: 30 + Math.random() * 50,
+        size: (8 + Math.random() * 8) * depthZoom,
+        life: 0,
+        maxLife: 0.35 + Math.random() * 0.25,
+        kind: 'smoke',
+        color: Math.random() < 0.5 ? '#ded8ee' : '#8a82a6',
+      });
+    }
+    if (Math.random() < 0.45) {
+      state.particles.push({
+        x: groundX + (Math.random() - 0.5) * 80 * depthZoom,
+        y: groundY - airPx - 16 * depthZoom + (Math.random() - 0.5) * 35 * depthZoom,
+        vx: (Math.random() - 0.5) * 180,
+        vy: -40 + Math.random() * 110,
+        size: 3.5 + Math.random() * 2.5,
+        life: 0,
+        maxLife: 0.2 + Math.random() * 0.16,
+        kind: 'spark',
+        color: Math.random() < 0.5 ? '#ffe96b' : '#ff8a36',
+      });
+    }
+  } else if (!c.landedBurst) {
+    // Touchdown slam! Suspension compresses, screen thumps, sparks & dust ring fly out from under the tires
+    c.landedBurst = true;
+    state.shake = Math.max(state.shake, 0.55);
+    for (let i = 0; i < 22; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      state.particles.push({
+        x: groundX + side * (20 + Math.random() * 65) * depthZoom,
+        y: groundY - 4,
+        vx: side * (100 + Math.random() * 190),
+        vy: -35 - Math.random() * 95,
+        size: 3.5 + Math.random() * 3.5,
+        life: 0,
+        maxLife: 0.24 + Math.random() * 0.22,
+        kind: 'spark',
+        color: i % 3 === 0 ? '#ffffff' : i % 2 === 0 ? '#ffe96b' : '#ff7b29',
+      });
+    }
+    for (let i = 0; i < 14; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      state.particles.push({
+        x: groundX + side * (15 + Math.random() * 75) * depthZoom,
+        y: groundY,
+        vx: side * (55 + Math.random() * 95),
+        vy: -12 - Math.random() * 35,
+        size: 10 + Math.random() * 10,
+        life: 0,
+        maxLife: 0.45 + Math.random() * 0.35,
+        kind: 'smoke',
+        color: Math.random() < 0.5 ? '#eae6f7' : '#a8a0c2',
       });
     }
   }

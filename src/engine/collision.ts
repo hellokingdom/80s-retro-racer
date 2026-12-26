@@ -26,23 +26,136 @@ export const CRASH_SPEED = MAX_SPEED * 0.2;
 /** Closing speed for a double roll (e.g. boosting into a slow car) */
 const BIG_CRASH_SPEED = MAX_SPEED * 0.36;
 
-/** Seconds per roll in the air, plus the hop either side of it */
-const ROLL_TIME = 0.42;
-const HOP_EXTRA = 0.3;
-/** Seconds sliding to a stop after landing before you can drive again */
-const LANDED_TIME = 0.75;
+/** Seconds per 3D barrel-roll / forward-flip turn in the air, plus launch/landing arc time */
+const ROLL_TIME = 0.46;
+const HOP_EXTRA = 0.18;
+/** Secondary suspension rebound hop right after touchdown onto the wheels */
+const BOUNCE_TIME = 0.28;
+/** Seconds sliding and settling on all four wheels after the rebound before control returns */
+const LANDED_TIME = 0.56;
 /** Ghosting after getting back on the road */
 const GHOST_TIME = 1.6;
 /** Minimum time between bumps */
 const BUMP_COOLDOWN = 0.3;
 
-/** Seconds the car spends in the air for this crash */
+/** Seconds the car spends in the primary airborne 3D flip before initial wheel touchdown */
 export function crashAirTime(crash: CrashState): number {
   return crash.rolls * ROLL_TIME + HOP_EXTRA;
 }
 
+/**
+ * Full 3D crash kinematics at `crash.time`:
+ * - `air`: parabolic ballistic launch + forward depth throw into 3D perspective + lateral arc + 360°×rolls 3D spin
+ * - `bounce`: crisp suspension compression on initial wheel touchdown followed by a low rebound hop
+ * - `landed`: four wheels planted on the tarmac with damped suspension roll/squat settle
+ */
+export interface CrashPose3D {
+  phase: 'air' | 'bounce' | 'landed';
+  /** 0..1 progress through the airborne flip (1 once landed) */
+  airProgress: number;
+  /** 3D height above the tarmac (world units, 0 = wheels on road) */
+  worldY: number;
+  /** 3D forward throw ahead of chase-cam distance (world units, drives true pinhole perspective shrink) */
+  worldZ: number;
+  /** 3D lateral arc across the road in screen-space reference pixels (scaled by depth) */
+  screenDx: number;
+  /** Normalized 3D barrel-roll / forward-flip turns completed (0 .. rolls) during airborne phase */
+  spinTurns: number;
+  /** Subtle residual 2D roll angle (radians) for landing suspension wobble */
+  residualRoll: number;
+  /** Suspension squash/stretch multipliers on impact & rebound */
+  squashX: number;
+  squashY: number;
+}
+
+export function computeCrashPose(crash: CrashState): CrashPose3D {
+  const air = crashAirTime(crash);
+  const t = crash.time;
+  const isForwardFlip = crash.mode === 'flip';
+  const peakDx = crash.dir * (isForwardFlip ? 26 + 10 * crash.rolls : 48 + 18 * crash.rolls);
+
+  if (t < air) {
+    const u = Math.max(0, Math.min(1, t / air));
+    // True parabolic ballistic arc under gravity (forward vertical flips vault higher & further ahead!)
+    const peakY = isForwardFlip ? 315 + 140 * crash.rolls : 265 + 135 * crash.rolls;
+    const worldY = peakY * 4 * u * (1 - u);
+    // Smooth sine depth throw: starts at 0, peaks mid-air, returns seamlessly to 0 at touchdown (no pop!)
+    const worldZ = (isForwardFlip ? 340 + 110 * crash.rolls : 260 + 90 * crash.rolls) * Math.sin(Math.PI * u);
+    // Smooth lateral slide arc in the knockback direction
+    const easeOut = 1 - Math.pow(1 - u, 1.7);
+    const screenDx = peakDx * easeOut;
+    // Nearly constant airborne angular momentum (real free-fall physics) with gentle settling onto wheels
+    const spinEase = 1 - Math.pow(1 - u, 1.14);
+    const spinTurns = crash.rolls * spinEase;
+    return {
+      phase: 'air',
+      airProgress: u,
+      worldY,
+      worldZ,
+      screenDx,
+      spinTurns,
+      residualRoll: 0,
+      squashX: 1,
+      squashY: 1,
+    };
+  }
+
+  const afterAir = t - air;
+
+  if (afterAir < BOUNCE_TIME) {
+    const b = afterAir / BOUNCE_TIME;
+    // Smoothly begin drifting back toward road centre across the bounce phase (C0/C1 continuous with peakDx)
+    const bounceDx = peakDx * (1 - 0.35 * (b * b * (3 - 2 * b)));
+    // Brief heavy shock-absorber compression right on touchdown, then a low rebound hop
+    if (b < 0.22) {
+      const sq = Math.sin((b / 0.22) * Math.PI);
+      return {
+        phase: 'bounce',
+        airProgress: 1,
+        worldY: 0,
+        worldZ: 0,
+        screenDx: bounceDx,
+        spinTurns: crash.rolls,
+        residualRoll: crash.dir * (isForwardFlip ? 0.06 : 0.12) * sq,
+        squashX: 1 + (isForwardFlip ? 0.11 : 0.08) * sq,
+        squashY: 1 - (isForwardFlip ? 0.18 : 0.14) * sq,
+      };
+    }
+    const hopU = (b - 0.22) / 0.78;
+    const worldY = (isForwardFlip ? 68 + 14 * crash.rolls : 50 + 12 * crash.rolls) * 4 * hopU * (1 - hopU);
+    return {
+      phase: 'bounce',
+      airProgress: 1,
+      worldY,
+      worldZ: 0,
+      screenDx: bounceDx,
+      spinTurns: crash.rolls,
+      residualRoll: -crash.dir * (isForwardFlip ? 0.045 : 0.1) * Math.sin(Math.PI * hopU),
+      squashX: 1 - 0.02 * Math.sin(Math.PI * hopU),
+      squashY: 1 + 0.035 * Math.sin(Math.PI * hopU),
+    };
+  }
+
+  // Wheels planted on asphalt: damped chassis suspension wobble & slide back to centre
+  const settled = afterAir - BOUNCE_TIME;
+  const settleU = Math.min(1, settled / LANDED_TIME);
+  const decay = Math.exp(-settled * 5.2);
+  const impactSq = Math.exp(-settled * 14);
+  return {
+    phase: 'landed',
+    airProgress: 1,
+    worldY: 0,
+    worldZ: 0,
+    screenDx: peakDx * 0.65 * (1 - settleU * settleU * (3 - 2 * settleU)),
+    spinTurns: crash.rolls,
+    residualRoll: crash.dir * Math.sin(settled * 20) * (isForwardFlip ? 0.05 : 0.09) * decay,
+    squashX: 1 + (isForwardFlip ? 0.07 : 0.05) * impactSq,
+    squashY: 1 - (isForwardFlip ? 0.11 : 0.085) * impactSq,
+  };
+}
+
 function crashDuration(crash: CrashState): number {
-  return crashAirTime(crash) + LANDED_TIME;
+  return crashAirTime(crash) + BOUNCE_TIME + LANDED_TIME;
 }
 
 export type Impact = 'crash' | 'bump' | null;
@@ -121,9 +234,16 @@ function hit(state: GameState, car: TrafficCar, gap: number, dx: number, carLeng
     return 'bump';
   }
 
-  // Head-on enough and fast: roll over
+  // Head-on enough and fast: sideways 3D barrel roll, or on huge impacts a classic OutRun
+  // bonnet-down vertical forward flip!
   if (closing >= CRASH_SPEED) {
-    state.crash = { time: 0, dir: away, rolls: closing >= BIG_CRASH_SPEED ? 2 : 1 };
+    const bigHit = closing >= BIG_CRASH_SPEED;
+    state.crash = {
+      time: 0,
+      dir: away,
+      rolls: bigHit ? 2 : 1,
+      mode: bigHit ? 'flip' : 'roll',
+    };
     state.lateralVelocity = away * 1.6;
     state.boostTimer = 0;
     state.pickupStreak = 0;

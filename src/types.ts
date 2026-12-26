@@ -1,4 +1,6 @@
+import type { BackdropId, BackdropSet } from './assets/backdrops';
 import type { CarSpriteSet } from './assets/carSprite';
+import type { CrashSpriteSet } from './assets/ferrariCrashSprite';
 import type { ParResult, TrackPar } from './engine/par';
 
 export interface WorldPoint {
@@ -264,14 +266,18 @@ export interface SkidMark {
   alpha: number;
 }
 
-/** A rollover in progress */
+/** A 3D crash rollover or high-energy forward vertical flip in progress */
 export interface CrashState {
   /** Seconds since the impact */
   time: number;
-  /** Which way the car rolls on screen (-1 left, +1 right): away from the car it hit */
+  /** Which way the car leans/rolls on screen (-1 left, +1 right): away from the car it hit */
   dir: -1 | 1;
-  /** Full turns it makes in the air (bigger impacts roll more) */
+  /** Full 3D rotations it makes in the air (bigger impacts spin more) */
   rolls: number;
+  /** 'roll' = sideways 3D barrel roll; 'flip' = high-energy OutRun bonnet-down vertical forward flip */
+  mode: 'roll' | 'flip';
+  /** True once the touchdown impact burst has fired on landing */
+  landedBurst?: boolean;
 }
 
 /** Vehicle body style for traffic: sports cars weave past slower lane-holding camper buses & box trucks */
@@ -566,13 +572,19 @@ export interface SpriteAtlas {
   /** Road texture sprites sliced scanline-by-scanline to undulate with curves & hills */
   roadLight: HTMLCanvasElement;
   roadDark: HTMLCanvasElement;
-  /** Seamless horizontally tileable background layers */
+  /** Seamless horizontally tileable background layers (default Miami fallback) */
   mountains: HTMLCanvasElement;
   hills: HTMLCanvasElement;
+  /** Per-biome classic arcade parallax backdrops (far mountains, midground hills, cumulus clouds) */
+  backdrops: Record<BackdropId, BackdropSet>;
   /** Pixel-art crescent moon for the night sky */
   moon: HTMLCanvasElement;
   /** 3D-projected 17-angle × 2-wheel-frame high-detail sports car sprite set */
   car: CarSpriteSet;
+  /** 16-frame full 360° 3D barrel-roll crash flip sprite set */
+  carCrash: CrashSpriteSet;
+  /** 16-frame full 360° OutRun-style forward vertical bonnet-down flip sprite set */
+  carCrashFlip: CrashSpriteSet;
   /** The car for traffic, in each of the TRAFFIC_PAINTS (white, black, yellow...) */
   trafficCars: CarSpriteSet[];
   /** Slower, rarer vintage camper bus traffic sets (classic red + two-tone variants) */

@@ -1,3 +1,4 @@
+import type { BackdropId } from '../assets/backdrops';
 import { DAY_UNTIL, NIGHT_BY } from './constants';
 
 type RGB = [number, number, number];
@@ -8,29 +9,37 @@ export interface Atmosphere {
   skyMid: string;
   skyLow: string;
   skyHorizon: string;
+  /** Luminous horizon glow colour blended over the lower sky band */
+  horizonGlow: string;
   sunTop: string;
   sunMid: string;
   sunBottom: string;
   /** -1 fully below horizon, 0 sitting on horizon, 1 high in the sky */
   sunAltitude: number;
   starAlpha: number;
+  /** Visibility of stylized arcade clouds (bright in day/sunset, subtle at night) */
+  cloudAlpha: number;
   /** Colour overlay applied over the whole scene (below the HUD) */
   tint: string;
   /** The same overlay as numbers: r, g, b (0-255) and alpha (0-1) */
   tintRgba: [number, number, number, number];
 }
 
-interface Keyframe {
+interface SkyStop {
   skyTop: RGB;
   skyMid: RGB;
   skyLow: RGB;
   skyHorizon: RGB;
+  horizonGlow: RGB;
   sunTop: RGB;
   sunMid: RGB;
   sunBottom: RGB;
-  sunAltitude: number;
-  starAlpha: number;
-  tint: [number, number, number, number];
+}
+
+interface BiomeSkyPalette {
+  day: SkyStop;
+  sunset: SkyStop;
+  night: SkyStop;
 }
 
 const hex = (h: string): RGB => [
@@ -39,101 +48,184 @@ const hex = (h: string): RGB => [
   parseInt(h.slice(5, 7), 16),
 ];
 
-/** Evenly spaced keyframes; the cycle starts at sunset (the original look). */
-const KEYFRAMES: Keyframe[] = [
-  {
-    // sunset
-    skyTop: hex('#0d0424'),
-    skyMid: hex('#3b0e57'),
-    skyLow: hex('#b8256a'),
-    skyHorizon: hex('#ff884d'),
-    sunTop: hex('#fff275'),
-    sunMid: hex('#ff7b3b'),
-    sunBottom: hex('#ff2a85'),
-    sunAltitude: 0,
-    starAlpha: 0.15,
-    tint: [255, 90, 40, 0.07],
-  },
-  {
-    // night
-    skyTop: hex('#02010a'),
-    skyMid: hex('#080520'),
-    skyLow: hex('#150a3a'),
-    skyHorizon: hex('#2a1050'),
-    sunTop: hex('#fff275'),
-    sunMid: hex('#ff7b3b'),
-    sunBottom: hex('#ff2a85'),
-    sunAltitude: -1,
-    starAlpha: 1,
-    tint: [8, 10, 50, 0.75],
-  },
-  {
-    // sunrise
-    skyTop: hex('#1a1245'),
-    skyMid: hex('#7a3a8a'),
-    skyLow: hex('#ff7a8a'),
-    skyHorizon: hex('#ffc27a'),
-    sunTop: hex('#fff7b0'),
-    sunMid: hex('#ffb04a'),
-    sunBottom: hex('#ff6a7a'),
-    sunAltitude: 0,
-    starAlpha: 0.15,
-    tint: [255, 140, 150, 0.08],
-  },
-  {
-    // day
-    skyTop: hex('#2a7de1'),
-    skyMid: hex('#5fb4f0'),
-    skyLow: hex('#9bdcf5'),
-    skyHorizon: hex('#d8f4ff'),
-    sunTop: hex('#ffffff'),
-    sunMid: hex('#fff6b0'),
-    sunBottom: hex('#ffe070'),
-    sunAltitude: 1,
-    starAlpha: 0,
-    tint: [0, 0, 0, 0],
-  },
-];
-
-const PHASE_NAMES: Atmosphere['phaseName'][] = ['SUNSET', 'NIGHT', 'SUNRISE', 'DAY'];
-
-const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
-const mixRgb = (a: RGB, b: RGB, t: number): string =>
-  `rgb(${Math.round(mix(a[0], b[0], t))}, ${Math.round(mix(a[1], b[1], t))}, ${Math.round(mix(a[2], b[2], t))})`;
+const stop = (
+  skyTop: string,
+  skyMid: string,
+  skyLow: string,
+  skyHorizon: string,
+  horizonGlow: string,
+  sunTop: string,
+  sunMid: string,
+  sunBottom: string,
+): SkyStop => ({
+  skyTop: hex(skyTop),
+  skyMid: hex(skyMid),
+  skyLow: hex(skyLow),
+  skyHorizon: hex(skyHorizon),
+  horizonGlow: hex(horizonGlow),
+  sunTop: hex(sunTop),
+  sunMid: hex(sunMid),
+  sunBottom: hex(sunBottom),
+});
 
 /**
- * Sky for how far through the race you are (0 at the start line, 1 at the finish):
- * day, then sunset, then night by the finish.
+ * Rich, colourful 80s/90s arcade skies per biome (OutRun / Hang-On / Chase HQ / Cruis'n):
+ * high-saturation cobalt/turquoise zeniths sweeping into warm peach, coral, gold, sakura,
+ * or magenta horizons so every course feels iconic at day, sunset, and night.
  */
-export function getRaceAtmosphere(progress: number): Atmosphere {
-  const q = Math.min(1, Math.max(0, (progress - DAY_UNTIL) / (NIGHT_BY - DAY_UNTIL)));
-  // Keyframe cycle: 0.75 is day, 1.0 sunset, 1.25 night
-  return atmosphereAt(0.75 + 0.5 * q);
+const BIOME_SKIES: Record<BackdropId, BiomeSkyPalette> = {
+  miami: {
+    day: stop('#0a4ee0', '#20a8ff', '#72ebff', '#ffe2c7', '#ffb5d8', '#ffffff', '#fff7b0', '#ffca6b'),
+    sunset: stop('#160845', '#6b1482', '#e82c88', '#ff9947', '#ff5ea8', '#fff88a', '#ff7b3b', '#ff2a85'),
+    night: stop('#040214', '#0f0738', '#2a1060', '#5e1a78', '#ff2a85', '#fff275', '#ff7b3b', '#ff2a85'),
+  },
+  beach: {
+    day: stop('#0048e8', '#14bfff', '#6ef7ff', '#fff0c4', '#ffd88a', '#ffffff', '#fff8ba', '#ffd45e'),
+    sunset: stop('#1b0c54', '#7a1c8c', '#ff3b88', '#ffb347', '#ff6e9c', '#fff994', '#ff8c3b', '#ff2e7a'),
+    night: stop('#03061c', '#091542', '#172969', '#2f3d8a', '#2cf6ff', '#fff275', '#ff7b3b', '#ff2a85'),
+  },
+  coast: {
+    day: stop('#0e49cf', '#2d9cf5', '#87e3ff', '#ffe2ad', '#ffc987', '#ffffff', '#fff4b0', '#ffca66'),
+    sunset: stop('#17104a', '#6e2173', '#de4368', '#ffab52', '#ff7b52', '#fff79e', '#ff8b3d', '#ff3868'),
+    night: stop('#030517', '#0b143d', '#192a66', '#334282', '#64b8ff', '#fff275', '#ff7b3b', '#ff2a85'),
+  },
+  neon: {
+    // Even by day, Neon City runs in vivid electric twilight-arcade colours!
+    day: stop('#161670', '#4f24b5', '#c738a8', '#ff8a6b', '#ff47b8', '#fff8a8', '#ff8259', '#ff2a85'),
+    sunset: stop('#0c0433', '#4c0d7d', '#db1d8c', '#ff6e54', '#2cf6ff', '#fff782', '#ff6642', '#ff1c84'),
+    night: stop('#02010d', '#0b052b', '#210c54', '#4a1275', '#ff2a85', '#fff275', '#ff7b3b', '#ff2a85'),
+  },
+  blossom: {
+    day: stop('#1654e0', '#4eb2ff', '#ffbce6', '#fff0c9', '#ff9cd6', '#ffffff', '#fff7ba', '#ffbf85'),
+    sunset: stop('#210e54', '#85248a', '#f24c94', '#ffb86e', '#ff7ab8', '#fff8a6', '#ff8e52', '#ff3d85'),
+    night: stop('#050317', '#140b3b', '#2e165c', '#542473', '#ff7ac8', '#fff275', '#ff7b3b', '#ff2a85'),
+  },
+  woods: {
+    day: stop('#0f4a9e', '#249ec4', '#84e8dc', '#e8f7d0', '#96f2e2', '#ffffff', '#fff8c4', '#ffd87a'),
+    sunset: stop('#141442', '#52296e', '#c44b75', '#ffa65c', '#ff8278', '#fff5a6', '#ff8c47', '#e83c6b'),
+    night: stop('#020714', '#081a30', '#12334a', '#214f5e', '#48e0c4', '#fff275', '#ff7b3b', '#ff2a85'),
+  },
+  lakes: {
+    day: stop('#1445ad', '#4292e8', '#a8b8f5', '#ffe8b8', '#ffd294', '#ffffff', '#fff5ba', '#ffc96e'),
+    sunset: stop('#1a1247', '#662875', '#cf4a78', '#ffaa59', '#ff8266', '#fff6a6', '#ff8847', '#e6396e'),
+    night: stop('#030617', '#0c1336', '#1c2654', '#343f70', '#8fa8ff', '#fff275', '#ff7b3b', '#ff2a85'),
+  },
+  canyon: {
+    day: stop('#0f52cc', '#38aaf2', '#ffd187', '#ffaa66', '#ffbf6e', '#ffffff', '#fff5a8', '#ffad4d'),
+    sunset: stop('#1c0d4a', '#7d206b', '#e64545', '#ffb347', '#ff7a3d', '#fff794', '#ff7b33', '#ff2e55'),
+    night: stop('#050314', '#140c33', '#2d184f', '#522563', '#ff9a4d', '#fff275', '#ff7b3b', '#ff2a85'),
+  },
+  autumn: {
+    day: stop('#1442bd', '#448ce8', '#ffa67a', '#ffe07d', '#ff9954', '#ffffff', '#fff59e', '#ffaa47'),
+    sunset: stop('#240a45', '#871d61', '#eb4738', '#ffc447', '#ff7838', '#fff88f', '#ff7a2e', '#ff2947'),
+    night: stop('#060314', '#170a2e', '#361545', '#5e2352', '#ff8547', '#fff275', '#ff7b3b', '#ff2a85'),
+  },
+  ruins: {
+    day: stop('#0b4bc4', '#2ea4eb', '#9ce8e8', '#ffe3a3', '#ffd485', '#ffffff', '#fff6b0', '#ffc45e'),
+    sunset: stop('#1b0e4a', '#752470', '#db4660', '#ffb554', '#ff8552', '#fff799', '#ff873d', '#eb345e'),
+    night: stop('#030617', '#0e1438', '#222859', '#403c73', '#b8a8ff', '#fff275', '#ff7b3b', '#ff2a85'),
+  },
+  egypt: {
+    day: stop('#0a4cb8', '#24b0de', '#ffcb6e', '#ff964d', '#ffba52', '#ffffff', '#fff79e', '#ffa63b'),
+    sunset: stop('#1f0742', '#82146e', '#f03262', '#ffaa3b', '#ff5947', '#fff98a', '#ff7529', '#ff1f5e'),
+    night: stop('#040317', '#100c3b', '#28195e', '#4f2970', '#ffbe59', '#fff275', '#ff7b3b', '#ff2a85'),
+  },
+  desert: {
+    day: stop('#0b3dc4', '#2ea4f5', '#ffa673', '#ff7e47', '#ff9c59', '#ffffff', '#fff59c', '#ff9b3d'),
+    sunset: stop('#1a0645', '#7d1273', '#ed2e52', '#ffa638', '#ff4d3b', '#fff987', '#ff6e24', '#ff1c57'),
+    night: stop('#040214', '#120833', '#2c1152', '#521e63', '#ff6e54', '#fff275', '#ff7b3b', '#ff2a85'),
+  },
+};
+
+const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
+const mixRgbVec = (a: RGB, b: RGB, t: number): RGB => [
+  mix(a[0], b[0], t),
+  mix(a[1], b[1], t),
+  mix(a[2], b[2], t),
+];
+const toRgbStr = (c: RGB): string =>
+  `rgb(${Math.round(c[0])}, ${Math.round(c[1])}, ${Math.round(c[2])})`;
+
+function sampleSkyStop(id: BackdropId, q: number): SkyStop {
+  const pal = BIOME_SKIES[id] ?? BIOME_SKIES.miami;
+  // q in [0, 0.5]: day -> sunset; q in [0.5, 1]: sunset -> night
+  const isFirstHalf = q <= 0.5;
+  const f = isFirstHalf ? q * 2 : (q - 0.5) * 2;
+  const t = f * f * (3 - 2 * f);
+  const a = isFirstHalf ? pal.day : pal.sunset;
+  const b = isFirstHalf ? pal.sunset : pal.night;
+  return {
+    skyTop: mixRgbVec(a.skyTop, b.skyTop, t),
+    skyMid: mixRgbVec(a.skyMid, b.skyMid, t),
+    skyLow: mixRgbVec(a.skyLow, b.skyLow, t),
+    skyHorizon: mixRgbVec(a.skyHorizon, b.skyHorizon, t),
+    horizonGlow: mixRgbVec(a.horizonGlow, b.horizonGlow, t),
+    sunTop: mixRgbVec(a.sunTop, b.sunTop, t),
+    sunMid: mixRgbVec(a.sunMid, b.sunMid, t),
+    sunBottom: mixRgbVec(a.sunBottom, b.sunBottom, t),
+  };
 }
 
-function atmosphereAt(cyclePos: number): Atmosphere {
-  const cycle = ((cyclePos % 1) + 1) % 1;
-  const scaled = cycle * KEYFRAMES.length;
-  const index = Math.floor(scaled) % KEYFRAMES.length;
-  const a = KEYFRAMES[index];
-  const b = KEYFRAMES[(index + 1) % KEYFRAMES.length];
-  const f = scaled - Math.floor(scaled);
-  const t = f * f * (3 - 2 * f); // smoothstep
+function blendSkyStops(a: SkyStop, b: SkyStop, t: number): SkyStop {
+  return {
+    skyTop: mixRgbVec(a.skyTop, b.skyTop, t),
+    skyMid: mixRgbVec(a.skyMid, b.skyMid, t),
+    skyLow: mixRgbVec(a.skyLow, b.skyLow, t),
+    skyHorizon: mixRgbVec(a.skyHorizon, b.skyHorizon, t),
+    horizonGlow: mixRgbVec(a.horizonGlow, b.horizonGlow, t),
+    sunTop: mixRgbVec(a.sunTop, b.sunTop, t),
+    sunMid: mixRgbVec(a.sunMid, b.sunMid, t),
+    sunBottom: mixRgbVec(a.sunBottom, b.sunBottom, t),
+  };
+}
 
-  const tint = a.tint.map((v, i) => mix(v, b.tint[i], t));
+/**
+ * Sky for how far through the race you are (0 at the start line, 1 at the finish),
+ * styled with the active biome's vibrant 80s/90s arcade palette (crossfading smoothly
+ * between `fromId` and `toId` when entering a new course).
+ */
+export function getRaceAtmosphere(
+  progress: number,
+  fromId: BackdropId = 'miami',
+  toId: BackdropId = fromId,
+  biomeMix = 1,
+): Atmosphere {
+  const q = Math.min(1, Math.max(0, (progress - DAY_UNTIL) / (NIGHT_BY - DAY_UNTIL)));
+  const sA = sampleSkyStop(fromId, q);
+  const sky = fromId === toId || biomeMix >= 0.999 ? sA : blendSkyStops(sA, sampleSkyStop(toId, q), biomeMix);
+
+  // Day (q=0) -> Sunset (q=0.5) -> Night (q=1)
+  const isFirstHalf = q <= 0.5;
+  const f = isFirstHalf ? q * 2 : (q - 0.5) * 2;
+  const t = f * f * (3 - 2 * f);
+
+  const sunAltitude = isFirstHalf ? mix(1, 0, t) : mix(0, -1, t);
+  const starAlpha = isFirstHalf ? mix(0, 0.2, t) : mix(0.2, 1, t);
+  const cloudAlpha = isFirstHalf ? mix(0.95, 0.85, t) : mix(0.85, 0.24, t);
+
+  const dayTint: [number, number, number, number] = [0, 0, 0, 0];
+  const sunsetTint: [number, number, number, number] = [255, 84, 52, 0.08];
+  const nightTint: [number, number, number, number] = [10, 10, 48, 0.68];
+  const tintA = isFirstHalf ? dayTint : sunsetTint;
+  const tintB = isFirstHalf ? sunsetTint : nightTint;
+  const tint = tintA.map((v, i) => mix(v, tintB[i], t));
+
+  const phaseName: Atmosphere['phaseName'] =
+    q < 0.25 ? 'DAY' : q < 0.75 ? 'SUNSET' : 'NIGHT';
 
   return {
-    // Phase label switches halfway through each transition
-    phaseName: PHASE_NAMES[Math.round(scaled) % PHASE_NAMES.length],
-    skyTop: mixRgb(a.skyTop, b.skyTop, t),
-    skyMid: mixRgb(a.skyMid, b.skyMid, t),
-    skyLow: mixRgb(a.skyLow, b.skyLow, t),
-    skyHorizon: mixRgb(a.skyHorizon, b.skyHorizon, t),
-    sunTop: mixRgb(a.sunTop, b.sunTop, t),
-    sunMid: mixRgb(a.sunMid, b.sunMid, t),
-    sunBottom: mixRgb(a.sunBottom, b.sunBottom, t),
-    sunAltitude: mix(a.sunAltitude, b.sunAltitude, t),
-    starAlpha: mix(a.starAlpha, b.starAlpha, t),
+    phaseName,
+    skyTop: toRgbStr(sky.skyTop),
+    skyMid: toRgbStr(sky.skyMid),
+    skyLow: toRgbStr(sky.skyLow),
+    skyHorizon: toRgbStr(sky.skyHorizon),
+    horizonGlow: toRgbStr(sky.horizonGlow),
+    sunTop: toRgbStr(sky.sunTop),
+    sunMid: toRgbStr(sky.sunMid),
+    sunBottom: toRgbStr(sky.sunBottom),
+    sunAltitude,
+    starAlpha,
+    cloudAlpha,
     tint: `rgba(${Math.round(tint[0])}, ${Math.round(tint[1])}, ${Math.round(tint[2])}, ${tint[3].toFixed(3)})`,
     tintRgba: [Math.round(tint[0]), Math.round(tint[1]), Math.round(tint[2]), tint[3]],
   };

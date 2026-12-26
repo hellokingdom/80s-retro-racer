@@ -73,142 +73,142 @@ const ZONES: Record<ZoneId, ZoneStyle> = {
   oceanDrive: {
     id: 'oceanDrive',
     name: 'OCEAN DRIVE',
-    grassLight: '#22616b',
-    grassDark: '#1b4f58',
+    grassLight: '#26757a',
+    grassDark: '#1c5d63',
   },
   palmCanopy: {
     id: 'palmCanopy',
     name: 'PALM CANOPY',
-    grassLight: '#1c6154',
-    grassDark: '#154d43',
+    grassLight: '#1f755e',
+    grassDark: '#175c4a',
   },
   neonCorridor: {
     id: 'neonCorridor',
     name: 'NEON CAUSEWAY',
-    grassLight: '#164559',
-    grassDark: '#103547',
+    grassLight: '#1c4f69',
+    grassDark: '#143c52',
   },
   blossomHills: {
     id: 'blossomHills',
     name: 'BLOSSOM HILLS',
-    grassLight: '#1c5e45',
-    grassDark: '#154b37',
+    grassLight: '#247a52',
+    grassDark: '#1b6142',
   },
   autumnRoad: {
     id: 'autumnRoad',
     name: 'AUTUMN ROADS',
-    grassLight: '#5a4526',
-    grassDark: '#4a381f',
+    grassLight: '#7c552a',
+    grassDark: '#634320',
   },
   cypressCanyon: {
     id: 'cypressCanyon',
     name: 'CYPRESS RIDGE',
-    grassLight: '#144a3f',
-    grassDark: '#0f3a31',
+    grassLight: '#1d634f',
+    grassDark: '#154d3e',
   },
   midtownStrip: {
     id: 'midtownStrip',
     name: 'MIDTOWN STRIP',
-    grassLight: '#21415c',
-    grassDark: '#183248',
+    grassLight: '#254d70',
+    grassDark: '#1c3b59',
   },
   sunsetPromenade: {
     id: 'sunsetPromenade',
     name: 'SUNSET PROMENADE',
-    grassLight: '#1f5a63',
-    grassDark: '#184850',
+    grassLight: '#246f78',
+    grassDark: '#1b5961',
   },
   fork: {
     id: 'fork',
     name: 'THE FORK',
-    grassLight: '#1d5a4a',
-    grassDark: '#174a3c',
+    grassLight: '#216b56',
+    grassDark: '#195444',
   },
   deepForest: {
     id: 'deepForest',
     name: 'DEEP FOREST',
-    grassLight: '#0e3a26',
-    grassDark: '#0a2c1d',
+    grassLight: '#144f32',
+    grassDark: '#0e3c26',
     foggy: true,
   },
   miamiBeach: {
     id: 'miamiBeach',
     name: 'MIAMI BEACH',
-    grassLight: '#ecd092',
-    grassDark: '#dfc07f',
+    grassLight: '#f5d996',
+    grassDark: '#e6c57e',
     waterSide: 1,
   },
   forestFork: {
     id: 'forestFork',
     name: 'FOREST FORK',
-    grassLight: '#2f5e3a',
-    grassDark: '#264f30',
+    grassLight: '#336e42',
+    grassDark: '#285934',
   },
   beachFork: {
     id: 'beachFork',
     name: 'COAST FORK',
-    grassLight: '#e3c486',
-    grassDark: '#d6b576',
+    grassLight: '#edd08c',
+    grassDark: '#debd78',
     waterSide: 1,
   },
   shoreFork: {
     id: 'shoreFork',
     name: 'SHORE FORK',
-    grassLight: '#dcb878',
-    grassDark: '#cfa96a',
+    grassLight: '#e6c482',
+    grassDark: '#d6b26f',
     waterSide: 1,
   },
   ruinsFork: {
     id: 'ruinsFork',
     name: 'RUINS FORK',
-    grassLight: '#5f6b3a',
-    grassDark: '#525c31',
+    grassLight: '#6e7d40',
+    grassDark: '#5c6934',
   },
   woodsFork: {
     id: 'woodsFork',
     name: 'WOODS FORK',
-    grassLight: '#0e3a26',
-    grassDark: '#0a2c1d',
+    grassLight: '#144f32',
+    grassDark: '#0e3c26',
   },
   neonFork: {
     id: 'neonFork',
     name: 'NEON FORK',
-    grassLight: '#1d1838',
-    grassDark: '#16122c',
+    grassLight: '#231b45',
+    grassDark: '#1a1336',
   },
   boardwalk: {
     id: 'boardwalk',
     name: 'BOARDWALK',
-    grassLight: '#efd3a0',
-    grassDark: '#e2c38c',
+    grassLight: '#f7dda3',
+    grassDark: '#e8c88a',
     waterSide: 1,
   },
   coastHighway: {
     id: 'coastHighway',
     name: 'COAST HIGHWAY',
-    grassLight: '#7a9a52',
-    grassDark: '#6b8a46',
+    grassLight: '#85ad55',
+    grassDark: '#709646',
     waterSide: 1,
     waterEdge: 2.8,
   },
   surfBeach: {
     id: 'surfBeach',
     name: 'SURF COAST',
-    grassLight: '#f2dca6',
-    grassDark: '#e5cb92',
+    grassLight: '#fae4ac',
+    grassDark: '#ebd192',
     waterSide: 1,
   },
   desert: {
     id: 'desert',
     name: 'DESERT HIGHWAY',
-    grassLight: '#d79a55',
-    grassDark: '#c88a47',
+    grassLight: '#e69f52',
+    grassDark: '#d18a41',
   },
   patterdale: {
     id: 'patterdale',
     name: 'PATTERDALE',
-    grassLight: '#3f6b3a',
-    grassDark: '#345c30',
+    grassLight: '#4a8040',
+    grassDark: '#3b6932',
     // Ullswater on the left
     waterSide: -1,
     waterEdge: 3.4,
@@ -216,38 +216,38 @@ const ZONES: Record<ZoneId, ZoneStyle> = {
   kirkstonePass: {
     id: 'kirkstonePass',
     name: 'KIRKSTONE PASS',
-    grassLight: '#5d6b47',
-    grassDark: '#515e3e',
+    grassLight: '#687c4d',
+    grassDark: '#57693f',
   },
   egyptValley: {
     id: 'egyptValley',
     name: 'VALLEY OF KINGS',
-    grassLight: '#e2ad62',
-    grassDark: '#d39d55',
+    grassLight: '#edb464',
+    grassDark: '#db9f50',
   },
   neonCity: {
     id: 'neonCity',
     name: 'NEON CITY',
-    grassLight: '#1d1838',
-    grassDark: '#16122c',
+    grassLight: '#231b45',
+    grassDark: '#1a1336',
   },
   ancientRuins: {
     id: 'ancientRuins',
     name: 'ANCIENT RUINS',
-    grassLight: '#5f6b3a',
-    grassDark: '#525c31',
+    grassLight: '#6e7d40',
+    grassDark: '#5c6934',
   },
   forestApproach: {
     id: 'forestApproach',
     name: 'FOREST ROAD',
-    grassLight: '#1c5e45',
-    grassDark: '#154b37',
+    grassLight: '#247a52',
+    grassDark: '#1b6142',
   },
   coastApproach: {
     id: 'coastApproach',
     name: 'COAST ROAD',
-    grassLight: '#ecd092',
-    grassDark: '#dfc07f',
+    grassLight: '#f5d996',
+    grassDark: '#e6c57e',
   },
 };
 
@@ -311,15 +311,20 @@ const FORK_ZONE_OF_KIND: Partial<Record<ForkKind, ZoneId>> = {
   neon: 'neonFork',
 };
 /** After a fork: segments over which full-height scenery fades in, and how long the side
- * facing the other road stays clear (the other road is drawn beside you for ~380) */
-const ENTRY_RAMP = 500;
-const ENTRY_INNER_CLEAR = 460;
+ * facing the other road stays clear (the other road is drawn beside you for ~480) */
+const ENTRY_RAMP = 620;
+const ENTRY_INNER_CLEAR = 560;
 /** After a fork: ground colour and sea blend from the fork into the new area over this many segments */
-const ENTRY_BLEND = 450;
+const ENTRY_BLEND = 600;
 /** After a fork: the first bend fades in over this many segments, so the road leaves the fork in a smooth curve */
-const ENTRY_CURVE_EASE = 220;
+const ENTRY_CURVE_EASE = 360;
+/** After a fork: keep both branches 100% flat until well beyond draw distance, then ease hills in slowly */
+const ENTRY_HILL_FLAT = 260;
+const ENTRY_HILL_EASE = 260;
+/** Before a fork: ease any incoming slope flat over this many segments so intersections enter level */
+const FORK_APPROACH_FLAT = 120;
 /** Inside a route: ground colour cross-fades over this many segments either side of an area change */
-const ZONE_BLEND = 80;
+const ZONE_BLEND = 100;
 /** Sea edge far enough out to be off screen */
 const FAR_SEA_EDGE = 18;
 /** Props low enough to keep right from the start of a new area */
@@ -365,14 +370,14 @@ const PICKUP_VINYL_CHANCE = 0.4;
 /** Extra distance billboards stand back from the road (road half-widths) */
 const BILLBOARD_SETBACK = 0.22;
 
-/** Fork geometry (segments) */
-const FORK_LENGTH = 450;
+/** Fork geometry (segments): unhurried split so both branches stay level and readable */
+const FORK_LENGTH = 640;
 /** The single road stays whole for this long, then splits smoothly over FORK_SPLIT_LENGTH */
-const FORK_WHOLE_LENGTH = 60;
-const FORK_SPLIT_LENGTH = 340;
+const FORK_WHOLE_LENGTH = 90;
+const FORK_SPLIT_LENGTH = 480;
 /** Each branch starts centred on its own fork road, then eases to the centre line. Long and
  * gentle, because this sideways shift shows on screen as a straight diagonal, not a curve. */
-const BRANCH_PEEL_LENGTH = 500;
+const BRANCH_PEEL_LENGTH = 680;
 const smoothstep = (t: number): number => {
   const c = Math.min(1, Math.max(0, t));
   return c * c * (3 - 2 * c);
@@ -440,9 +445,25 @@ class TrackBuilder {
   }
 
   /**
-   * Long fork approach: one straight road that gradually splits into two diverging roads.
+   * Long fork approach: levels any incoming hill into a flat straight, then gradually splits
+   * into two diverging level roads.
    */
   addForkZone(kind: ForkKind = 'main'): this {
+    // Ease any incoming hill slope to 0 over the final FORK_APPROACH_FLAT segments so you enter level
+    const approachStart = Math.max(0, this.segments.length - FORK_APPROACH_FLAT);
+    const approachLen = this.segments.length - approachStart;
+    if (approachLen > 1) {
+      let y = this.segments[approachStart].p1.world.y;
+      for (let j = 0; j < approachLen; j++) {
+        const seg = this.segments[approachStart + j];
+        const rawDy = seg.p2.world.y - seg.p1.world.y;
+        const keep = 1 - smoothstep((j + 1) / approachLen);
+        seg.p1.world.y = y;
+        y += rawDy * keep;
+        seg.p2.world.y = y;
+      }
+    }
+
     const startIdx = this.segments.length;
     const zone: ZoneId =
       FORK_ZONE_OF_KIND[kind] ?? 'fork';
@@ -458,8 +479,9 @@ class TrackBuilder {
 
   /**
    * Branch starts centred on its own fork road (`side` -1 left / +1 right), then eases in.
-   * The first bend fades in so the road leaves the fork in a smooth curve, and `from` (the
-   * parent fork's last segment) is used to blend the ground and sea into the new area.
+   * Both branches stay completely flat for ENTRY_HILL_FLAT segments (beyond draw distance so
+   * forks never shift height relative to each other while visible together), then ease hills
+   * and curves in smoothly.
    */
   peelFrom(side: -1 | 1, from?: RoadSegment): this {
     this.entrySide = side;
@@ -472,6 +494,21 @@ class TrackBuilder {
     }
     for (let j = 0; j < Math.min(ENTRY_CURVE_EASE, this.segments.length); j++) {
       this.segments[j].curve *= smoothstep(j / ENTRY_CURVE_EASE);
+    }
+    // Keep both branches strictly flat past the fork until committed, then gently ramp hills in
+    let y = this.startY;
+    for (let j = 0; j < this.segments.length; j++) {
+      const seg = this.segments[j];
+      const rawDy = seg.p2.world.y - seg.p1.world.y;
+      const hillFactor =
+        j < ENTRY_HILL_FLAT
+          ? 0
+          : j < ENTRY_HILL_FLAT + ENTRY_HILL_EASE
+            ? smoothstep((j - ENTRY_HILL_FLAT) / ENTRY_HILL_EASE)
+            : 1;
+      seg.p1.world.y = y;
+      y += rawDy * hillFactor;
+      seg.p2.world.y = y;
     }
     return this;
   }
@@ -732,58 +769,57 @@ class TrackBuilder {
 
     switch (zone.id) {
       case 'oceanDrive': {
-        // South Beach Art Deco hotel strip: dense pastel hotels/clubs + neat cypresses & palms
+        // South Beach Art Deco hotel strip: clean, rhythmic pastel hotels & palms with open sky views
         const facades: RoadsideSpriteKind[] = ['miamiHotel', 'miamiClub', 'miamiTower'];
         for (let i = start + 8; i < end - 14; i++) {
-          if ((i - start) % 9 === 0) {
-            const leftKind = facades[Math.floor((i - start) / 9) % facades.length];
-            const rightKind = facades[(Math.floor((i - start) / 9) + 1) % facades.length];
+          if ((i - start) % 16 === 0) {
+            const leftKind = facades[Math.floor((i - start) / 16) % facades.length];
+            const rightKind = facades[(Math.floor((i - start) / 16) + 1) % facades.length];
             this.addSprite(i, {
               kind: leftKind,
-              offset: -(2.45 + rand(i * 2.1) * 0.35),
-              scale: leftKind === 'miamiTower' ? 1.9 : 1.72,
+              offset: -(2.6 + rand(i * 2.1) * 0.4),
+              scale: leftKind === 'miamiTower' ? 1.85 : 1.68,
             });
-            this.addSprite(i + 4, {
+            this.addSprite(i + 8, {
               kind: rightKind,
-              offset: 2.45 + rand(i * 3.3) * 0.35,
-              scale: rightKind === 'miamiTower' ? 1.9 : 1.72,
+              offset: 2.6 + rand(i * 3.3) * 0.4,
+              scale: rightKind === 'miamiTower' ? 1.85 : 1.68,
             });
           }
-          // Boulevard rhythm: royal palms alternating with coconut palms, spaced out so the
-          // hotels show between them
-          if ((i - start) % 7 === 0) {
-            const royal = (i - start) % 14 === 7;
+          // Boulevard rhythm: spaced-out royal palms alternating with coconut palms
+          if ((i - start) % 11 === 0) {
+            const royal = (i - start) % 22 === 11;
             if (royal) {
-              this.addSprite(i, { kind: 'royalPalm', offset: -1.55, scale: 1.25 + rand(i * 5.1) * 0.2 });
-              this.addSprite(i, { kind: 'royalPalm', offset: 1.55, scale: 1.25 + rand(i * 6.3) * 0.2 });
+              this.addSprite(i, { kind: 'royalPalm', offset: -1.62, scale: 1.2 + rand(i * 5.1) * 0.18 });
+              this.addSprite(i, { kind: 'royalPalm', offset: 1.62, scale: 1.2 + rand(i * 6.3) * 0.18 });
             } else {
               const pL = this.pickPalm(-1, i * 2.7);
               const pR = this.pickPalm(1, i * 3.9);
-              this.addSprite(i, { kind: pL.kind, offset: -(1.48 + pL.extraOffset), scale: 1.15 + rand(i * 4.1) * 0.55 });
-              this.addSprite(i, { kind: pR.kind, offset: 1.48 + pR.extraOffset, scale: 1.15 + rand(i * 5.7) * 0.55 });
+              this.addSprite(i, { kind: pL.kind, offset: -(1.56 + pL.extraOffset), scale: 1.15 + rand(i * 4.1) * 0.45 });
+              this.addSprite(i, { kind: pR.kind, offset: 1.56 + pR.extraOffset, scale: 1.15 + rand(i * 5.7) * 0.45 });
             }
           }
-          if ((i - start) % 6 === 2) {
-            this.addSprite(i, { kind: 'bush', offset: -1.42, scale: 0.95 });
-            this.addSprite(i, { kind: 'bush', offset: 1.42, scale: 0.95 });
+          if ((i - start) % 14 === 5) {
+            this.addSprite(i, { kind: 'bush', offset: -1.48, scale: 0.92 });
+            this.addSprite(i, { kind: 'bush', offset: 1.48, scale: 0.92 });
           }
         }
         // Clean highway exit row of 4 advertising boardings right as you leave Ocean Drive
-        this.addBillboardRow(end - 18, 4, 4, 1, 1.54, 1.28);
+        this.addBillboardRow(end - 20, 4, 5, 1, 1.56, 1.26);
         break;
       }
 
       case 'palmCanopy': {
-        // Tropical palm grove: overhanging coconut palms mixed with fan and royal palms
+        // Tropical palm avenue: rhythmic overhanging palms spaced cleanly so the sky & vista shine
         for (let i = start; i < end; i++) {
-          if ((i - start) % 3 === 0) {
+          if ((i - start) % 7 === 0) {
             const mix = rand(i * 1.9);
             if (mix < 0.3) {
-              const side: -1 | 1 = (i - start) % 6 === 0 ? -1 : 1;
+              const side: -1 | 1 = (i - start) % 14 === 0 ? -1 : 1;
               this.addSprite(i, {
                 kind: mix < 0.15 ? 'fanPalm' : 'royalPalm',
-                offset: side * (1.6 + rand(i * 2.1) * 0.6),
-                scale: 1.2 + rand(i * 2.7) * 0.3,
+                offset: side * (1.7 + rand(i * 2.1) * 0.55),
+                scale: 1.2 + rand(i * 2.7) * 0.25,
               });
               continue;
             }
@@ -791,28 +827,28 @@ class TrackBuilder {
             const pR = this.pickPalm(1, i * 3.1 + 11, true);
             this.addSprite(i, {
               kind: pL.kind,
-              offset: -(1.38 + pL.extraOffset + rand(i * 4.3) * 0.45),
-              scale: 0.95 + rand(i * 5.1) * 1.05,
+              offset: -(1.48 + pL.extraOffset + rand(i * 4.3) * 0.4),
+              scale: 1.0 + rand(i * 5.1) * 0.85,
             });
             this.addSprite(i, {
               kind: pR.kind,
-              offset: 1.38 + pR.extraOffset + rand(i * 6.7) * 0.45,
-              scale: 0.95 + rand(i * 7.3) * 1.05,
+              offset: 1.48 + pR.extraOffset + rand(i * 6.7) * 0.4,
+              scale: 1.0 + rand(i * 7.3) * 0.85,
             });
           }
-          // Deep background palm forest for rich coastal canopy depth
-          if ((i - start) % 6 === 1) {
-            const side: -1 | 1 = (i - start) % 6 === 1 ? -1 : 1;
+          // Occasional distant palms framing the horizon
+          if ((i - start) % 15 === 4) {
+            const side: -1 | 1 = (i - start) % 30 === 4 ? -1 : 1;
             const deep = this.pickPalm(side, i * 8.9 + 19, true);
             this.addSprite(i, {
               kind: deep.kind,
-              offset: side * (2.5 + rand(i * 9.7) * 1.8),
-              scale: 1.15 + rand(i * 10.3) * 0.95,
+              offset: side * (2.9 + rand(i * 9.7) * 1.9),
+              scale: 1.15 + rand(i * 10.3) * 0.75,
             });
           }
-          if ((i - start) % 5 === 0) {
-            this.addSprite(i, { kind: 'bush', offset: -(1.42 + rand(i * 11.1) * 0.35), scale: 1.05 });
-            this.addSprite(i, { kind: 'bush', offset: 1.42 + rand(i * 12.3) * 0.35, scale: 1.05 });
+          if ((i - start) % 13 === 3) {
+            this.addSprite(i, { kind: 'bush', offset: -(1.48 + rand(i * 11.1) * 0.35), scale: 1.0 });
+            this.addSprite(i, { kind: 'bush', offset: 1.48 + rand(i * 12.3) * 0.35, scale: 1.0 });
           }
         }
         break;
@@ -820,25 +856,25 @@ class TrackBuilder {
 
       case 'neonCorridor': {
         // Open coastal causeway featuring deliberate rows of advertising boardings & neon pillars
-        this.addBillboardRow(start + 6, 5, 4, -1, 1.54, 1.3);
+        this.addBillboardRow(start + 6, 4, 5, -1, 1.56, 1.28);
         // Clean open stretch in the middle, then a second billboard row on the opposite side!
-        if (len > 42) {
-          this.addBillboardRow(start + Math.floor(len * 0.52), 5, 4, 1, 1.54, 1.3);
+        if (len > 44) {
+          this.addBillboardRow(start + Math.floor(len * 0.52), 4, 5, 1, 1.56, 1.28);
         }
 
         for (let i = start; i < end; i++) {
-          if ((i - start) % 10 === 0) {
-            this.addSprite(i, { kind: 'column', offset: -1.36, scale: 1.1 });
-            this.addSprite(i, { kind: 'column', offset: 1.36, scale: 1.1 });
+          if ((i - start) % 16 === 0) {
+            this.addSprite(i, { kind: 'column', offset: -1.4, scale: 1.08 });
+            this.addSprite(i, { kind: 'column', offset: 1.4, scale: 1.08 });
           }
-          // Sparse distant skyline palms far back so the sunset & neon signs command the horizon
-          if ((i - start) % 7 === 3) {
-            const side: -1 | 1 = (i - start) % 14 === 3 ? -1 : 1;
+          // Sparse distant skyline palms far back so the sunset & neon skyline command the horizon
+          if ((i - start) % 14 === 5) {
+            const side: -1 | 1 = (i - start) % 28 === 5 ? -1 : 1;
             const p = this.pickPalm(side, i * 4.7);
             this.addSprite(i, {
               kind: p.kind,
-              offset: side * (2.9 + rand(i * 5.9) * 1.5),
-              scale: 1.2 + rand(i * 6.3) * 0.7,
+              offset: side * (3.1 + rand(i * 5.9) * 1.6),
+              scale: 1.15 + rand(i * 6.3) * 0.65,
             });
           }
         }
@@ -954,63 +990,63 @@ class TrackBuilder {
       }
 
       case 'midtownStrip': {
-        // Dense neon Miami waterfront high-rises & beach clubs on both sides
+        // Miami waterfront high-rises & beach clubs spaced so the horizon & sky breathe between towers
         const facades: RoadsideSpriteKind[] = ['miamiTower', 'miamiClub', 'miamiHotel'];
         for (let i = start + 4; i < end - 4; i++) {
-          if ((i - start) % 8 === 0) {
-            const kL = facades[Math.floor((i - start) / 8) % facades.length];
-            const kR = facades[(Math.floor((i - start) / 8) + 2) % facades.length];
+          if ((i - start) % 15 === 0) {
+            const kL = facades[Math.floor((i - start) / 15) % facades.length];
+            const kR = facades[(Math.floor((i - start) / 15) + 2) % facades.length];
             this.addSprite(i, {
               kind: kL,
-              offset: -(2.35 + rand(i * 2.7) * 0.35),
-              scale: kL === 'miamiTower' ? 2.0 : 1.72,
+              offset: -(2.55 + rand(i * 2.7) * 0.4),
+              scale: kL === 'miamiTower' ? 1.92 : 1.68,
             });
-            this.addSprite(i + 3, {
+            this.addSprite(i + 7, {
               kind: kR,
-              offset: 2.35 + rand(i * 3.5) * 0.35,
-              scale: kR === 'miamiTower' ? 2.0 : 1.72,
+              offset: 2.55 + rand(i * 3.5) * 0.4,
+              scale: kR === 'miamiTower' ? 1.92 : 1.68,
             });
           }
-          if ((i - start) % 8 === 2) {
-            this.addSprite(i, { kind: 'royalPalm', offset: -1.52, scale: 1.25 + rand(i * 4.9) * 0.2 });
-            this.addSprite(i, { kind: 'royalPalm', offset: 1.52, scale: 1.25 + rand(i * 5.7) * 0.2 });
+          if ((i - start) % 13 === 4) {
+            this.addSprite(i, { kind: 'royalPalm', offset: -1.58, scale: 1.22 + rand(i * 4.9) * 0.18 });
+            this.addSprite(i, { kind: 'royalPalm', offset: 1.58, scale: 1.22 + rand(i * 5.7) * 0.18 });
           }
-          if ((i - start) % 12 === 0) {
-            this.addSprite(i, { kind: 'column', offset: -1.36, scale: 1.1 });
-            this.addSprite(i, { kind: 'column', offset: 1.36, scale: 1.1 });
+          if ((i - start) % 20 === 0) {
+            this.addSprite(i, { kind: 'column', offset: -1.4, scale: 1.08 });
+            this.addSprite(i, { kind: 'column', offset: 1.4, scale: 1.08 });
           }
         }
         break;
       }
 
       case 'sunsetPromenade': {
-        // Open oceanfront finish straight: overhanging palms on ocean side (right), hotels + jacarandas on city side (left)
-        this.addBillboardRow(start + 6, 4, 4, -1, 1.56, 1.26);
+        // Open oceanfront straight: overhanging palms on ocean side (right), hotels + jacarandas on city side (left)
+        this.addBillboardRow(start + 6, 3, 5, -1, 1.58, 1.24);
 
         for (let i = start; i < end; i++) {
-          // Ocean side (RIGHT): rhythmic overhanging sunset palms + tropical shrubs
-          if ((i - start) % 3 === 0) {
+          // Ocean side (RIGHT): rhythmic overhanging sunset palms
+          if ((i - start) % 7 === 0) {
             const pR = this.pickPalm(1, i * 3.1, true);
             this.addSprite(i, {
               kind: pR.kind,
-              offset: 1.44 + pR.extraOffset + rand(i * 4.3) * 0.35,
-              scale: 1.05 + rand(i * 5.1) * 0.85,
+              offset: 1.52 + pR.extraOffset + rand(i * 4.3) * 0.35,
+              scale: 1.05 + rand(i * 5.1) * 0.72,
             });
           }
-          // City side (LEFT): pastel hotels set back behind flowering jacarandas (after the billboard row ends)
-          if (i >= start + 22) {
-            if ((i - start) % 12 === 0) {
+          // City side (LEFT): pastel hotels set back behind flowering jacarandas
+          if (i >= start + 24) {
+            if ((i - start) % 20 === 0) {
               this.addSprite(i, {
-                kind: (i - start) % 24 === 0 ? 'miamiHotel' : 'miamiClub',
-                offset: -2.65,
-                scale: 1.75,
+                kind: (i - start) % 40 === 0 ? 'miamiHotel' : 'miamiClub',
+                offset: -2.8,
+                scale: 1.7,
               });
             }
-            if ((i - start) % 5 === 1) {
+            if ((i - start) % 11 === 4) {
               this.addSprite(i, {
                 kind: rand(i * 6.7) < 0.65 ? 'jacaranda' : 'banyan',
-                offset: -(1.62 + rand(i * 7.3) * 0.35),
-                scale: 1.3 + rand(i * 8.1) * 0.4,
+                offset: -(1.68 + rand(i * 7.3) * 0.35),
+                scale: 1.25 + rand(i * 8.1) * 0.35,
               });
             }
           }
@@ -1025,8 +1061,7 @@ class TrackBuilder {
       case 'ruinsFork':
       case 'woodsFork':
       case 'neonFork': {
-        // Between biomes: only basic low scenery by the road so the split reads clearly,
-        // with the big signs overhead saying where each side goes
+        // Between biomes: light low scenery by the road so the split & upcoming horizon read clearly
         const gantry: RoadsideSpriteKind =
           zone.id === 'forestFork'
             ? 'forkGantryForest'
@@ -1044,18 +1079,18 @@ class TrackBuilder {
         for (let i = start; i < end; i++) {
           const local = i - start;
           const split = FORK_SEPARATION * this.segments[i].fork;
-          if (local === 40 || local === 220 || local === 380) {
+          if (local === 60 || local === 300 || local === 520) {
             this.addSprite(i, { kind: gantry, offset: 0, scale: 1 });
           }
           for (const side of [-1, 1] as const) {
-            const edge = 1.4 + split; // just outside the outer road's kerb
-            if (local % 3 === (side < 0 ? 0 : 1)) {
+            const edge = 1.46 + split;
+            if (local % 7 === (side < 0 ? 0 : 3)) {
               const low = this.forkLowProp(zone.id, side, i);
-              this.addSprite(i, { ...low, offset: side * (edge + 0.1 + rand(i * 3.1 + side) * 0.8) });
+              this.addSprite(i, { ...low, offset: side * (edge + 0.12 + rand(i * 3.1 + side) * 0.85) });
             }
           }
           // Low scrub on the island once there's room between the two roads
-          if (split > 1.6 && local % 5 === 0) {
+          if (split > 1.6 && local % 10 === 0) {
             this.addSprite(i, { kind: ISLAND_SCRUB[zone.id] ?? 'dryShrub', offset: 0, scale: 1 });
           }
         }
@@ -1063,205 +1098,184 @@ class TrackBuilder {
       }
 
       case 'desert': {
-        // Open sand: saguaros along the verge, red-rock mesas on the skyline, dry scrub
+        // Wide-open desert highway: saguaros along the verge, occasional red-rock mesas & scrub
         for (let i = start; i < end; i++) {
           const local = i - start;
-          if (local % 4 === 0) {
-            const side: -1 | 1 = local % 8 === 0 ? -1 : 1;
+          if (local % 9 === 0) {
+            const side: -1 | 1 = local % 18 === 0 ? -1 : 1;
             this.addSprite(i, {
-              kind: rand(i * 1.3) < 0.3 ? 'joshuaTree' : 'cactus',
-              offset: side * (1.6 + rand(i * 2.3) * 0.9),
-              scale: 1.3 + rand(i * 3.1) * 0.5,
+              kind: rand(i * 1.3) < 0.32 ? 'joshuaTree' : 'cactus',
+              offset: side * (1.7 + rand(i * 2.3) * 1.1),
+              scale: 1.28 + rand(i * 3.1) * 0.45,
             });
           }
-          if (local % 22 === 7) {
+          if (local % 38 === 11) {
             const side: -1 | 1 = rand(i * 4.7) < 0.5 ? -1 : 1;
             this.addSprite(i, {
               kind: 'mesa',
-              offset: side * (6 + rand(i * 5.3) * 4),
-              scale: 2.2 + rand(i * 6.1) * 0.8,
+              offset: side * (6.5 + rand(i * 5.3) * 4.5),
+              scale: 2.1 + rand(i * 6.1) * 0.75,
             });
           }
-          if (local % 5 === 2) {
+          if (local % 13 === 5) {
             const side: -1 | 1 = rand(i * 7.9) < 0.5 ? -1 : 1;
-            this.addSprite(i, { kind: 'dryShrub', offset: side * (1.45 + rand(i * 8.3) * 1.2), scale: 1.1 });
+            this.addSprite(i, { kind: 'dryShrub', offset: side * (1.55 + rand(i * 8.3) * 1.3), scale: 1.05 });
           }
         }
         break;
       }
 
       case 'patterdale': {
-        // Patterdale by Ullswater: the lake on the left behind a dry-stone wall, fields on the
-        // right behind walls and post and rail fences, oaks and birches, Herdwicks grazing,
-        // bracken, a waterfall coming off the fellside, and the fells all round
+        // Patterdale by Ullswater: clean stone walls/fences, airy lakeside birches & oaks, sheep & fells
         for (let i = start; i < end; i++) {
           const local = i - start;
-          // Lakeside wall all the way along (a piece every segment, so it runs unbroken)
-          this.addSprite(i, { kind: 'drystoneWall', offset: -1.45, scale: 1.15 });
-          // Field side: stretches of wall, then fence
-          const fence = Math.floor(local / 40) % 2 === 1;
-          this.addSprite(i, { kind: fence ? 'woodenFence' : 'drystoneWall', offset: 1.45, scale: 1.15 });
-          // Trees: oaks (umbrella pines read as oaks), birches and the odd pine
-          if (local % 5 === 2) {
+          if (local % 2 === 0) {
+            this.addSprite(i, { kind: 'drystoneWall', offset: -1.48, scale: 1.18 });
+            const fence = Math.floor(local / 44) % 2 === 1;
+            this.addSprite(i, { kind: fence ? 'woodenFence' : 'drystoneWall', offset: 1.48, scale: 1.18 });
+          }
+          if (local % 11 === 4) {
             const r = rand(i * 2.3);
             const kind: RoadsideSpriteKind = r < 0.45 ? 'umbrellaPine' : r < 0.8 ? 'birch' : 'pine';
-            this.addSprite(i, { kind, offset: 2.2 + rand(i * 2.9) * 1.6, scale: 1.2 + rand(i * 3.1) * 0.4 });
+            this.addSprite(i, { kind, offset: 2.35 + rand(i * 2.9) * 1.6, scale: 1.2 + rand(i * 3.1) * 0.35 });
           }
-          if (local % 11 === 6) {
-            this.addSprite(i, { kind: 'birch', offset: -(2.1 + rand(i * 3.7) * 0.6), scale: 1.15 });
+          if (local % 18 === 8) {
+            this.addSprite(i, { kind: 'birch', offset: -(2.2 + rand(i * 3.7) * 0.6), scale: 1.12 });
           }
-          // Sheep in the fields, bracken on the verges
-          if (local % 9 === 3) this.addSprite(i, { kind: 'herdwick', offset: 1.9 + rand(i * 4.3) * 1.6, scale: 1 });
-          if (local % 4 === 1) {
+          if (local % 16 === 6) this.addSprite(i, { kind: 'herdwick', offset: 2.0 + rand(i * 4.3) * 1.6, scale: 1 });
+          if (local % 11 === 2) {
             const side: -1 | 1 = rand(i * 5.1) < 0.5 ? -1 : 1;
-            this.addSprite(i, { kind: 'bracken', offset: side * (1.62 + rand(i * 5.7) * 0.5), scale: 1 });
+            this.addSprite(i, { kind: 'bracken', offset: side * (1.66 + rand(i * 5.7) * 0.5), scale: 0.95 });
           }
-          // A waterfall off the fellside now and then, crags above the fields
-          if (local % 48 === 20) this.addSprite(i, { kind: 'waterfall', offset: 3.6 + rand(i * 6.3) * 1.2, scale: 1.4 });
-          if (local % 16 === 10) this.addSprite(i, { kind: 'crag', offset: 3.4 + rand(i * 6.9) * 1.4, scale: 1.3 });
-          // Fells: across the lake and behind the fields
-          if (local % 22 === 5) {
-            const side: -1 | 1 = local % 44 === 5 ? -1 : 1;
-            this.addSprite(i, { kind: 'fell', offset: side * (8 + rand(i * 7.7) * 4), scale: 2.2 + rand(i * 8.3) * 0.8 });
+          if (local % 56 === 22) this.addSprite(i, { kind: 'waterfall', offset: 3.9 + rand(i * 6.3) * 1.2, scale: 1.38 });
+          if (local % 28 === 14) this.addSprite(i, { kind: 'crag', offset: 3.7 + rand(i * 6.9) * 1.5, scale: 1.28 });
+          if (local % 42 === 11) {
+            const side: -1 | 1 = local % 84 === 11 ? -1 : 1;
+            this.addSprite(i, { kind: 'fell', offset: side * (8.5 + rand(i * 7.7) * 4), scale: 2.1 + rand(i * 8.3) * 0.7 });
           }
         }
         break;
       }
 
       case 'kirkstonePass': {
-        // Kirkstone Pass: the road climbs between crags and scree with dry-stone walls on
-        // both kerbs, waterfalls coming down the gullies, the inn at the top, and the high
-        // fells close on both sides
+        // Kirkstone Pass: dramatic open pass between crags, stone walls, waterfalls & the hilltop inn
         for (let i = start; i < end; i++) {
           const local = i - start;
-          this.addSprite(i, { kind: 'drystoneWall', offset: -1.45, scale: 1.15 });
-          this.addSprite(i, { kind: 'drystoneWall', offset: 1.45, scale: 1.15 });
-          // Crags close to the road on both sides
-          if (local % 6 === 0) {
-            const side: -1 | 1 = local % 12 === 0 ? -1 : 1;
-            this.addSprite(i, { kind: 'crag', offset: side * (2.2 + rand(i * 2.7) * 1.2), scale: 1.2 + rand(i * 3.3) * 0.6 });
+          if (local % 2 === 0) {
+            this.addSprite(i, { kind: 'drystoneWall', offset: -1.48, scale: 1.18 });
+            this.addSprite(i, { kind: 'drystoneWall', offset: 1.48, scale: 1.18 });
           }
-          if (local % 8 === 5) {
+          if (local % 13 === 0) {
+            const side: -1 | 1 = local % 26 === 0 ? -1 : 1;
+            this.addSprite(i, { kind: 'crag', offset: side * (2.4 + rand(i * 2.7) * 1.3), scale: 1.2 + rand(i * 3.3) * 0.55 });
+          }
+          if (local % 19 === 9) {
             const side: -1 | 1 = rand(i * 3.9) < 0.5 ? -1 : 1;
-            this.addSprite(i, { kind: 'crag', offset: side * (3.8 + rand(i * 4.1) * 1.5), scale: 1.6 + rand(i * 4.7) * 0.5 });
+            this.addSprite(i, { kind: 'crag', offset: side * (4.1 + rand(i * 4.1) * 1.6), scale: 1.55 + rand(i * 4.7) * 0.45 });
           }
-          // Bracken and sheep on the rough ground, the odd wind-bent pine
-          if (local % 3 === 1) {
+          if (local % 10 === 3) {
             const side: -1 | 1 = rand(i * 5.3) < 0.5 ? -1 : 1;
-            this.addSprite(i, { kind: 'bracken', offset: side * (1.62 + rand(i * 5.9) * 0.6), scale: 1 });
+            this.addSprite(i, { kind: 'bracken', offset: side * (1.66 + rand(i * 5.9) * 0.6), scale: 0.95 });
           }
-          if (local % 13 === 7) {
+          if (local % 20 === 11) {
             const side: -1 | 1 = rand(i * 6.1) < 0.5 ? -1 : 1;
-            this.addSprite(i, { kind: 'herdwick', offset: side * (1.9 + rand(i * 6.7) * 1.2), scale: 1 });
+            this.addSprite(i, { kind: 'herdwick', offset: side * (2.0 + rand(i * 6.7) * 1.2), scale: 1 });
           }
-          if (local % 17 === 9) this.addSprite(i, { kind: 'pine', offset: -(2.6 + rand(i * 7.3) * 1.2), scale: 1.1 });
-          // Waterfalls down the gullies
-          if (local % 34 === 15) {
-            const side: -1 | 1 = local % 68 === 15 ? 1 : -1;
-            this.addSprite(i, { kind: 'waterfall', offset: side * (3.2 + rand(i * 7.9) * 1), scale: 1.5 });
+          if (local % 24 === 12) this.addSprite(i, { kind: 'pine', offset: -(2.8 + rand(i * 7.3) * 1.2), scale: 1.08 });
+          if (local % 44 === 18) {
+            const side: -1 | 1 = local % 88 === 18 ? 1 : -1;
+            this.addSprite(i, { kind: 'waterfall', offset: side * (3.5 + rand(i * 7.9) * 1.1), scale: 1.45 });
           }
-          // The inn near the top of the pass
-          if (local % 140 === 70) this.addSprite(i, { kind: 'kirkstoneInn', offset: 2.6, scale: 1.2 });
-          // High fells close on both sides
-          if (local % 16 === 3) {
-            const side: -1 | 1 = local % 32 === 3 ? -1 : 1;
-            this.addSprite(i, { kind: 'fell', offset: side * (6 + rand(i * 8.9) * 3), scale: 2.4 + rand(i * 9.7) * 0.9 });
+          if (local % 140 === 70) this.addSprite(i, { kind: 'kirkstoneInn', offset: 2.7, scale: 1.22 });
+          if (local % 36 === 7) {
+            const side: -1 | 1 = local % 72 === 7 ? -1 : 1;
+            this.addSprite(i, { kind: 'fell', offset: side * (6.8 + rand(i * 8.9) * 3.4), scale: 2.25 + rand(i * 9.7) * 0.75 });
           }
         }
         break;
       }
 
       case 'egyptValley': {
-        // Valley of Kings: an avenue of painted papyrus columns along the kerb, Anubis
-        // shrines, colossi and obelisks a little back, the sphinx and temple gateways
-        // further out, and pyramids with gilded capstones on the skyline. Date palms and
-        // papyrus reeds where there's water, dry scrub on the sand.
+        // Valley of Kings: grand ceremonial avenue spaced out so the Great Pyramids vista commands the horizon
         const MID: RoadsideSpriteKind[] = ['anubisShrine', 'pharaohColossus', 'obelisk', 'anubisShrine'];
         for (let i = start; i < end; i++) {
           const local = i - start;
-          // Column avenue, staggered, spaced so the monuments behind show through
-          if (local % 8 === 0) this.addSprite(i, { kind: 'lotusColumn', offset: -1.6, scale: 1.3 });
-          if (local % 8 === 4) this.addSprite(i, { kind: 'lotusColumn', offset: 1.6, scale: 1.3 });
-          // Reeds and scrub at the verge
-          if (local % 5 === 3) {
+          if (local % 14 === 0) this.addSprite(i, { kind: 'lotusColumn', offset: -1.68, scale: 1.3 });
+          if (local % 14 === 7) this.addSprite(i, { kind: 'lotusColumn', offset: 1.68, scale: 1.3 });
+          if (local % 12 === 4) {
             const side: -1 | 1 = rand(i * 7.3) < 0.5 ? -1 : 1;
             this.addSprite(i, {
               kind: rand(i * 7.9) < 0.6 ? 'papyrus' : 'dryShrub',
-              offset: side * (1.42 + rand(i * 8.1) * 0.6),
-              scale: 1.1,
+              offset: side * (1.5 + rand(i * 8.1) * 0.6),
+              scale: 1.05,
             });
           }
-          // Shrines, colossi and obelisks a little back, alternating sides
-          if (local % 7 === 1) {
-            const side: -1 | 1 = local % 14 === 1 ? -1 : 1;
+          if (local % 16 === 3) {
+            const side: -1 | 1 = local % 32 === 3 ? -1 : 1;
             this.addSprite(i, {
               kind: MID[Math.floor(rand(i * 4.3) * MID.length)],
-              offset: side * (2.5 + rand(i * 4.7) * 1.1),
-              scale: 1.4 + rand(i * 5.1) * 0.3,
+              offset: side * (2.8 + rand(i * 4.7) * 1.2),
+              scale: 1.38 + rand(i * 5.1) * 0.28,
             });
           }
-          // Date palms in loose groves
-          if (local % 9 === 4) {
+          if (local % 19 === 9) {
             const side: -1 | 1 = rand(i * 9.7) < 0.5 ? -1 : 1;
-            this.addSprite(i, { kind: 'royalPalm', offset: side * (3.4 + rand(i * 10.3) * 1.6), scale: 1.2 + rand(i * 10.9) * 0.3 });
+            this.addSprite(i, { kind: 'royalPalm', offset: side * (3.8 + rand(i * 10.3) * 1.6), scale: 1.18 + rand(i * 10.9) * 0.28 });
           }
-          // The sphinx and temple gateways further out, on opposite sides
-          if (local % 30 === 12) {
-            const side: -1 | 1 = local % 60 === 12 ? 1 : -1;
-            this.addSprite(i, { kind: 'sphinx', offset: side * (4.6 + rand(i * 6.7) * 1.2), scale: 1.6 });
+          if (local % 44 === 14) {
+            const side: -1 | 1 = local % 88 === 14 ? 1 : -1;
+            this.addSprite(i, { kind: 'sphinx', offset: side * (4.9 + rand(i * 6.7) * 1.2), scale: 1.58 });
           }
-          if (local % 30 === 27) {
-            const side: -1 | 1 = local % 60 === 27 ? -1 : 1;
-            this.addSprite(i, { kind: 'templePylon', offset: side * (5 + rand(i * 6.1) * 1.5), scale: 1.7 });
+          if (local % 44 === 36) {
+            const side: -1 | 1 = local % 88 === 36 ? -1 : 1;
+            this.addSprite(i, { kind: 'templePylon', offset: side * (5.3 + rand(i * 6.1) * 1.5), scale: 1.65 });
           }
-          // Pyramids on the skyline
-          if (local % 24 === 9) {
+          if (local % 48 === 19) {
             const side: -1 | 1 = rand(i * 11.7) < 0.5 ? -1 : 1;
-            this.addSprite(i, { kind: 'egyptPyramid', offset: side * (8 + rand(i * 12.3) * 4), scale: 2.2 + rand(i * 12.9) * 0.8 });
+            this.addSprite(i, { kind: 'egyptPyramid', offset: side * (8.5 + rand(i * 12.3) * 4), scale: 2.1 + rand(i * 12.9) * 0.7 });
           }
         }
         break;
       }
 
       case 'neonCity': {
-        // A canyon of glowing towers, neon street lights on both kerbs, vertical signs
+        // Neon boulevard: dramatic spaced skyscrapers, rhythmic neon streetlights & crisp vertical signs
         for (let i = start; i < end; i++) {
           const local = i - start;
-          if (local % 6 === 0) {
+          if (local % 12 === 0) {
             this.addSprite(i, {
-              kind: local % 12 === 0 ? 'neonTowerPink' : 'neonTowerCyan',
-              offset: -(2.3 + rand(i * 2.9) * 0.5),
-              scale: 1.9 + rand(i * 3.7) * 0.5,
+              kind: local % 24 === 0 ? 'neonTowerPink' : 'neonTowerCyan',
+              offset: -(2.55 + rand(i * 2.9) * 0.55),
+              scale: 1.85 + rand(i * 3.7) * 0.45,
             });
           }
-          if (local % 6 === 3) {
+          if (local % 12 === 6) {
             this.addSprite(i, {
-              kind: local % 12 === 3 ? 'neonTowerCyan' : 'neonTowerPink',
-              offset: 2.3 + rand(i * 4.1) * 0.5,
-              scale: 1.9 + rand(i * 4.9) * 0.5,
+              kind: local % 24 === 6 ? 'neonTowerCyan' : 'neonTowerPink',
+              offset: 2.55 + rand(i * 4.1) * 0.55,
+              scale: 1.85 + rand(i * 4.9) * 0.45,
             });
           }
-          if (local % 4 === 1) {
-            this.addSprite(i, { kind: 'streetLight', offset: -1.35, scale: 1.2 });
-            this.addSprite(i, { kind: 'streetLight', offset: 1.35, scale: 1.2 });
+          if (local % 9 === 2) {
+            this.addSprite(i, { kind: 'streetLight', offset: -1.42, scale: 1.18 });
+            this.addSprite(i, { kind: 'streetLight', offset: 1.42, scale: 1.18 });
           }
-          if (local % 9 === 5) {
-            const side: -1 | 1 = local % 18 === 5 ? -1 : 1;
+          if (local % 17 === 8) {
+            const side: -1 | 1 = local % 34 === 8 ? -1 : 1;
             this.addSprite(i, {
               kind: rand(i * 6.7) < 0.5 ? 'neonSignArcade' : 'neonSignDisco',
-              offset: side * 1.85,
-              scale: 1.15,
+              offset: side * 1.95,
+              scale: 1.14,
             });
           }
         }
         // A row of boardings to announce the city
-        this.addBillboardRow(start + 4, 3, 4, -1, 1.56, 1.25);
+        this.addBillboardRow(start + 4, 3, 5, -1, 1.58, 1.24);
         break;
       }
 
       case 'ancientRuins': {
-        // No trees: avenues of columns by the road, with statues, temples, walls, braziers and
-        // monuments set further back on both sides
+        // Open ancient highway: rhythmic colonnades, braziers & monumental ruins framing the acropolis skyline
         const RUIN_LOW: RoadsideSpriteKind[] = ['rubble', 'ruinFallenColumn', 'ruinBrazier'];
         const RUIN_MID: RoadsideSpriteKind[] = ['ruinStatue', 'ruinWall', 'ruinMonolith', 'ruinArch'];
         const RUIN_BIG: RoadsideSpriteKind[] = ['ruinTemple', 'ruinPyramid', 'obelisk', 'ruinStatue'];
@@ -1269,37 +1283,32 @@ class TrackBuilder {
           list[Math.floor(rand(seed) * list.length)];
         for (let i = start; i < end; i++) {
           const local = i - start;
-          // Avenue of columns along the kerb
-          if (local % 4 === 0) {
+          if (local % 9 === 0) {
             const broken = rand(i * 2.1) < 0.4;
-            this.addSprite(i, { kind: broken ? 'ruinColumnBroken' : 'ruinColumn', offset: -1.6, scale: 1.35 });
+            this.addSprite(i, { kind: broken ? 'ruinColumnBroken' : 'ruinColumn', offset: -1.68, scale: 1.32 });
           }
-          if (local % 4 === 2) {
+          if (local % 9 === 4) {
             const broken = rand(i * 3.3) < 0.4;
-            this.addSprite(i, { kind: broken ? 'ruinColumnBroken' : 'ruinColumn', offset: 1.6, scale: 1.35 });
+            this.addSprite(i, { kind: broken ? 'ruinColumnBroken' : 'ruinColumn', offset: 1.68, scale: 1.32 });
           }
-          // Braziers, fallen columns and rubble close to the road
-          if (local % 5 === 3) {
+          if (local % 12 === 5) {
             const side: -1 | 1 = rand(i * 7.1) < 0.5 ? -1 : 1;
-            this.addSprite(i, { kind: pickFrom(RUIN_LOW, i * 8.3), offset: side * (1.45 + rand(i * 8.7) * 0.9), scale: 1.1 });
+            this.addSprite(i, { kind: pickFrom(RUIN_LOW, i * 8.3), offset: side * (1.55 + rand(i * 8.7) * 0.9), scale: 1.08 });
           }
-          // Statues, walls, standing stones and arches a little back
-          if (local % 6 === 1) {
-            const side: -1 | 1 = local % 12 === 1 ? -1 : 1;
-            this.addSprite(i, { kind: pickFrom(RUIN_MID, i * 4.9), offset: side * (2.5 + rand(i * 4.1) * 1.2), scale: 1.5 + rand(i * 5.3) * 0.4 });
+          if (local % 15 === 3) {
+            const side: -1 | 1 = local % 30 === 3 ? -1 : 1;
+            this.addSprite(i, { kind: pickFrom(RUIN_MID, i * 4.9), offset: side * (2.8 + rand(i * 4.1) * 1.2), scale: 1.45 + rand(i * 5.3) * 0.35 });
           }
-          // Big monuments well back, alternating sides
-          if (local % 14 === 7) {
-            const side: -1 | 1 = local % 28 === 7 ? 1 : -1;
-            this.addSprite(i, { kind: pickFrom(RUIN_BIG, i * 6.7), offset: side * (3.8 + rand(i * 6.3) * 1.8), scale: 1.7 + rand(i * 9.1) * 0.5 });
+          if (local % 26 === 11) {
+            const side: -1 | 1 = local % 52 === 11 ? 1 : -1;
+            this.addSprite(i, { kind: pickFrom(RUIN_BIG, i * 6.7), offset: side * (4.2 + rand(i * 6.3) * 1.8), scale: 1.65 + rand(i * 9.1) * 0.45 });
           }
-          // A second, deeper row of columns and monuments on the opposite side
-          if (local % 9 === 5) {
+          if (local % 22 === 15) {
             const side: -1 | 1 = rand(i * 10.1) < 0.5 ? -1 : 1;
             this.addSprite(i, {
               kind: rand(i * 11.3) < 0.5 ? 'ruinColumn' : pickFrom(RUIN_MID, i * 12.7),
-              offset: side * (5 + rand(i * 13.1) * 2),
-              scale: 1.6 + rand(i * 14.9) * 0.4,
+              offset: side * (5.4 + rand(i * 13.1) * 2),
+              scale: 1.5 + rand(i * 14.9) * 0.35,
             });
           }
         }
@@ -1334,116 +1343,111 @@ class TrackBuilder {
       }
 
       case 'miamiBeach': {
-        // Open sand with the sea on the right: umbrellas, lifeguard towers, surfboards and
-        // boats on the water. Palms and beach clubs are set back on the inland side.
+        // Wide sun-drenched Coconut Beach: open golden sand, spaced umbrellas & sailboats on turquoise water
         for (let i = start; i < end; i++) {
           const local = i - start;
-          // Inland: a loose, varied line of palms well back from the road
-          if (local % 6 === 0) {
+          if (local % 11 === 0) {
             const r = rand(i * 2.9);
             const kind: RoadsideSpriteKind =
               r < 0.35 ? 'royalPalm' : r < 0.6 ? 'fanPalm' : this.pickPalm(-1, i * 3.3).kind;
-            this.addSprite(i, { kind, offset: -(2.6 + rand(i * 4.1) * 1.0), scale: 1.2 + rand(i * 4.9) * 0.3 });
+            this.addSprite(i, { kind, offset: -(2.7 + rand(i * 4.1) * 1.1), scale: 1.2 + rand(i * 4.9) * 0.28 });
           }
-          if (local % 30 === 12) {
+          if (local % 44 === 16) {
             this.addSprite(i, {
               kind: rand(i * 8.3) < 0.5 ? 'miamiClub' : 'miamiHotel',
-              offset: -(3.6 + rand(i * 9.3) * 0.5),
-              scale: 1.7,
+              offset: -(3.9 + rand(i * 9.3) * 0.5),
+              scale: 1.65,
             });
           }
-          if (local % 40 === 25) this.addSprite(i, { kind: 'volleyballNet', offset: -2.1, scale: 1.3 });
-          // Sea side: sand dotted with beach life
-          if (local % 4 === 1) {
+          if (local % 54 === 28) this.addSprite(i, { kind: 'volleyballNet', offset: -2.2, scale: 1.25 });
+          if (local % 9 === 3) {
             this.addSprite(i, {
               kind: 'beachUmbrella',
-              offset: 1.7 + rand(i * 6.7) * 1.3,
-              scale: 1.1 + rand(i * 7.9) * 0.4,
+              offset: 1.75 + rand(i * 6.7) * 1.35,
+              scale: 1.1 + rand(i * 7.9) * 0.35,
             });
           }
-          if (local % 30 === 15) this.addSprite(i, { kind: 'lifeguardTower', offset: 2.6, scale: 1.5 });
-          if (local % 22 === 7) this.addSprite(i, { kind: 'surfboards', offset: 2.2, scale: 1.2 });
-          if (local % 17 === 9) this.addSprite(i, { kind: 'fanPalm', offset: 1.8 + rand(i * 5.5) * 0.5, scale: 1.1 });
-          // Out on the water
-          if (local % 26 === 4) {
-            this.addSprite(i, { kind: 'sailboat', offset: 5 + rand(i * 10.7) * 5, scale: 1.6 + rand(i * 11.3) * 0.8 });
+          if (local % 42 === 19) this.addSprite(i, { kind: 'lifeguardTower', offset: 2.65, scale: 1.48 });
+          if (local % 34 === 10) this.addSprite(i, { kind: 'surfboards', offset: 2.25, scale: 1.18 });
+          if (local % 26 === 13) this.addSprite(i, { kind: 'fanPalm', offset: 1.9 + rand(i * 5.5) * 0.5, scale: 1.08 });
+          if (local % 34 === 6) {
+            this.addSprite(i, { kind: 'sailboat', offset: 5.2 + rand(i * 10.7) * 5, scale: 1.55 + rand(i * 11.3) * 0.7 });
           }
-          if (local % 47 === 30) this.addSprite(i, { kind: 'seaRock', offset: 4.2 + rand(i * 12.1) * 2, scale: 1.5 });
+          if (local % 60 === 34) this.addSprite(i, { kind: 'seaRock', offset: 4.4 + rand(i * 12.1) * 2, scale: 1.45 });
         }
         break;
       }
 
       case 'boardwalk': {
-        // A row of pastel beach huts and tiki bars inland, sunbathers and boats seaward
+        // Pastel beach huts & tiki bars spaced cleanly inland, open beach & yachts seaward
         for (let i = start; i < end; i++) {
           const local = i - start;
-          if (local % 5 === 0) {
+          if (local % 10 === 0) {
             this.addSprite(i, {
-              kind: local % 10 === 0 ? 'beachHutPink' : 'beachHutMint',
-              offset: -(1.9 + rand(i * 2.3) * 0.2),
-              scale: 1.25,
+              kind: local % 20 === 0 ? 'beachHutPink' : 'beachHutMint',
+              offset: -(2.05 + rand(i * 2.3) * 0.25),
+              scale: 1.24,
             });
           }
-          if (local % 24 === 13) this.addSprite(i, { kind: 'tikiBar', offset: -2.5, scale: 1.3 });
-          if (local % 10 === 7) this.addSprite(i, { kind: 'royalPalm', offset: -(3.1 + rand(i * 3.9) * 0.6), scale: 1.3 });
-          if (local % 5 === 2) {
-            this.addSprite(i, { kind: 'beachUmbrella', offset: 1.8 + rand(i * 4.7) * 1.2, scale: 1.15 });
+          if (local % 36 === 17) this.addSprite(i, { kind: 'tikiBar', offset: -2.65, scale: 1.28 });
+          if (local % 16 === 8) this.addSprite(i, { kind: 'royalPalm', offset: -(3.3 + rand(i * 3.9) * 0.7), scale: 1.28 });
+          if (local % 10 === 4) {
+            this.addSprite(i, { kind: 'beachUmbrella', offset: 1.85 + rand(i * 4.7) * 1.2, scale: 1.12 });
           }
-          if (local % 32 === 20) this.addSprite(i, { kind: 'volleyballNet', offset: 2.3, scale: 1.3 });
-          if (local % 21 === 3) {
-            this.addSprite(i, { kind: 'sailboat', offset: 5 + rand(i * 6.1) * 4, scale: 1.8 + rand(i * 6.9) * 0.6 });
+          if (local % 44 === 24) this.addSprite(i, { kind: 'volleyballNet', offset: 2.35, scale: 1.28 });
+          if (local % 30 === 7) {
+            this.addSprite(i, { kind: 'sailboat', offset: 5.2 + rand(i * 6.1) * 4, scale: 1.7 + rand(i * 6.9) * 0.55 });
           }
         }
         break;
       }
 
       case 'coastHighway': {
-        // Clifftop road: stone pines and cypresses inland, rocks and boats in the sea just
-        // below, and the odd lighthouse on the headland
+        // Panoramic clifftop highway: airy Mediterranean stone pines inland, sparkling sea & lighthouse seaward
         for (let i = start; i < end; i++) {
           const local = i - start;
-          if (local % 6 === 0) {
+          if (local % 11 === 0) {
             this.addSprite(i, {
               kind: rand(i * 2.1) < 0.6 ? 'umbrellaPine' : 'cypress',
-              offset: -(1.8 + rand(i * 2.9) * 1.2),
-              scale: 1.3 + rand(i * 3.7) * 0.4,
+              offset: -(1.9 + rand(i * 2.9) * 1.3),
+              scale: 1.28 + rand(i * 3.7) * 0.38,
             });
           }
-          if (local % 11 === 5) {
-            this.addSprite(i, { kind: 'umbrellaPine', offset: -(3.4 + rand(i * 4.3) * 1.6), scale: 1.6 });
+          if (local % 20 === 9) {
+            this.addSprite(i, { kind: 'umbrellaPine', offset: -(3.6 + rand(i * 4.3) * 1.7), scale: 1.52 });
           }
-          if (local % 4 === 2) this.addSprite(i, { kind: 'bush', offset: -(1.45 + rand(i * 5.1) * 0.3), scale: 1 });
-          if (local % 90 === 45) this.addSprite(i, { kind: 'lighthouse', offset: 2.5, scale: 1.7 });
-          if (local % 13 === 6) this.addSprite(i, { kind: 'seaRock', offset: 3.3 + rand(i * 6.7) * 2.5, scale: 1.4 });
-          if (local % 29 === 17) {
-            this.addSprite(i, { kind: 'sailboat', offset: 5 + rand(i * 7.3) * 5, scale: 1.7 + rand(i * 7.9) * 0.6 });
+          if (local % 10 === 4) this.addSprite(i, { kind: 'bush', offset: -(1.52 + rand(i * 5.1) * 0.35), scale: 0.96 });
+          if (local % 96 === 48) this.addSprite(i, { kind: 'lighthouse', offset: 2.55, scale: 1.65 });
+          if (local % 24 === 11) this.addSprite(i, { kind: 'seaRock', offset: 3.4 + rand(i * 6.7) * 2.5, scale: 1.38 });
+          if (local % 38 === 19) {
+            this.addSprite(i, { kind: 'sailboat', offset: 5.2 + rand(i * 7.3) * 5, scale: 1.65 + rand(i * 7.9) * 0.55 });
           }
         }
         break;
       }
 
       case 'surfBeach': {
-        // Surf culture: board racks and surf shacks on bright sand, fan palms, big surf
+        // Surf coast: open sand with spaced board racks, beach shacks, fan palms & surf vista
         for (let i = start; i < end; i++) {
           const local = i - start;
-          if (local % 5 === 0) {
-            this.addSprite(i, { kind: 'fanPalm', offset: -(1.8 + rand(i * 2.7) * 0.9), scale: 1.2 + rand(i * 3.1) * 0.3 });
+          if (local % 10 === 0) {
+            this.addSprite(i, { kind: 'fanPalm', offset: -(1.9 + rand(i * 2.7) * 0.95), scale: 1.2 + rand(i * 3.1) * 0.28 });
           }
-          if (local % 12 === 6) {
+          if (local % 22 === 10) {
             this.addSprite(i, {
               kind: rand(i * 3.9) < 0.5 ? 'beachHutPink' : 'beachHutMint',
-              offset: -(2.5 + rand(i * 4.3) * 0.4),
-              scale: 1.25,
+              offset: -(2.65 + rand(i * 4.3) * 0.45),
+              scale: 1.24,
             });
           }
-          if (local % 30 === 18) this.addSprite(i, { kind: 'tikiBar', offset: -2.8, scale: 1.3 });
-          if (local % 9 === 3) this.addSprite(i, { kind: 'royalPalm', offset: -(3.6 + rand(i * 5.3) * 1.2), scale: 1.3 });
-          if (local % 6 === 2) this.addSprite(i, { kind: 'surfboards', offset: 1.9 + rand(i * 5.9) * 1.0, scale: 1.2 });
-          if (local % 7 === 5) this.addSprite(i, { kind: 'beachUmbrella', offset: 2.0 + rand(i * 6.3) * 1.0, scale: 1.1 });
-          if (local % 25 === 12) this.addSprite(i, { kind: 'lifeguardTower', offset: 2.7, scale: 1.5 });
-          if (local % 19 === 8) this.addSprite(i, { kind: 'seaRock', offset: 3.8 + rand(i * 7.1) * 2, scale: 1.3 });
-          if (local % 23 === 2) {
-            this.addSprite(i, { kind: 'sailboat', offset: 5.5 + rand(i * 8.7) * 4, scale: 1.6 + rand(i * 9.1) * 0.6 });
+          if (local % 44 === 22) this.addSprite(i, { kind: 'tikiBar', offset: -2.9, scale: 1.28 });
+          if (local % 16 === 6) this.addSprite(i, { kind: 'royalPalm', offset: -(3.7 + rand(i * 5.3) * 1.2), scale: 1.28 });
+          if (local % 12 === 4) this.addSprite(i, { kind: 'surfboards', offset: 1.95 + rand(i * 5.9) * 1.0, scale: 1.18 });
+          if (local % 13 === 8) this.addSprite(i, { kind: 'beachUmbrella', offset: 2.05 + rand(i * 6.3) * 1.0, scale: 1.08 });
+          if (local % 38 === 17) this.addSprite(i, { kind: 'lifeguardTower', offset: 2.75, scale: 1.48 });
+          if (local % 32 === 14) this.addSprite(i, { kind: 'seaRock', offset: 3.9 + rand(i * 7.1) * 2, scale: 1.3 });
+          if (local % 34 === 5) {
+            this.addSprite(i, { kind: 'sailboat', offset: 5.5 + rand(i * 8.7) * 4, scale: 1.55 + rand(i * 9.1) * 0.55 });
           }
         }
         break;
@@ -1628,14 +1632,18 @@ class TrackBuilder {
       'drystoneWall', 'woodenFence', 'kirkstoneInn',
     ]);
     const FORK_ZONES = new Set(['THE FORK', 'FOREST FORK', 'COAST FORK', 'SHORE FORK', 'RUINS FORK', 'WOODS FORK', 'NEON FORK']);
-    const DEEP_EVERY = 2; // one back-layer prop per this many segments, alternating sides
-    const NEAREST = 3.2;
-    const SPREAD = 3.6; // deep props sit from NEAREST to NEAREST + SPREAD road half-widths out
-    // Mid-depth low foliage between the kerb and the deep layer
-    const MID_EVERY = 4;
+    const FOREST_ZONES = new Set(['BLOSSOM HILLS', 'AUTUMN ROADS', 'CYPRESS RIDGE', 'DEEP FOREST']);
 
     for (const span of this.spans) {
       if (FORK_ZONES.has(span.zone.name)) continue;
+      const isForest = FOREST_ZONES.has(span.zone.name);
+      // Forests keep full lush tree walls; other biomes stay spaced out so mountains & sky breathe
+      const deepEvery = isForest ? 2 : 8;
+      const nearest = isForest ? 3.2 : 3.9;
+      const spread = isForest ? 3.6 : 4.4;
+      const midEvery = isForest ? 4 : 14;
+      const midPhase = isForest ? 1 : 5;
+      const midChance = isForest ? 0.6 : 0.34;
       const pool: RoadsideSpriteKind[] = [];
       const low: RoadsideSpriteKind[] = [];
       for (let i = span.start; i < span.end; i++) {
@@ -1650,8 +1658,10 @@ class TrackBuilder {
       for (let i = span.start; i < span.end; i++) {
         const seg = this.segments[i];
         if (seg.fork > 0) continue;
-        if ((i - span.start) % DEEP_EVERY === 0) {
-          const side: -1 | 1 = rand(i * 1.37) < 0.5 ? -1 : 1;
+        if ((i - span.start) % deepEvery === 0) {
+          let side: -1 | 1 = rand(i * 1.37) < 0.5 ? -1 : 1;
+          // Never scatter land props out into the ocean/lake!
+          if (seg.waterSide !== 0 && side === seg.waterSide) side = -side as -1 | 1;
           let kind = pool[Math.floor(rand(i * 5.31) * pool.length)];
           // Leaning palms come in left and right versions: use the one for this side
           if (kind.startsWith('palmLeft') || kind.startsWith('palmRight')) {
@@ -1659,17 +1669,18 @@ class TrackBuilder {
           }
           this.addSprite(i, {
             kind,
-            offset: side * (NEAREST + rand(i * 7.13) * SPREAD),
-            scale: 1.25 + rand(i * 3.77) * 0.7,
+            offset: side * (nearest + rand(i * 7.13) * spread),
+            scale: (isForest ? 1.25 : 1.2) + rand(i * 3.77) * (isForest ? 0.7 : 0.55),
           });
         }
-        if (low.length > 0 && (i - span.start) % MID_EVERY === 1) {
+        if (low.length > 0 && (i - span.start) % midEvery === midPhase) {
           for (const side of [-1, 1] as const) {
-            if (rand(i * 2.9 + side) < 0.6) {
+            if (seg.waterSide !== 0 && side === seg.waterSide) continue;
+            if (rand(i * 2.9 + side) < midChance) {
               this.addSprite(i, {
                 kind: low[Math.floor(rand(i * 4.1 + side) * low.length)],
-                offset: side * (2.1 + rand(i * 6.2 + side) * 1.6),
-                scale: 1 + rand(i * 8.4 + side) * 0.4,
+                offset: side * ((isForest ? 2.1 : 2.3) + rand(i * 6.2 + side) * 1.6),
+                scale: (isForest ? 1 : 0.95) + rand(i * 8.4 + side) * (isForest ? 0.4 : 0.35),
               });
             }
           }
@@ -1679,10 +1690,9 @@ class TrackBuilder {
   }
 
   private regularizeRoadsideTrees(): void {
-    const NEAR_LIMIT = 2.3;
-    const SPACING = 6; // segments between trees on one side
-    const NEAR_LANE = 1.5;
-    const NEAR_SCALE = 1.2;
+    const NEAR_LIMIT = 2.35;
+    // Forests keep dense roadside tree rows; other biomes keep an open OutRun cadence
+    const FOREST_ZONES = new Set(['BLOSSOM HILLS', 'AUTUMN ROADS', 'CYPRESS RIDGE', 'DEEP FOREST']);
     const treeKinds = new Set<RoadsideSpriteKind>([
       'palmLeftUpright',
       'palmRightUpright',
@@ -1705,27 +1715,31 @@ class TrackBuilder {
     const canopyReach = (kind: RoadsideSpriteKind): number =>
       kind.endsWith('Overhang') ? 0.28 : kind.endsWith('Arch') ? 0.14 : 0;
 
-    const moved: Array<{ index: number; sprite: RoadsideSprite }> = [];
+    const moved: Array<{ index: number; sprite: RoadsideSprite; isForest: boolean }> = [];
     for (const seg of this.segments) {
+      const isForest = FOREST_ZONES.has(seg.zoneName);
       seg.sprites = seg.sprites.filter((sprite) => {
         const isNearTree = !loose(seg) && treeKinds.has(sprite.kind) && Math.abs(sprite.offset) <= NEAR_LIMIT;
-        if (isNearTree) moved.push({ index: seg.index, sprite });
+        if (isNearTree) moved.push({ index: seg.index, sprite, isForest });
         return !isNearTree;
       });
     }
 
     const taken = new Set<string>();
-    for (const { index, sprite } of moved) {
+    for (const { index, sprite, isForest } of moved) {
+      const spacing = isForest ? 6 : 12;
+      const nearLane = isForest ? 1.5 : 1.6;
+      const nearScale = isForest ? 1.2 : 1.18;
       const side = sprite.offset < 0 ? -1 : 1;
-      const phase = side < 0 ? 0 : SPACING / 2;
-      const slot = Math.round((index - phase) / SPACING) * SPACING + phase;
+      const phase = side < 0 ? 0 : spacing / 2;
+      const slot = Math.round((index - phase) / spacing) * spacing + phase;
       const key = `${side}:${slot}`;
       if (taken.has(key) || slot < 0 || slot >= this.segments.length || loose(this.segments[slot])) continue;
       taken.add(key);
       this.addSprite(slot, {
         kind: sprite.kind,
-        offset: side * (NEAR_LANE + canopyReach(sprite.kind)),
-        scale: NEAR_SCALE,
+        offset: side * (nearLane + canopyReach(sprite.kind)),
+        scale: nearScale,
       });
     }
   }

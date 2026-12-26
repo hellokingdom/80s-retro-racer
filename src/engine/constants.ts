@@ -11,8 +11,8 @@ export const CAMERA_HEIGHT = 1000;
 export const CAMERA_DEPTH = 1 / Math.tan(((FOV_DEGREES / 2) * Math.PI) / 180);
 export const PLAYER_Z = CAMERA_HEIGHT * CAMERA_DEPTH;
 
-/** Road geometry constants */
-export const ROAD_HALF_WIDTH = 2000;
+/** Road geometry constants (wide classic OutRun-style 3-lane arcade boulevard) */
+export const ROAD_HALF_WIDTH = 2480;
 export const SEGMENT_LENGTH = 200;
 export const RUMBLE_LENGTH = 6; // segments per light/dark stripe band
 export const DRAW_DISTANCE = 180; // visible segments ahead
@@ -21,7 +21,7 @@ export const DRAW_DISTANCE = 180; // visible segments ahead
  * World-to-screen scale factor for roadside sprites, calibrated against
  * ROAD_HALF_WIDTH and 960x540 screen resolution.
  */
-export const SPRITE_WORLD_SCALE = 3500;
+export const SPRITE_WORLD_SCALE = 3750;
 
 /**
  * Total width multiplier covered by the road sprite relative to ROAD_HALF_WIDTH.
@@ -140,7 +140,7 @@ export function driftTargetAngle(intoDrift: number, driftDepth = 0): number {
  */
 export const GRIP_YAW_SCALE = 28 / 42;
 /** Screen pixels the car shifts sideways (opposite yaw) at full drift so its nose aims into the corner */
-export const CAR_YAW_SHIFT = 44;
+export const CAR_YAW_SHIFT = 48;
 /** Perspective pull-back during a drift: immediate yaw pull + sustained deep-skid pull into the track */
 export const CAR_DRIFT_YAW_DEPTH = 0.08;
 export const CAR_DRIFT_HOLD_DEPTH = 0.14;
@@ -173,10 +173,10 @@ export const DAY_UNTIL = 0.25;
 export const NIGHT_BY = 0.95;
 
 /**
- * Player car sprite scale. 0.9 width = 10% smaller overall; height is 0.9 x 1.15,
- * i.e. 15% taller than its own width ratio (was 30%), for a flatter look.
+ * Player car sprite scale: heroic classic 80s/90s OutRun / Ridge Racer presence on screen
+ * (also keeps traffic vehicles cleanly proportioned to the wider road).
  */
-export const CAR_WIDTH_SCALE = 0.9;
+export const CAR_WIDTH_SCALE = 1.12;
 export const CAR_HEIGHT_SCALE = CAR_WIDTH_SCALE;
 
 /**
@@ -204,7 +204,7 @@ export function playerCarPlacement(
   const h = spriteH * scaleY;
   const shiftX = -visualYaw * (CAR_YAW_SHIFT + holdPull * 12) * zoom;
   const x = Math.round(SCREEN_WIDTH / 2 - w / 2 + shiftX);
-  const baseBottomY = SCREEN_HEIGHT + 8;
+  const baseBottomY = SCREEN_HEIGHT + 18;
   const bottomY = CAR_PERSPECTIVE_HORIZON_Y + (baseBottomY - CAR_PERSPECTIVE_HORIZON_Y) * zoom;
   const groundY = Math.round(bottomY - h);
   return { x, groundY, w, h, scaleX, scaleY };

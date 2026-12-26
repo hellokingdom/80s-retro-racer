@@ -1,5 +1,6 @@
 import type { CollectibleKind, RoadsideSpriteKind, SpriteAtlas } from '../types';
-import { AUTUMN_TREE_KINDS, ROAD_SPRITE_WIDTH_RATIO, SCREEN_WIDTH } from '../engine/constants';
+import { AUTUMN_TREE_KINDS, ROAD_SPRITE_WIDTH_RATIO } from '../engine/constants';
+import { buildAllBackdrops } from './backdrops';
 import {
   buildPaintedCarSpriteSets,
   TRAFFIC_PAINTS,
@@ -7,6 +8,7 @@ import {
 import { loadCamperSpriteSets } from './camperSprite';
 import { loadColaTruckSpriteSet } from './colaTruckSprite';
 import { loadFerrariSpriteSet, sliceTrafficFerrariSpriteSet } from './ferrariSprite';
+import { loadFerrariCrashFlipSet, loadFerrariCrashRollSet } from './ferrariCrashSprite';
 import { buildGreenPorscheSpriteSet } from './porscheSprite';
 import {
   createAnubisShrineSprite,
@@ -67,7 +69,7 @@ import {
  * on the shoulders, worn painted lines and cat's-eye reflectors on the lane dividers.
  */
 function createRoadSprite(isLight: boolean): HTMLCanvasElement {
-  const width = 800;
+  const width = 1024;
   const height = 64;
   const [canvas, ctx] = createCanvas(width, height);
   const rect = (x: number, y: number, w: number, h: number, c: string): void => {
@@ -80,293 +82,107 @@ function createRoadSprite(isLight: boolean): HTMLCanvasElement {
   const roadLeft = Math.round((shoulderUnits / totalUnits) * width);
   const roadRight = width - roadLeft;
   const roadWidth = roadRight - roadLeft;
-  const rumbleWidth = Math.round(roadWidth * 0.085);
+  const rumbleWidth = Math.round(roadWidth * 0.088);
   const seed = isLight ? 11 : 53;
 
   ctx.clearRect(0, 0, width, height);
 
-  // Shoulder: packed dirt with gravel, darker towards the road edge
-  const shoulderL = roadLeft - Math.round(rumbleWidth * 1.15);
-  const shoulderW = roadWidth + Math.round(rumbleWidth * 2.3);
-  rect(shoulderL, 0, shoulderW, height, isLight ? '#55415f' : '#43334c');
-  for (const [x0, x1] of [[shoulderL, roadLeft - rumbleWidth], [roadRight + rumbleWidth, shoulderL + shoulderW]]) {
+  // Outer gravel / packed-earth shoulder with crisp bevel and fine pebbles
+  const shoulderL = roadLeft - Math.round(rumbleWidth * 1.25);
+  const shoulderW = roadWidth + Math.round(rumbleWidth * 2.5);
+  rect(shoulderL, 0, shoulderW, height, isLight ? '#5d4a66' : '#4a3a54');
+  // Subtle dark verge lip at outermost edge
+  rect(shoulderL, 0, 3, height, 'rgba(18, 10, 26, 0.45)');
+  rect(shoulderL + shoulderW - 3, 0, 3, height, 'rgba(18, 10, 26, 0.45)');
+  for (const [x0, x1] of [[shoulderL + 3, roadLeft - rumbleWidth], [roadRight + rumbleWidth, shoulderL + shoulderW - 3]]) {
     for (let x = x0; x < x1; x++) {
       const n = hash2(x, 0, seed);
-      if (n > 0.55) rect(x, 0, 1, height, n > 0.8 ? 'rgba(255, 230, 255, 0.08)' : 'rgba(0, 0, 0, 0.12)');
+      if (n > 0.52) rect(x, 0, 1, height, n > 0.78 ? 'rgba(255, 238, 255, 0.11)' : 'rgba(0, 0, 0, 0.14)');
     }
-    for (let i = 0; i < 26; i++) {
-      const x = x0 + Math.floor(hash2(i, 3, seed) * (x1 - x0 - 2));
+    for (let i = 0; i < 34; i++) {
+      const x = x0 + Math.floor(hash2(i, 3, seed) * Math.max(1, x1 - x0 - 2));
       const y = Math.floor(hash2(i, 5, seed) * (height - 2));
-      rect(x, y, 2, 1, hash2(i, 7, seed) > 0.5 ? '#6a5878' : '#2e2238');
+      rect(x, y, 2, 2, hash2(i, 7, seed) > 0.5 ? '#7c6a8a' : '#2e2238');
     }
   }
 
-  // Rumble strips: red and white blocks with a lit top edge and a shadowed lower edge
+  // Rumble strips: classic vivid SEGA Super Scaler red & bright-white bevelled kerb blocks
   for (const rx of [roadLeft - rumbleWidth, roadRight]) {
-    rect(rx, 0, rumbleWidth, height, isLight ? '#ff3355' : '#f7f5ff');
-    rect(rx, 0, rumbleWidth, 6, isLight ? '#ff7a8e' : '#ffffff');
-    rect(rx, height - 8, rumbleWidth, 8, isLight ? '#c41e3d' : '#c9c4de');
-    // Grooves across the strip
-    for (let k = 1; k < 4; k++) rect(rx + Math.round((rumbleWidth * k) / 4), 0, 1, height, isLight ? 'rgba(90, 0, 20, 0.25)' : 'rgba(60, 50, 90, 0.18)');
-    // Edge where the strip meets the asphalt
-    rect(rx === roadRight ? rx : rx + rumbleWidth - 2, 0, 2, height, 'rgba(20, 10, 30, 0.35)');
+    rect(rx, 0, rumbleWidth, height, isLight ? '#ff2c52' : '#f9f7ff');
+    // Sunlit top bevel + deeper bottom bevel for chunky 3D kerb blocks
+    rect(rx, 0, rumbleWidth, 7, isLight ? '#ff8599' : '#ffffff');
+    rect(rx, height - 9, rumbleWidth, 9, isLight ? '#b81736' : '#c4bedb');
+    // Vertical drainage grooves & outer curb edge highlight
+    for (let k = 1; k < 4; k++) {
+      rect(rx + Math.round((rumbleWidth * k) / 4), 0, 1, height, isLight ? 'rgba(90, 0, 20, 0.28)' : 'rgba(60, 50, 90, 0.2)');
+    }
+    // Crisp dark gutter seam where the kerb meets the asphalt
+    rect(rx === roadRight ? rx : rx + rumbleWidth - 3, 0, 3, height, 'rgba(16, 8, 28, 0.45)');
   }
 
-  // Asphalt with a soft patchy tone across the road (wide, faint bands, so it holds still
-  // with distance instead of turning into stripes)
-  rect(roadLeft, 0, roadWidth, height, isLight ? '#4b465c' : '#403b50');
+  // Asphalt base with richer tonal gradient (slightly crowned sunlit center, darker edges)
+  const asphaltGrad = ctx.createLinearGradient(roadLeft, 0, roadRight, 0);
+  if (isLight) {
+    asphaltGrad.addColorStop(0, '#464159');
+    asphaltGrad.addColorStop(0.22, '#504b64');
+    asphaltGrad.addColorStop(0.5, '#59536e');
+    asphaltGrad.addColorStop(0.78, '#504b64');
+    asphaltGrad.addColorStop(1, '#464159');
+  } else {
+    asphaltGrad.addColorStop(0, '#3a354a');
+    asphaltGrad.addColorStop(0.22, '#433e56');
+    asphaltGrad.addColorStop(0.5, '#4b455f');
+    asphaltGrad.addColorStop(0.78, '#433e56');
+    asphaltGrad.addColorStop(1, '#3a354a');
+  }
+  ctx.fillStyle = asphaltGrad;
+  ctx.fillRect(roadLeft, 0, roadWidth, height);
+
+  // Subtle patchy longitudinal aggregate bands (holds still without shimmer)
   for (let x = roadLeft; x < roadRight; x += 6) {
     const n = hash2(Math.floor(x / 6), 1, seed);
-    if (n > 0.75) rect(x, 0, 6, height, 'rgba(255, 255, 255, 0.022)');
-    else if (n < 0.25) rect(x, 0, 6, height, 'rgba(0, 0, 0, 0.035)');
+    if (n > 0.74) rect(x, 0, 6, height, 'rgba(255, 255, 255, 0.026)');
+    else if (n < 0.26) rect(x, 0, 6, height, 'rgba(0, 0, 0, 0.04)');
   }
-  // Very faint grain along the road, a few short flecks per row
+  // Fine horizontal asphalt aggregate flecks
   for (let y = 0; y < height; y++) {
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 18; i++) {
       const gx = roadLeft + Math.floor(hash2(y, i, seed) * (roadWidth - 6));
-      rect(gx, y, 4, 1, i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.06)');
+      rect(gx, y, 4, 1, i % 2 === 0 ? 'rgba(255, 255, 255, 0.04)' : 'rgba(0, 0, 0, 0.065)');
     }
   }
-  // Wheel tracks: two darker, slightly polished bands in each of the three lanes
+  // Polished wheel tracks in each of the three wide lanes
   const laneW = roadWidth / 3;
   for (let lane = 0; lane < 3; lane++) {
-    for (const f of [0.28, 0.72]) {
+    for (const f of [0.27, 0.73]) {
       const cx = Math.round(roadLeft + laneW * (lane + f));
-      rect(cx - 14, 0, 28, height, 'rgba(10, 6, 20, 0.12)');
-      rect(cx - 8, 0, 16, height, 'rgba(10, 6, 20, 0.08)');
-      rect(cx - 2, 0, 3, height, 'rgba(255, 255, 255, 0.03)');
+      rect(cx - 18, 0, 36, height, 'rgba(10, 6, 20, 0.13)');
+      rect(cx - 10, 0, 20, height, 'rgba(10, 6, 20, 0.08)');
+      rect(cx - 2, 0, 4, height, 'rgba(255, 255, 255, 0.035)');
     }
   }
 
-  // Edge lines: painted white, slightly worn at the edges
-  for (const lx of [roadLeft + 6, roadRight - 14]) {
-    rect(lx, 0, 8, height, '#e7e4f8');
-    rect(lx, 0, 1, height, 'rgba(120, 110, 150, 0.6)');
-    rect(lx + 7, 0, 1, height, 'rgba(120, 110, 150, 0.6)');
+  // Crisp outer white boundary lines (classic wide arcade double-bevel edge)
+  for (const lx of [roadLeft + 9, roadRight - 21]) {
+    rect(lx - 1, 0, 14, height, 'rgba(16, 12, 28, 0.35)');
+    rect(lx, 0, 12, height, '#f4f2ff');
+    rect(lx + 2, 0, 6, height, '#ffffff');
+    rect(lx, 0, 1, height, 'rgba(130, 120, 165, 0.55)');
+    rect(lx + 11, 0, 1, height, 'rgba(130, 120, 165, 0.55)');
   }
 
-  // Dashed lane dividers with cat's-eye reflectors
+  // Bold golden-amber dashed lane dividers with bright cat's-eye reflectors
   if (isLight) {
     for (const lane of [Math.round(roadLeft + laneW), Math.round(roadLeft + laneW * 2)]) {
-      rect(lane - 4, 0, 8, height, '#ffe96b');
-      rect(lane - 4, 0, 1, height, '#c9a83a');
-      rect(lane + 3, 0, 1, height, '#c9a83a');
-      rect(lane - 2, 0, 3, height, '#fff6b8');
-      // Reflector at the start of each dash
-      rect(lane - 3, 2, 6, 4, '#2a2638');
-      rect(lane - 2, 3, 4, 2, '#ffffff');
-    }
-  }
-
-  return canvas;
-}
-
-/**
- * Seamless horizontally-wrapping distant synthwave mountain range: a hazy far range, a
- * faceted back range (faces turned to the sunset lit pink, the others in shadow, with
- * snow on the high peaks) and a dark front range with a neon rim.
- */
-function createMountainsSprite(): HTMLCanvasElement {
-  const width = SCREEN_WIDTH;
-  const height = 148;
-  const [canvas, ctx] = createCanvas(width, height);
-
-  // Jagged ridge lines: midpoint displacement on a wrapping array (so the range tiles),
-  // joined with straight lines so the peaks come out sharp and angular
-  const makeRidge = (seed: number, amp: number, base: number): ((x: number) => number) => {
-    const N = 64;
-    let s = seed;
-    const rnd = (): number => {
-      s = (s * 1664525 + 1013904223) >>> 0;
-      return s / 4294967296;
-    };
-    const h = new Array<number>(N).fill(0);
-    for (let i = 0; i < N; i += 16) h[i] = rnd();
-    let disp = 0.5;
-    for (let step = 8; step >= 1; step /= 2) {
-      for (let i = 0; i < N; i += step * 2) {
-        const a = h[i];
-        const b = h[(i + step * 2) % N];
-        h[i + step] = (a + b) / 2 + (rnd() - 0.5) * 2 * disp;
-      }
-      disp *= 0.72;
-    }
-    // Ridged: fold the values so every summit is a sharp point and every valley a sharp notch
-    for (let i = 0; i < N; i++) h[i] = 1 - Math.abs(h[i] * 2 - 1);
-    const lo = Math.min(...h);
-    const hi = Math.max(...h);
-    return (x: number): number => {
-      const f = ((((x / width) * N) % N) + N) % N;
-      const i = Math.floor(f);
-      const v = h[i] + (h[(i + 1) % N] - h[i]) * (f - i);
-      return Math.round(base - ((v - lo) / (hi - lo)) * amp);
-    };
-  };
-  const farRidge = makeRidge(19, 70, height - 40);
-  const backRidge = makeRidge(7, 96, height - 18);
-  const frontRidge = makeRidge(31, 70, height - 6);
-
-  const fillRidge = (ridge: (x: number) => number, fill: string | CanvasGradient): void => {
-    ctx.fillStyle = fill;
-    ctx.beginPath();
-    ctx.moveTo(0, height);
-    for (let x = 0; x <= width; x += 2) ctx.lineTo(x, ridge(x));
-    ctx.lineTo(width, height);
-    ctx.closePath();
-    ctx.fill();
-  };
-
-  // Far range: hazy, nearly the sky colour
-  fillRidge(farRidge, '#5a2a78');
-
-  // Back range: base fill, then facets shaded by which way each slope faces
-  const back = ctx.createLinearGradient(0, height - 114, 0, height);
-  back.addColorStop(0, '#4a1d6c');
-  back.addColorStop(1, '#2c1048');
-  fillRidge(backRidge, back);
-  for (let x = 0; x < width; x += 2) {
-    const y = backRidge(x);
-    const slope = backRidge(x + 2) - backRidge(x - 2);
-    const depth = Math.min(46, height - y);
-    if (slope > 0) {
-      // Faces turned towards the sunset: lit pink, fading down the face
-      const g = ctx.createLinearGradient(0, y, 0, y + depth);
-      g.addColorStop(0, 'rgba(255, 120, 190, 0.5)');
-      g.addColorStop(1, 'rgba(255, 120, 190, 0)');
-      ctx.fillStyle = g;
-    } else {
-      ctx.fillStyle = 'rgba(20, 4, 40, 0.28)';
-    }
-    ctx.fillRect(x, y, 2, depth);
-    // Snow on the high peaks
-    if (y < height - 86) {
-      ctx.fillStyle = slope > 0 ? '#ffd6f0' : '#a888d0';
-      ctx.fillRect(x, y, 2, Math.max(1, Math.round((height - 86 - y) * 0.6)));
-    }
-  }
-
-  // Front range: dark, with crease lines down from the summits and a neon rim
-  fillRidge(frontRidge, '#250e42');
-  for (let x = 0; x < width; x += 2) {
-    const y = frontRidge(x);
-    const l = frontRidge(x - 2);
-    const r = frontRidge(x + 2);
-    if (y < l && y < r) {
-      // A summit: a faint crease running down from it
-      ctx.fillStyle = 'rgba(255, 79, 163, 0.18)';
-      for (let k = 0; k < 18; k++) ctx.fillRect(x + Math.round(k * 0.35), y + 2 + k * 2, 1, 2);
-    }
-    const slope = r - l;
-    if (slope > 0) {
-      ctx.fillStyle = 'rgba(255, 90, 170, 0.14)';
-      ctx.fillRect(x, y, 2, 14);
-    }
-  }
-  for (let x = 0; x < width; x += 2) {
-    const y = frontRidge(x);
-    ctx.fillStyle = '#ff4fa3';
-    ctx.fillRect(x, y, 2, 2);
-    ctx.fillStyle = 'rgba(255, 180, 220, 0.8)';
-    ctx.fillRect(x, y, 2, 1);
-  }
-
-  return canvas;
-}
-
-/**
- * Seamless closer parallax hills + distant coastal skyline: rolling dark hills with palm
- * silhouettes, a hazy back row of towers and a front row with rooftop details (setbacks,
- * antennas with red aviation lights, water tanks), lit window grids in warm and neon colours
- * and the odd neon sign. Anything crossing the right edge is drawn again on the left.
- */
-function createHillsSprite(): HTMLCanvasElement {
-  const width = SCREEN_WIDTH;
-  const height = 88;
-  const [canvas, ctx] = createCanvas(width, height);
-  const rect = (x: number, y: number, w: number, h: number, c: string): void => {
-    ctx.fillStyle = c;
-    for (const dx of [0, -width]) ctx.fillRect(x + dx, y, w, h);
-  };
-
-  // Back row of towers, hazy
-  for (let i = 0; i < 26; i++) {
-    const bx = Math.round((i / 26) * width + hash2(i, 1, 9) * 20);
-    const bw = 10 + Math.floor(hash2(i, 2, 9) * 14);
-    const bh = 30 + Math.floor(hash2(i, 3, 9) * 34);
-    rect(bx, height - bh, bw, bh, '#1c1d44');
-    for (let wy = height - bh + 3; wy < height - 4; wy += 4) {
-      for (let wx = bx + 2; wx < bx + bw - 2; wx += 3) {
-        if (hash2(wx, wy, 4) > 0.72) rect(wx, wy, 1, 1, hash2(wx, wy, 5) > 0.5 ? '#6a6aa8' : '#a06a9a');
-      }
-    }
-  }
-
-  // Rolling hills with palm silhouettes
-  const hill = (x: number): number => {
-    const t = (x / width) * Math.PI * 2;
-    return Math.round(height - 24 - Math.sin(t * 3) * 16 - Math.cos(t * 7) * 8);
-  };
-  ctx.fillStyle = '#141736';
-  ctx.beginPath();
-  ctx.moveTo(0, height);
-  for (let x = 0; x <= width; x += 2) ctx.lineTo(x, hill(x));
-  ctx.lineTo(width, height);
-  ctx.closePath();
-  ctx.fill();
-  // Rim light along the hill tops
-  for (let x = 0; x < width; x += 2) rect(x, hill(x), 2, 1, 'rgba(120, 90, 200, 0.6)');
-  for (let i = 0; i < 18; i++) {
-    const px = Math.round((i / 18) * width + hash2(i, 6, 9) * 30);
-    const base = hill(px);
-    const th = 10 + Math.floor(hash2(i, 7, 9) * 8);
-    const lean = hash2(i, 8, 9) > 0.5 ? 1 : -1;
-    for (let k = 0; k < th; k++) rect(px + Math.round((k * k * lean) / (th * 3)), base - k, 1, 1, '#0d1029');
-    const tx = px + Math.round((th * lean) / 3);
-    const ty = base - th;
-    for (const [dx, dy] of [[-4, 1], [-3, -1], [0, -2], [3, -1], [4, 1], [-2, 2], [2, 2]]) {
-      rect(tx + Math.min(0, dx), ty + Math.min(0, dy), Math.abs(dx) + 1, 1, '#0d1029');
-      rect(tx + dx, ty + dy, 1, 1, '#0d1029');
-    }
-  }
-
-  // Front row of towers
-  for (let i = 0; i < 20; i++) {
-    const bx = Math.round((i / 20) * width + ((i * 29) % 19));
-    const bw = 14 + ((i * 11) % 18);
-    const bh = 18 + ((i * 23) % 34);
-    const by = height - bh;
-    rect(bx - 1, by - 1, bw + 2, bh + 1, '#070818');
-    rect(bx, by, bw, bh, '#0d1029');
-    // Lit side edge
-    rect(bx, by, 1, bh, '#1d2350');
-    // Rooftop: setback, then an antenna or a water tank
-    const kind = i % 3;
-    if (kind === 0) {
-      rect(bx + 3, by - 4, bw - 6, 4, '#0d1029');
-      rect(bx + Math.floor(bw / 2), by - 12, 1, 8, '#2a2d58');
-      rect(bx + Math.floor(bw / 2) - 1, by - 13, 3, 2, '#ff3b3b');
-    } else if (kind === 1) {
-      rect(bx + bw - 8, by - 6, 5, 4, '#1a1d40');
-      rect(bx + bw - 7, by - 2, 1, 2, '#1a1d40');
-      rect(bx + bw - 5, by - 2, 1, 2, '#1a1d40');
-    } else {
-      rect(bx + 2, by - 2, bw - 4, 2, '#0d1029');
-      rect(bx + 2, by - 2, bw - 4, 1, i % 2 ? '#2cf6ff' : '#ff4fa3');
-    }
-    // Windows: each building has its own light colour, some floors dark
-    const lit = ['#2cf6ff', '#ff4fa3', '#ffd36b', '#b98aff'][i % 4];
-    for (let wy = by + 4; wy < height - 5; wy += 5) {
-      const floorOn = hash2(i, wy, 2) > 0.2;
-      for (let wx = bx + 3; wx < bx + bw - 3; wx += 4) {
-        if (!floorOn || hash2(wx, wy, i) < 0.3) continue;
-        rect(wx, wy, 2, 2, lit);
-        rect(wx, wy + 2, 2, 1, 'rgba(0, 0, 0, 0.5)');
-      }
-    }
-    // A vertical neon sign on some
-    if (i % 5 === 2 && bh > 30) {
-      rect(bx + bw - 3, by + 6, 3, 14, '#070818');
-      rect(bx + bw - 2, by + 7, 1, 12, i % 2 ? '#ff4fa3' : '#2cf6ff');
+      rect(lane - 6, 0, 12, height, 'rgba(16, 12, 28, 0.32)');
+      rect(lane - 5, 0, 10, height, '#ffe659');
+      rect(lane - 5, 0, 1, height, '#c49d28');
+      rect(lane + 4, 0, 1, height, '#c49d28');
+      rect(lane - 2, 0, 4, height, '#fff9c4');
+      // Cat's-eye reflector housing & glowing crystal stud at the head of each dash
+      rect(lane - 4, 2, 8, 6, '#231e33');
+      rect(lane - 3, 3, 6, 4, '#ffffff');
+      rect(lane - 2, 4, 4, 2, '#9cf8ff');
     }
   }
 
@@ -2142,21 +1958,28 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
     }
   }
 
-  const [car, trafficCampers, trafficTruck] = await Promise.all([
+  const [car, carCrash, carCrashFlip, trafficCampers, trafficTruck] = await Promise.all([
     loadFerrariSpriteSet(),
+    loadFerrariCrashRollSet(),
+    loadFerrariCrashFlipSet(),
     loadCamperSpriteSets(),
     loadColaTruckSpriteSet(),
   ]);
   // Traffic reuses the same Ferrari sprite art (inner yaw angles), in other paints
   const trafficBase = sliceTrafficFerrariSpriteSet(car);
 
+  const backdrops = buildAllBackdrops();
+
   return {
     roadLight: createRoadSprite(true),
     roadDark: createRoadSprite(false),
-    mountains: createMountainsSprite(),
+    mountains: backdrops.miami.mountains,
     moon: createMoonSprite(),
-    hills: createHillsSprite(),
+    hills: backdrops.miami.hills,
+    backdrops,
     car,
+    carCrash,
+    carCrashFlip,
     trafficCars: buildPaintedCarSpriteSets(trafficBase, TRAFFIC_PAINTS),
     trafficCampers,
     trafficTruck,

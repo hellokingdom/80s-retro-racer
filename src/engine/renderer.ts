@@ -8,7 +8,7 @@ import {
 } from './arcadeHud'
 import { drawCoastSprite, coastInView, coastPropY, drawCoastGround, recordCoastHorizon } from './coastTerrain'
 import { BRIDGE_LENGTH, BRIDGE_SCALE, LANDMARK_KINDS } from './routeLandmarks'
-import { crashAirTime } from './collision'
+import { computeCrashPose } from './collision'
 import { canvasChanged } from './pixiContext'
 import type { DrawContext, GpuContext } from './pixiContext'
 import { ROAD_BEAT_AHEAD, STRIPE_BUMP_TIME } from './roadBeats'
@@ -17,7 +17,9 @@ import { formatParDelta, parDelta, parFor } from './par'
 import { MAP_CROP, SATNAV, createSatnavFrame, routeMapFor } from './routeMap'
 import musicSelectDeckUrl from '../assets/musicSelectDeck.webp'
 import cockpitPipSheetUrl from '../assets/cockpitPipSheet.webp'
+import { backdropForZoneName, type BackdropId } from '../assets/backdrops'
 import { CAR_CANVAS_HEIGHT, CAR_CANVAS_WIDTH, yawToFrameIndex } from '../assets/carSprite'
+import { sampleCrashFrames } from '../assets/ferrariCrashSprite'
 import type {
   GameState,
   RoadSegment,
@@ -108,9 +110,15 @@ export function renderFrame(
     (baseSegment.p2.world.y - baseSegment.p1.world.y) / SEGMENT_LENGTH
   const horizonShift = clamp(slope * 36, -44, 44)
 
-  // 1 & 2. Sky, Sun, and Parallax Background Layers
+  // 1 & 2. Sky, Sun, and Parallax Background Layers (smoothly crossfading per biome/course)
   // H: full night whatever the race progress (sky only; the beat ramp still follows progress)
-  const atmosphere = getRaceAtmosphere(state.forceNight ? 1 : state.skyProgress)
+  updateBackdropBlend(baseSegment.zoneName, state.time)
+  const atmosphere = getRaceAtmosphere(
+    state.forceNight ? 1 : state.skyProgress,
+    backdropBlend.from,
+    backdropBlend.to,
+    backdropBlend.mix,
+  )
   nightLevel = nightFromStars(atmosphere.starAlpha)
   parseRgb(atmosphere.skyHorizon, hazeRgb)
   updateWeather(baseSegment.zoneName, state)
@@ -137,7 +145,7 @@ export function renderFrame(
 
   // Forest fog swallows the backdrop first: it's the farthest thing there is
   setDistanceFog(ctx, state, Infinity)
-  renderBackdrop(ctx, sprites, state, horizonShift, atmosphere)
+  renderBackdrop(ctx, sprites, state, horizonShift, atmosphere, baseSegment.grassDark)
   setDistanceFog(ctx, state, 0)
 
   // 3. Project & Render Road Using Horizontal Slices of the Road Sprite
@@ -299,7 +307,11 @@ export function renderFrame(
     const separation = (k: number): number =>
       2 * FORK_SEPARATION + ALT_DIVERGE * smoothstep(k / ALT_DIVERGE_LENGTH)
     const fromN = Math.max(0, junctionN)
-    const sharedCursor: Cursor = { curveX: 0, curveDx: 0, maxY: SCREEN_HEIGHT }
+    const sharedCursor: Cursor = {
+      curveX: 0,
+      curveDx: 0,
+      maxY: chosenClipAt[fromN] ?? SCREEN_HEIGHT,
+    }
     const altVisible: VisibleSlice[] = []
 
     projectStrand(
@@ -720,7 +732,7 @@ function recordChosenRoadSpan(seg: RoadSegment, clipY: number): void {
 }
 
 /** Keep drawing the other branch for this many segments after the junction */
-const ALT_TRAIL_LENGTH = 380
+const ALT_TRAIL_LENGTH = 480
 
 /**
  * For the road `altId`, how far its curves have carried it sideways (relative to the
@@ -767,7 +779,7 @@ function relativeOffsets(track: Track, altId: RouteId): number[] {
 
 /** The branch you're not following swings this much further away from the one you are */
 const ALT_DIVERGE = 3.0
-const ALT_DIVERGE_LENGTH = 320
+const ALT_DIVERGE_LENGTH = 460
 const smoothstep = (t: number): number => {
   const c = Math.min(1, Math.max(0, t))
   return c * c * (3 - 2 * c)
@@ -1431,8 +1443,8 @@ const HEADLIGHT_STEPS = 36
 const HEADLIGHT_LAYERS = 12
 /** How far down from the top of the car sprite the light starts (0..1 of its height) */
 const HEADLIGHT_START_DOWN = 0.55
-/** The pool of light: a circle on the road this big (radius, world units; the road is 4000 wide) */
-const HEADLIGHT_POOL_R = 1750
+/** The pool of light: a circle on the road this big (radius, world units; scaled for the wider road) */
+const HEADLIGHT_POOL_R = 2150
 /**
  * Where its centre sits past the start (share of the radius). Just under 1, so at the car the
  * circle is only about the car's width: the car hides the join and the pool opens out ahead.
@@ -1932,10 +1944,11 @@ function renderPickupFlash(
 /** Asphalt strip inside the edge lines, as a fraction of the road half-width */
 const ASPHALT_RATIO = 0.94
 
-const SEA_LIGHT = '#22c3e6'
-const SEA_DARK = '#1aa8d0'
-const FOAM_LIGHT = '#f2fdff'
-const FOAM_DARK = '#c7f0f7'
+const SEA_LIGHT = '#1bc9f2'
+const SEA_DARK = '#12a4d6'
+const SEA_SHALLOW = '#4ee8ff'
+const FOAM_LIGHT = '#f7feff'
+const FOAM_DARK = '#c4f5ff'
 
 /** Draws only the full-width ground + sea for a chosen road segment (used before interleaving an alt branch) */
 function renderRoadGroundOnly(
@@ -1957,12 +1970,24 @@ function renderRoadGroundOnly(
       const centerX = lerp(seg.p2.screen.x, seg.p1.screen.x, t)
       const halfRoadW = lerp(seg.p2.screen.w, seg.p1.screen.w, t)
       const edge = centerX + seg.waterSide * halfRoadW * seg.waterEdge
-      const foamW = Math.max(1, halfRoadW * 0.07)
+      const foamW = Math.max(1.5, halfRoadW * 0.085)
+      const shallowW = Math.max(2, halfRoadW * 0.24)
       const x0 = seg.waterSide > 0 ? edge : 0
       const w = seg.waterSide > 0 ? SCREEN_WIDTH - edge : edge
       if (w > 0) {
         ctx.fillStyle = seg.isLight ? SEA_LIGHT : SEA_DARK
         ctx.fillRect(x0, y, w, 1)
+        // Bright turquoise shallow-water band just off the surf line
+        if (seg.isLight) {
+          ctx.fillStyle = SEA_SHALLOW
+          ctx.fillRect(
+            seg.waterSide > 0 ? edge + foamW : Math.max(0, edge - foamW - shallowW),
+            y,
+            Math.min(shallowW, w),
+            1,
+          )
+        }
+        // Crisp white surf foam edge
         ctx.fillStyle = seg.isLight ? FOAM_LIGHT : FOAM_DARK
         ctx.fillRect(seg.waterSide > 0 ? edge : edge - foamW, y, foamW, 1)
       }
@@ -2318,12 +2343,50 @@ const BEAT_RGB_SPLIT = 18
 const BEAT_GLITCH_SHIFT = 34
 const BEAT_GLITCH_BANDS = 7
 
+/** Smooth crossfade state between course backdrops when crossing into a new biome */
+const backdropBlend: {
+  from: BackdropId
+  to: BackdropId
+  mix: number
+  lastTime: number
+  initialized: boolean
+} = {
+  from: 'miami',
+  to: 'miami',
+  mix: 1,
+  lastTime: 0,
+  initialized: false,
+}
+const BACKDROP_CROSSFADE_SECONDS = 2.4
+
+function updateBackdropBlend(zoneName: string, time: number): void {
+  const target = backdropForZoneName(zoneName)
+  const dt = Math.min(0.1, Math.max(0, time - backdropBlend.lastTime))
+  backdropBlend.lastTime = time
+  if (!backdropBlend.initialized) {
+    backdropBlend.from = target
+    backdropBlend.to = target
+    backdropBlend.mix = 1
+    backdropBlend.initialized = true
+    return
+  }
+  if (target !== backdropBlend.to) {
+    backdropBlend.from = backdropBlend.mix >= 0.5 ? backdropBlend.to : backdropBlend.from
+    backdropBlend.to = target
+    backdropBlend.mix = 0
+  } else if (backdropBlend.mix < 1) {
+    backdropBlend.mix = Math.min(1, backdropBlend.mix + dt / BACKDROP_CROSSFADE_SECONDS)
+    if (backdropBlend.mix >= 1) backdropBlend.from = backdropBlend.to
+  }
+}
+
 function renderBackdrop(
   ctx: DrawContext,
   sprites: SpriteAtlas,
   state: GameState,
   horizonShift: number,
   atmosphere: Atmosphere,
+  horizonGroundColor: string,
 ): void {
   const horizonY = Math.round(SCREEN_HEIGHT * 0.5 + horizonShift)
   const boost = superBoost(state)
@@ -2332,11 +2395,22 @@ function renderBackdrop(
 
   const sky = ctx.createLinearGradient(0, 0, 0, Math.max(80, horizonY + 48))
   sky.addColorStop(0, atmosphere.skyTop)
-  sky.addColorStop(0.45, atmosphere.skyMid)
-  sky.addColorStop(0.78, atmosphere.skyLow)
+  sky.addColorStop(0.38, atmosphere.skyMid)
+  sky.addColorStop(0.74, atmosphere.skyLow)
   sky.addColorStop(1, atmosphere.skyHorizon)
   ctx.fillStyle = sky
   ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+
+  // Luminous classic-arcade horizon colour band glowing softly above the mountain line
+  const hGlowH = Math.round(135 + 35 * (1 - nightLevel))
+  const hGlow = ctx.createLinearGradient(0, horizonY + 8, 0, horizonY - hGlowH)
+  hGlow.addColorStop(0, atmosphere.horizonGlow)
+  hGlow.addColorStop(0.45, atmosphere.skyLow)
+  hGlow.addColorStop(1, 'rgba(0, 0, 0, 0)')
+  ctx.globalAlpha = (0.34 + 0.14 * (1 - nightLevel)) * (1 - 0.7 * weather.wet)
+  ctx.fillStyle = hGlow
+  ctx.fillRect(0, horizonY - hGlowH, SCREEN_WIDTH, hGlowH + 8)
+  ctx.globalAlpha = 1
 
   // Super mode: the whole sky flashes on the first beat of every bar, pink and cyan in turn
   if (boost > 0 && state.barPulse > 0.01) {
@@ -2371,24 +2445,20 @@ function renderBackdrop(
     SCREEN_WIDTH * 0.5 + ((state.skyOffset * 0.25) % 280) * 0.15,
   )
   const alt = atmosphere.sunAltitude
-  const sunY = Math.round(horizonY - 52 - (alt >= 0 ? alt * 130 : alt * 122))
-  const sunR = Math.round(60 * (1 + BEAT_SUN_GROW * pulse))
+  const sunY = Math.round(horizonY - 52 - (alt >= 0 ? alt * 126 : alt * 122))
+  const sunR = Math.round(62 * (1 + BEAT_SUN_GROW * pulse))
 
-  // Beat: halo around the sun
-  if (pulse > 0.01) {
-    const halo = ctx.createRadialGradient(
-      sunX,
-      sunY,
-      sunR * 0.8,
-      sunX,
-      sunY,
-      sunR * 2,
-    )
-    halo.addColorStop(0, atmosphere.sunMid)
-    halo.addColorStop(1, 'rgba(0, 0, 0, 0)')
-    ctx.globalAlpha = 0.5 * pulse
-    ctx.fillStyle = halo
-    ctx.fillRect(sunX - sunR * 2, sunY - sunR * 2, sunR * 4, sunR * 4)
+  // Warm radiant sun corona (always present while sun is above horizon, boosted on beats)
+  if (alt > -0.35) {
+    const sunVis = clamp((alt + 0.35) / 0.55, 0, 1) * (1 - 0.75 * weather.wet)
+    const coronaR = sunR * (2.3 + 0.5 * pulse)
+    const corona = ctx.createRadialGradient(sunX, sunY, sunR * 0.4, sunX, sunY, coronaR)
+    corona.addColorStop(0, atmosphere.sunTop)
+    corona.addColorStop(0.45, atmosphere.sunMid)
+    corona.addColorStop(1, 'rgba(0, 0, 0, 0)')
+    ctx.globalAlpha = Math.min(0.85, (0.36 + 0.45 * pulse) * sunVis)
+    ctx.fillStyle = corona
+    ctx.fillRect(sunX - coronaR, sunY - coronaR, coronaR * 2, coronaR * 2)
     ctx.globalAlpha = 1
   }
 
@@ -2396,10 +2466,30 @@ function renderBackdrop(
   drawSun(ctx, atmosphere, sunX, sunY, sunR, hyper, state.time)
   if (hyper > 0) renderLaserFan(ctx, state, sunX, horizonY, hyper)
 
+  // Stylized classic OutRun / SEGA Super Scaler cumulus clouds drifting across the sky
+  const activeSet = sprites.backdrops[backdropBlend.to]
+  const prevSet = sprites.backdrops[backdropBlend.from]
+  const crossfading = backdropBlend.from !== backdropBlend.to && backdropBlend.mix < 0.995
+  const cloudFade = atmosphere.cloudAlpha * (1 - 0.85 * weather.wet)
+  const cloudScroll = state.skyOffset * 0.48 + state.time * 4.5
+  if (cloudFade > 0.02) {
+    if (crossfading) {
+      ctx.globalAlpha = cloudFade * (1 - backdropBlend.mix)
+      drawWrappedLayer(ctx, prevSet.clouds, cloudScroll, horizonY - 22)
+      ctx.globalAlpha = cloudFade * backdropBlend.mix
+      drawWrappedLayer(ctx, activeSet.clouds, cloudScroll, horizonY - 22)
+    } else {
+      ctx.globalAlpha = cloudFade
+      drawWrappedLayer(ctx, activeSet.clouds, cloudScroll, horizonY - 22)
+    }
+    ctx.globalAlpha = 1
+  }
+
   // Rain: a darker, greyer sky (dimming the sun and moon) and banks of cloud rolling over
   renderStormSky(ctx, state, horizonY)
 
-  ctx.fillStyle = '#13424c'
+  // Match the horizon ground strip cleanly to the active biome ground
+  ctx.fillStyle = horizonGroundColor
   ctx.fillRect(0, horizonY, SCREEN_WIDTH, SCREEN_HEIGHT - horizonY)
 
   // Beat: mountains and hills jump up, split into red/green/blue (chromatic aberration),
@@ -2416,20 +2506,37 @@ function renderBackdrop(
     glow: BEAT_LAYER_GLOW * layerPulse,
     seed: state.beatCount,
   })
-  drawWrappedLayer(
-    ctx,
-    sprites.mountains,
-    state.mountainOffset,
-    horizonY + 8,
-    fx(BEAT_MOUNTAIN_STRETCH, 1),
-  )
-  drawWrappedLayer(
-    ctx,
-    sprites.hills,
-    state.hillOffset,
-    horizonY + 12,
-    fx(BEAT_HILL_STRETCH, 0.6),
-  )
+  const mtnFx = fx(BEAT_MOUNTAIN_STRETCH, 1)
+  const hillFx = fx(BEAT_HILL_STRETCH, 0.6)
+
+  if (crossfading) {
+    ctx.globalAlpha = 1 - backdropBlend.mix
+    drawWrappedLayer(ctx, prevSet.mountains, state.mountainOffset, horizonY + 8, mtnFx)
+    ctx.globalAlpha = backdropBlend.mix
+    drawWrappedLayer(ctx, activeSet.mountains, state.mountainOffset, horizonY + 8, mtnFx)
+    ctx.globalAlpha = 1
+  } else {
+    drawWrappedLayer(ctx, activeSet.mountains, state.mountainOffset, horizonY + 8, mtnFx)
+  }
+
+  // Soft atmospheric horizon mist between far mountains and closer hills for rich arcade depth
+  const depthMist = ctx.createLinearGradient(0, horizonY - 56, 0, horizonY + 8)
+  depthMist.addColorStop(0, 'rgba(0, 0, 0, 0)')
+  depthMist.addColorStop(1, atmosphere.skyHorizon)
+  ctx.globalAlpha = (0.26 - 0.12 * nightLevel) * (1 - 0.6 * weather.wet)
+  ctx.fillStyle = depthMist
+  ctx.fillRect(0, horizonY - 56, SCREEN_WIDTH, 64)
+  ctx.globalAlpha = 1
+
+  if (crossfading) {
+    ctx.globalAlpha = 1 - backdropBlend.mix
+    drawWrappedLayer(ctx, prevSet.hills, state.hillOffset, horizonY + 12, hillFx)
+    ctx.globalAlpha = backdropBlend.mix
+    drawWrappedLayer(ctx, activeSet.hills, state.hillOffset, horizonY + 12, hillFx)
+    ctx.globalAlpha = 1
+  } else {
+    drawWrappedLayer(ctx, activeSet.hills, state.hillOffset, horizonY + 12, hillFx)
+  }
   renderStormMist(ctx, horizonY)
 }
 
@@ -2723,14 +2830,15 @@ function drawWrappedLayer(
   }
 
   if (fx && fx.glow > 0.01) {
-    // Additive pass brightens the neon edges
+    // Additive pass brightens the neon edges (preserves outer crossfade alpha)
+    const prevAlpha = ctx.globalAlpha
     ctx.globalCompositeOperation = 'lighter'
-    ctx.globalAlpha = fx.glow
+    ctx.globalAlpha = prevAlpha * fx.glow
     for (let band = 0; band < bands; band++) {
       const slide = glitch ? (hash01(fx.seed * 13 + band) * 2 - 1) * glitch : 0
       drawBand(layer, band, slide)
     }
-    ctx.globalAlpha = 1
+    ctx.globalAlpha = prevAlpha
     ctx.globalCompositeOperation = 'source-over'
   }
   gpu.setEmissive?.(true)
@@ -2742,7 +2850,7 @@ function renderSkidMarks(
 ): void {
   if (state.skidMarks.length < 2) return
 
-  ctx.lineWidth = 10
+  ctx.lineWidth = 12
   for (let i = 1; i < state.skidMarks.length; i++) {
     const prev = state.skidMarks[i - 1]
     const curr = state.skidMarks[i]
@@ -2902,12 +3010,13 @@ function renderPlayerCarGroundLayer(
   ctx.fill()
 
   // 4. Crisp per-tire rubber contact occlusion pads right where each wheel presses the tarmac
+  const padScale = scaleX / 0.9
   const padAlpha = (0.68 + 0.08 * compress) * ghostScale
   ctx.fillStyle = `rgba(3, 1, 8, ${padAlpha.toFixed(3)})`
   for (const [pt, rx, ry] of [
-    [rearL, 21, 5.5],
-    [rearR, 21, 5.5],
-    ...(front ? ([[front, 14, 4.2]] as const) : []),
+    [rearL, 21 * padScale, 5.5 * padScale],
+    [rearR, 21 * padScale, 5.5 * padScale],
+    ...(front ? ([[front, 14 * padScale, 4.2 * padScale]] as const) : []),
   ] as const) {
     ctx.beginPath()
     ctx.ellipse(pt.x, pt.y + 1, rx, ry, 0, 0, Math.PI * 2)
@@ -3026,29 +3135,121 @@ function renderPlayerCar(
   const squat = brakeSquat + boostSquat
   const carY = Math.round(groundY + bob + squat)
 
-  // Rolling over: spin the car about its middle (from behind, a barrel roll is a turn in
-  // the screen plane) while it hops up and comes back down, with its shadow left on the road
+  // Full 3D crash rollover: ballistic 3D trajectory (parabolic height + forward depth into
+  // pinhole perspective + lateral arc), 16-angle 3D barrel-flip frames with sub-frame roll
+  // smoothing, ground-locked perspective shadow, and a spring-damped rebound landing back on wheels.
   if (state.crash) {
     const c = state.crash
-    const air = crashAirTime(c)
-    const p = clamp(c.time / air, 0, 1)
-    const landed = c.time - air
-    const eased = 1 - Math.pow(1 - p, 1.6)
-    let angle = c.dir * c.rolls * Math.PI * 2 * eased
-    // A wobble as it lands back on its wheels
-    if (landed > 0) angle = c.dir * Math.sin(landed * 22) * 0.09 * Math.exp(-landed * 5)
-    const hop = Math.sin(Math.PI * p) * (70 + 45 * c.rolls)
-    const midX = carX + carDrawW / 2 + c.dir * eased * 40
-    const midY = carY + carDrawH * 0.62
-    ctx.fillStyle = `rgba(6, 3, 14, ${(0.5 * (1 - (hop / 160) * 0.6)).toFixed(3)})`
+    const pose = computeCrashPose(c)
+    const depthZoom = PLAYER_Z / (PLAYER_Z + pose.worldZ)
+    const horizonY = SCREEN_HEIGHT * 0.5
+    const restTireY = groundY + ((anchors.leftTire.y + anchors.rightTire.y) * 0.5) * scaleY
+    // Project ground-contact point (worldY = 0) through the same pinhole horizon perspective
+    const groundShadowX = SCREEN_WIDTH / 2 + pose.screenDx * depthZoom
+    const groundShadowY = horizonY + (restTireY - horizonY) * depthZoom
+    // Project 3D height above tarmac into screen pixels at this depth
+    const airPx = pose.worldY * (CAMERA_DEPTH / (PLAYER_Z + pose.worldZ)) * (SCREEN_HEIGHT / 2)
+
+    // 1. Ground-locked 3D perspective shadow (shrinks & softens as the car climbs, snaps crisp on touchdown)
+    const heightFade = 1 / (1 + pose.worldY / 340)
+    const daylight = (1 - nightLevel) * (1 - weather.wet * 0.4)
+    const shadowShiftX = (14 + pose.worldY * 0.08) * daylight * depthZoom
+    const shadowShiftY = (3 + pose.worldY * 0.015) * daylight * depthZoom
+    const shadowRx = carDrawW * 0.39 * depthZoom * (0.58 + 0.42 * heightFade) * pose.squashX
+    const shadowRy = Math.max(4, 13 * depthZoom * (0.52 + 0.48 * heightFade))
+    ctx.fillStyle = `rgba(5, 2, 12, ${(0.54 * heightFade).toFixed(3)})`
     ctx.beginPath()
-    ctx.ellipse(midX, groundY + carDrawH - 34, carDrawW * 0.36 * (1 - hop / 400), 11, 0, 0, Math.PI * 2)
+    ctx.ellipse(groundShadowX + shadowShiftX, groundShadowY + shadowShiftY, shadowRx, shadowRy, 0, 0, Math.PI * 2)
     ctx.fill()
-    ctx.save()
-    ctx.translate(midX, midY - hop)
-    ctx.rotate(angle)
-    ctx.drawImage(car, -carDrawW / 2, -carDrawH * 0.62, carDrawW, carDrawH)
-    ctx.restore()
+    ctx.fillStyle = `rgba(3, 1, 8, ${(0.34 * heightFade * heightFade).toFixed(3)})`
+    ctx.beginPath()
+    ctx.ellipse(groundShadowX, groundShadowY, shadowRx * 0.72, shadowRy * 0.68, 0, 0, Math.PI * 2)
+    ctx.fill()
+
+    if (pose.phase === 'air') {
+      // 2. Airborne Nano Banana 3 3D crash sprite with 60fps angle-aligned dual-frame crossfade:
+      //    - Barrel roll ('roll'): both bracketing frames are rotated to the EXACT same continuous
+      //      3D roll angle and crossfaded, eliminating every discrete step between keyframes!
+      //    - Forward flip ('flip'): physical pitch-angle timing + smooth foreshortening crossfade!
+      const isForwardFlip = c.mode === 'flip'
+      const crashSet = isForwardFlip ? sprites.carCrashFlip : sprites.carCrash
+      const sample = sampleCrashFrames(crashSet, pose.spinTurns)
+      const s = smoothstep01(sample.t)
+
+      const drawScaleX = scaleX * depthZoom * pose.squashX
+      const drawScaleY = scaleY * depthZoom * pose.squashY
+      const fw = crashSet.width * drawScaleX
+      const fh = crashSet.height * drawScaleY
+      const pivotFromTire = (crashSet.tirePlaneY - crashSet.pivotY) * drawScaleY
+      const centerX = groundShadowX
+      const centerY = groundShadowY - pivotFromTire - airPx
+
+      // Seamless handoff into upright Ferrari sprite right at launch (0..5%) & touchdown (93..100%)
+      const uprightMix =
+        pose.airProgress > 0.93
+          ? smoothstep01((pose.airProgress - 0.93) / 0.07)
+          : pose.airProgress < 0.05
+            ? 1 - smoothstep01(pose.airProgress / 0.05)
+            : 0
+
+      const drawFlipFrame = (frameIdx: number, alpha: number, rotRad: number, stretchY = 1): void => {
+        if (alpha <= 0.01) return
+        const img = crashSet.frames[frameIdx]
+        ctx.save()
+        ctx.globalAlpha = alpha
+        ctx.translate(centerX, centerY)
+        if (rotRad !== 0) ctx.rotate(rotRad)
+        if (!isForwardFlip && c.dir < 0) ctx.scale(-1, 1)
+        if (Math.abs(stretchY - 1) > 0.002) ctx.scale(1, stretchY)
+        ctx.drawImage(img, -fw / 2, -crashSet.pivotY * drawScaleY, fw, fh)
+        ctx.restore()
+      }
+
+      const crashAlpha = 1 - uprightMix
+      if (crashAlpha > 0.01) {
+        if (isForwardFlip) {
+          // Smooth vertical foreshortening bridge between consecutive pitch frames
+          const h0 = crashSet.frameHeights[sample.idx0]
+          const h1 = crashSet.frameHeights[sample.idx1]
+          const stretch0 = lerp(1, clamp(h1 / h0, 0.72, 1.35), s * 0.45)
+          const stretch1 = lerp(clamp(h0 / h1, 0.72, 1.35), 1, 0.55 + s * 0.45)
+          drawFlipFrame(sample.idx0, crashAlpha * (1 - s), 0, stretch0)
+          drawFlipFrame(sample.idx1, crashAlpha * s, 0, stretch1)
+        } else {
+          // Rotate BOTH bracketing frames to the exact continuous roll angle so their silhouettes lock!
+          drawFlipFrame(sample.idx0, crashAlpha * (1 - s), c.dir * sample.delta0Rad)
+          drawFlipFrame(sample.idx1, crashAlpha * s, c.dir * sample.delta1Rad)
+        }
+      }
+
+      // Crossfade cleanly with the normal upright car sprite right at launch & wheel touchdown
+      if (uprightMix > 0.01) {
+        const lw = car.width * drawScaleX
+        const lh = car.height * drawScaleY
+        const tireOffsetY = ((anchors.leftTire.y + anchors.rightTire.y) * 0.5) * drawScaleY
+        ctx.save()
+        ctx.globalAlpha = uprightMix
+        ctx.translate(groundShadowX, groundShadowY - airPx)
+        ctx.drawImage(car, -lw / 2, -tireOffsetY, lw, lh)
+        ctx.restore()
+      }
+      ctx.globalAlpha = 1
+    } else {
+      // 3. Touchdown rebound hop & wheel-down suspension settle using the crisp upright Ferrari sprite
+      const drawScaleX = scaleX * depthZoom * pose.squashX
+      const drawScaleY = scaleY * depthZoom * pose.squashY
+      const lw = car.width * drawScaleX
+      const lh = car.height * drawScaleY
+      const tireOffsetY = ((anchors.leftTire.y + anchors.rightTire.y) * 0.5) * drawScaleY
+      const pivotX = groundShadowX
+      const pivotY = groundShadowY - airPx
+
+      ctx.save()
+      ctx.translate(pivotX, pivotY)
+      ctx.rotate(pose.residualRoll)
+      ctx.drawImage(car, -lw / 2, -tireOffsetY, lw, lh)
+      ctx.restore()
+    }
     return
   }
 
