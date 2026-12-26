@@ -9,6 +9,8 @@ import { loadCamperSpriteSets } from './camperSprite';
 import { loadColaTruckSpriteSet } from './colaTruckSprite';
 import { loadFerrariSpriteSet, sliceTrafficFerrariSpriteSet } from './ferrariSprite';
 import { loadFerrariCrashFlipSet, loadFerrariCrashRollSet } from './ferrariCrashSprite';
+import { loadMiamiHdSprites, MIAMI_PALM_MIRROR_PAIRS, mirrorSpriteCanvas } from './miamiSprites';
+import { loadWorldHdSprites } from './worldSprites';
 import { buildGreenPorscheSpriteSet } from './porscheSprite';
 import {
   createAnubisShrineSprite,
@@ -1812,8 +1814,18 @@ function sunsetMarquee(): HTMLCanvasElement {
   return canvas;
 }
 
-/** Build all retro sprites on offscreen canvases (loading the Ferrari sprite sheet) */
+/** Build all retro sprites on offscreen canvases (loading Nano Banana 3 HD sprite sheets) */
 export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
+  const [car, carCrash, carCrashFlip, trafficCampers, trafficTruck, miamiHd, worldHd] = await Promise.all([
+    loadFerrariSpriteSet(),
+    loadFerrariCrashRollSet(),
+    loadFerrariCrashFlipSet(),
+    loadCamperSpriteSets(),
+    loadColaTruckSpriteSet(),
+    loadMiamiHdSprites(),
+    loadWorldHdSprites(),
+  ]);
+
   const uprightPalm: PalmVariantConfig = {
     width: 112,
     height: 360,
@@ -1853,39 +1865,81 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
       propVariants[kind]!.push(canvas);
     }
   };
-  addBuildings('miamiHotel', HOTEL_STYLES.map((st) => () => createMiamiHotelSprite(st)));
-  addBuildings('miamiClub', CLUB_STYLES.map((st) => () => createMiamiClubSprite(st)));
-  addBuildings('miamiTower', TOWER_STYLES.map((st) => () => createMiamiTowerSprite(st)));
+  if (miamiHd.hotels.length > 0) {
+    propVariants.miamiHotel = miamiHd.hotels;
+    propGlow.miamiHotel = miamiHd.hotelGlows;
+  } else {
+    addBuildings('miamiHotel', HOTEL_STYLES.map((st) => () => createMiamiHotelSprite(st)));
+  }
+  if (miamiHd.clubs.length > 0) {
+    propVariants.miamiClub = miamiHd.clubs;
+    propGlow.miamiClub = miamiHd.clubGlows;
+  } else {
+    addBuildings('miamiClub', CLUB_STYLES.map((st) => () => createMiamiClubSprite(st)));
+  }
+  if (miamiHd.towers.length > 0) {
+    propVariants.miamiTower = miamiHd.towers;
+    propGlow.miamiTower = miamiHd.towerGlows;
+  } else {
+    addBuildings('miamiTower', TOWER_STYLES.map((st) => () => createMiamiTowerSprite(st)));
+  }
+  if (miamiHd.jacarandas.length > 0) {
+    propVariants.jacaranda = miamiHd.jacarandas.flatMap((j) =>
+      [NO_TINT, [8, 1.04, 1.04], [-8, 1.04, 0.94]].map((t) => (t === NO_TINT ? j : tintSprite(j, t as Tint))),
+    );
+  }
+  // Keep handcrafted Nano Banana 3 Miami billboards crisp in their native artwork (no wild hue rotation)
+  propVariants.billboardTurbo = [miamiHd.singles.billboardTurbo];
+  propVariants.billboardSynth = [miamiHd.singles.billboardSynth];
+  propVariants.billboardBeach = [miamiHd.singles.billboardBeach];
   const neonMakers = (first: number): Array<() => HTMLCanvasElement> =>
     NEON_TOWER_STYLES.map((st, i) => () => {
       const [neon, accent] = NEON_TOWER_COLOURS[(i + first) % NEON_TOWER_COLOURS.length];
       return createNeonTowerSprite(neon, accent, st);
     });
-  addBuildings('neonTowerPink', neonMakers(0));
-  addBuildings('neonTowerCyan', neonMakers(1));
+  if (worldHd.variants.neonTowerPink) {
+    propVariants.neonTowerPink = worldHd.variants.neonTowerPink;
+    propGlow.neonTowerPink = worldHd.glows.neonTowerPink;
+  } else {
+    addBuildings('neonTowerPink', neonMakers(0));
+  }
+  if (worldHd.variants.neonTowerCyan) {
+    propVariants.neonTowerCyan = worldHd.variants.neonTowerCyan;
+    propGlow.neonTowerCyan = worldHd.glows.neonTowerCyan;
+  } else {
+    addBuildings('neonTowerCyan', neonMakers(1));
+  }
+  for (const [k, list] of Object.entries(worldHd.variants)) {
+    const kind = k as RoadsideSpriteKind;
+    if (list && !propVariants[kind]) propVariants[kind] = list;
+  }
+  for (const [k, list] of Object.entries(worldHd.glows)) {
+    const kind = k as RoadsideSpriteKind;
+    if (list && !propGlow[kind]) propGlow[kind] = list;
+  }
 
   const props: Record<RoadsideSpriteKind, HTMLCanvasElement> = {
-    ...coastalLandmarks(), ...inlandLandmarks(), sunsetMarquee: sunsetMarquee(),
-    palmLeftUpright: createPalmSprite(false, uprightPalm),
-    palmRightUpright: createPalmSprite(true, uprightPalm),
-    palmLeftArch: createPalmSprite(false, archPalm),
-    palmRightArch: createPalmSprite(true, archPalm),
-    palmLeftOverhang: createPalmSprite(false, overhangPalm),
-    palmRightOverhang: createPalmSprite(true, overhangPalm),
+    ...coastalLandmarks(), ...inlandLandmarks(), sunsetMarquee: miamiHd.singles.sunsetMarquee ?? sunsetMarquee(),
+    palmLeftUpright: miamiHd.singles.palmLeftUpright ?? createPalmSprite(false, uprightPalm),
+    palmRightUpright: miamiHd.singles.palmRightUpright ?? createPalmSprite(true, uprightPalm),
+    palmLeftArch: miamiHd.singles.palmLeftArch ?? createPalmSprite(false, archPalm),
+    palmRightArch: miamiHd.singles.palmRightArch ?? createPalmSprite(true, archPalm),
+    palmLeftOverhang: miamiHd.singles.palmLeftOverhang ?? createPalmSprite(false, overhangPalm),
+    palmRightOverhang: miamiHd.singles.palmRightOverhang ?? createPalmSprite(true, overhangPalm),
     pine: createPineSprite(),
     cypress: createCypressSprite(),
-    jacaranda: createJacarandaSprite(),
+    jacaranda: miamiHd.jacarandas[0] ?? createJacarandaSprite(),
     banyan: createBanyanSprite(),
-    bush: createBushSprite(),
-    miamiHotel: createMiamiHotelSprite(),
-    miamiClub: createMiamiClubSprite(),
-    miamiTower: createMiamiTowerSprite(),
-    billboardTurbo: createBillboardTurboSprite(),
-    billboardSynth: createBillboardSynthSprite(),
-    billboardBeach: createBillboardBeachSprite(),
-    chevronLeft: createChevronSprite('left'),
-    chevronRight: createChevronSprite('right'),
-    column: createColumnSprite(),
+    bush: miamiHd.singles.bush ?? createBushSprite(),
+    miamiHotel: miamiHd.hotels[0] ?? createMiamiHotelSprite(),
+    miamiClub: miamiHd.clubs[0] ?? createMiamiClubSprite(),
+    miamiTower: miamiHd.towers[0] ?? createMiamiTowerSprite(),
+    billboardTurbo: miamiHd.singles.billboardTurbo ?? createBillboardTurboSprite(),
+    billboardSynth: miamiHd.singles.billboardSynth ?? createBillboardSynthSprite(),
+    billboardBeach: miamiHd.singles.billboardBeach ?? createBillboardBeachSprite(),
+    chevronLeft: miamiHd.singles.chevronLeft ?? createChevronSprite('left'),
+    chevronRight: miamiHd.singles.chevronRight ?? createChevronSprite('right'),
+    column: miamiHd.singles.column ?? createColumnSprite(),
     forkGantry: createForkGantrySprite('FOREST', '#0b6a3f', 'BEACH', '#0a8fb8'),
     forkGantryForest: createForkGantrySprite('RUINS', '#7a6a3a', 'DEEP FOREST', '#0d4f34'),
     forkGantryBeach: createForkGantrySprite('NEON CITY', '#6a1b7a', 'COAST HWY', '#0a8fb8'),
@@ -1893,7 +1947,7 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
     forkGantryRuins: createForkGantrySprite('TEMPLE', '#7a6a3a', 'DESERT', '#b0552f'),
     forkGantryWoods: createForkGantrySprite('MISTY HOLLOW', '#0d4f34', 'CYPRESS', '#2f6a4a'),
     forkGantryNeon: createForkGantrySprite('DOWNTOWN', '#6a1b7a', 'CAUSEWAY', '#1b4f9a'),
-    startBanner: createLineBannerSprite('START', '#2cf6ff'),
+    startBanner: miamiHd.singles.startBanner ?? createLineBannerSprite('START', '#2cf6ff'),
     finishBanner: createLineBannerSprite('FINISH', '#ff2a85'),
     beachUmbrella: createBeachUmbrellaSprite(),
     lifeguardTower: createLifeguardTowerSprite(),
@@ -1932,8 +1986,8 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
     kirkstoneInn: createKirkstoneInnSprite(),
     herdwick: createHerdwickSprite(),
     bracken: createBrackenSprite(),
-    royalPalm: createRoyalPalmSprite(),
-    fanPalm: createFanPalmSprite(),
+    royalPalm: miamiHd.singles.royalPalm ?? createRoyalPalmSprite(),
+    fanPalm: miamiHd.singles.fanPalm ?? createFanPalmSprite(),
     joshuaTree: createJoshuaTreeSprite(),
     birch: createBirchSprite(),
     autumnMaple: createAutumnMapleSprite(),
@@ -1946,25 +2000,26 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
     volleyballNet: createVolleyballNetSprite(),
     lighthouse: createLighthouseSprite(),
     seaRock: createSeaRockSprite(),
+    ...worldHd.props,
   };
 
-  // Everything else gets recoloured copies (the first is the original)
+  // Everything else gets recoloured copies (the first is the original).
+  // Right-leaning palms mirror their already-tinted left variants so we halve startup tinting work.
+  const rightPalmSet = new Set<RoadsideSpriteKind>(MIAMI_PALM_MIRROR_PAIRS.map(([, r]) => r));
   for (const kind of Object.keys(PROP_TINTS) as RoadsideSpriteKind[]) {
-    if (propVariants[kind]) continue;
+    if (propVariants[kind] || rightPalmSet.has(kind)) continue;
     propVariants[kind] = PROP_TINTS[kind]!.map((t) => (t === NO_TINT ? props[kind] : tintSprite(props[kind], t)));
     // Trees that can appear in Autumn Roads also get the autumn colours, after the green shades
     if (AUTUMN_TREE_KINDS.has(kind)) {
       propVariants[kind]!.push(...AUTUMN_LEAVES.map((t) => tintSprite(props[kind], t)));
     }
   }
+  for (const [leftKind, rightKind] of MIAMI_PALM_MIRROR_PAIRS) {
+    if (propVariants[leftKind] && !propVariants[rightKind]) {
+      propVariants[rightKind] = propVariants[leftKind]!.map(mirrorSpriteCanvas);
+    }
+  }
 
-  const [car, carCrash, carCrashFlip, trafficCampers, trafficTruck] = await Promise.all([
-    loadFerrariSpriteSet(),
-    loadFerrariCrashRollSet(),
-    loadFerrariCrashFlipSet(),
-    loadCamperSpriteSets(),
-    loadColaTruckSpriteSet(),
-  ]);
   // Traffic reuses the same Ferrari sprite art (inner yaw angles), in other paints
   const trafficBase = sliceTrafficFerrariSpriteSet(car);
 
@@ -1987,6 +2042,6 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
     props,
     propVariants,
     propGlow,
-    pickups: buildPickupSprites(),
+    pickups: worldHd.pickups ?? buildPickupSprites(),
   };
 }

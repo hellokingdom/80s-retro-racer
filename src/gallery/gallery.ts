@@ -12,12 +12,29 @@ import { buildSpriteAtlas } from '../assets/sprites';
 import { ALL_BACKDROP_IDS } from '../assets/backdrops';
 import { TRAFFIC_PAINTS, type CarSpriteSet } from '../assets/carSprite';
 import { CAMPER_PAINTS } from '../assets/camperSprite';
+import { NANO_BANANA_PICKUPS_DONE, NANO_BANANA_PROP_KINDS } from '../assets/miamiSprites';
+import loadingScreenUrl from '../assets/loadingScreen.webp';
+import optionsBgUrl from '../assets/optionsBg.webp';
+import optionsDashUrl from '../assets/optionsDash.webp';
+import musicSelectBgUrl from '../assets/musicSelectBg.webp';
+import musicSelectDeckUrl from '../assets/musicSelectDeck.webp';
+import routePreviewBgUrl from '../assets/routePreviewBg.webp';
+import flagGirlSheetUrl from '../assets/flagGirlSheet.webp';
+import cockpitPipSheetUrl from '../assets/cockpitPipSheet.webp';
 import { allZoneIds, buildDemoTrack, zoneInfo, type ZoneId } from '../engine/track';
 import { ALL_ROUTES, FINISH_ROUTES, ROUTE_NAMES } from '../engine/route';
 import { createRouteMap } from '../engine/routeMap';
-import type { RoadsideSpriteKind, RouteId, SpriteAtlas } from '../types';
+import type { CollectibleKind, RoadsideSpriteKind, RouteId, SpriteAtlas } from '../types';
 
-type Page = { kind: 'biome'; zone: ZoneId } | { kind: 'cars' } | { kind: 'shared' } | { kind: 'props' } | { kind: 'screens' };
+type Page =
+  | { kind: 'tracker' }
+  | { kind: 'biome'; zone: ZoneId }
+  | { kind: 'cars' }
+  | { kind: 'shared' }
+  | { kind: 'props' }
+  | { kind: 'screens' };
+
+type TrackerFilter = 'all' | 'remaining' | 'done';
 
 interface BiomeUse {
   zone: ZoneId;
@@ -34,6 +51,7 @@ interface Asset {
   /** Lit windows, drawn over the image additively at night */
   glow?: HTMLCanvasElement;
   meta?: string;
+  nb3?: boolean;
 }
 
 let atlas!: SpriteAtlas;
@@ -45,6 +63,7 @@ const settings = {
   night: localStorage.getItem('gallery.night') === '1',
   checker: localStorage.getItem('gallery.checker') === '1',
   wheel: 0 as 0 | 1,
+  trackerFilter: (localStorage.getItem('gallery.trackerFilter') as TrackerFilter | null) ?? 'all',
 };
 
 /** Walks the whole course and records which sprites (and looks) each biome uses */
@@ -83,12 +102,14 @@ function collectBiomes(sprites: SpriteAtlas): BiomeUse[] {
 }
 
 function propAsset(kind: RoadsideSpriteKind, v: number, meta?: string): Asset {
-  if (v < 0) return { ref: kind, image: atlas.props[kind], meta };
+  const nb3 = NANO_BANANA_PROP_KINDS.has(kind);
+  if (v < 0) return { ref: kind, image: atlas.props[kind], meta, nb3 };
   return {
     ref: `${kind}.${v}`,
     image: atlas.propVariants[kind]![v],
     glow: atlas.propGlow[kind]?.[v],
     meta,
+    nb3,
   };
 }
 
@@ -139,6 +160,7 @@ function card(a: Asset, ground?: string, scale = 1): HTMLElement {
   box.appendChild(stage);
   const label = el('div', 'g-label');
   label.appendChild(refLink(a.ref));
+  if (a.nb3) label.appendChild(el('span', 'g-badge nb3', 'NB3'));
   label.appendChild(el('div', 'g-meta', [`${a.image.width}×${a.image.height}`, a.meta].filter(Boolean).join(' · ')));
   box.appendChild(label);
   return box;
@@ -358,6 +380,251 @@ function screensPage(main: HTMLElement): void {
   );
 }
 
+/** Ordered biome/category groups for tracking every non-vehicle sprite upgrade */
+const TRACKER_PROP_GROUPS: ReadonlyArray<{ title: string; kinds: readonly RoadsideSpriteKind[] }> = [
+  {
+    title: 'MIAMI (OCEAN DRIVE · PALM CANOPY · MIDTOWN · SUNSET PROMENADE)',
+    kinds: [
+      'miamiHotel', 'palmLeftUpright', 'palmRightUpright', 'palmLeftArch', 'palmRightArch',
+      'palmLeftOverhang', 'palmRightOverhang', 'royalPalm', 'fanPalm', 'bush',
+      'miamiClub', 'miamiTower', 'billboardTurbo', 'billboardSynth', 'billboardBeach',
+      'sunsetMarquee', 'column', 'chevronLeft', 'chevronRight', 'startBanner', 'jacaranda',
+    ],
+  },
+  {
+    title: 'SHARED BANNERS & FORK GANTRIES',
+    kinds: [
+      'finishBanner', 'forkGantry', 'forkGantryForest', 'forkGantryBeach',
+      'forkGantryShore', 'forkGantryRuins', 'forkGantryWoods', 'forkGantryNeon',
+    ],
+  },
+  {
+    title: 'BEACH & COASTAL',
+    kinds: [
+      'beachHutPink', 'beachHutMint', 'tikiBar', 'beachUmbrella', 'lifeguardTower',
+      'surfboards', 'volleyballNet', 'sailboat', 'lighthouse', 'seaRock',
+    ],
+  },
+  {
+    title: 'FOREST & AUTUMN TREES',
+    kinds: ['pine', 'cypress', 'banyan', 'birch', 'autumnMaple', 'umbrellaPine'],
+  },
+  {
+    title: 'NEON CITY / NIGHT STRIP',
+    kinds: ['neonTowerPink', 'neonTowerCyan', 'neonSignArcade', 'neonSignDisco', 'streetLight'],
+  },
+  {
+    title: 'DESERT & CANYON',
+    kinds: ['cactus', 'mesa', 'dryShrub', 'joshuaTree'],
+  },
+  {
+    title: 'ANCIENT RUINS',
+    kinds: [
+      'ruinColumn', 'ruinColumnBroken', 'ruinArch', 'obelisk', 'ruinStatue', 'ruinTemple',
+      'ruinPyramid', 'ruinWall', 'ruinBrazier', 'ruinFallenColumn', 'ruinMonolith', 'rubble',
+    ],
+  },
+  {
+    title: 'EGYPT / VALLEY OF KINGS',
+    kinds: ['egyptPyramid', 'sphinx', 'templePylon', 'lotusColumn', 'anubisShrine', 'pharaohColossus', 'papyrus'],
+  },
+  {
+    title: 'LAKE DISTRICT',
+    kinds: ['drystoneWall', 'woodenFence', 'crag', 'waterfall', 'fell', 'kirkstoneInn', 'herdwick', 'bracken'],
+  },
+  {
+    title: 'UNIQUE ROUTE LANDMARKS',
+    kinds: [
+      'forestLookout', 'boardwalkWheel', 'sunDial', 'timberTrestle', 'neonJukebox',
+      'marinaSails', 'jackalGate', 'autumnMill', 'mistViaduct', 'canyonNeedle',
+      'decoCrown', 'bridgeTower', 'bridgeHanger', 'desertObservatory', 'surfWave',
+    ],
+  },
+];
+
+const UI_NB3_ASSETS: ReadonlyArray<{ ref: string; label: string; url: string; note: string }> = [
+  { ref: 'ui.loadingScreen', label: 'Title Screen', url: loadingScreenUrl, note: 'loadingScreen.webp' },
+  { ref: 'ui.optionsBg', label: 'Controls / Options Background', url: optionsBgUrl, note: 'optionsBg.webp' },
+  { ref: 'ui.optionsDash', label: 'Controls / Options Dashboard', url: optionsDashUrl, note: 'optionsDash.webp' },
+  { ref: 'ui.musicSelectBg', label: 'Music Select Background', url: musicSelectBgUrl, note: 'musicSelectBg.webp' },
+  { ref: 'ui.musicSelectDeck', label: 'Music Select Stereo Deck', url: musicSelectDeckUrl, note: 'musicSelectDeck.webp' },
+  { ref: 'ui.routePreviewBg', label: 'Route Preview Background', url: routePreviewBgUrl, note: 'routePreviewBg.webp' },
+  { ref: 'char.flagGirl', label: 'Starting-Grid Bikini Flag Girl (6f)', url: flagGirlSheetUrl, note: 'flagGirlSheet.webp' },
+  { ref: 'ui.cockpitPip', label: 'Cockpit PiP Cameo (30f)', url: cockpitPipSheetUrl, note: 'cockpitPipSheet.webp' },
+];
+
+const PICKUP_KINDS: readonly CollectibleKind[] = ['note', 'doubleNote', 'vinyl'];
+
+function trackerCounts(): { doneProps: number; totalProps: number; donePickups: number; totalPickups: number } {
+  const allProps = Object.keys(atlas.props) as RoadsideSpriteKind[];
+  const doneProps = allProps.filter((k) => NANO_BANANA_PROP_KINDS.has(k)).length;
+  return {
+    doneProps,
+    totalProps: allProps.length,
+    donePickups: NANO_BANANA_PICKUPS_DONE ? PICKUP_KINDS.length : 0,
+    totalPickups: PICKUP_KINDS.length,
+  };
+}
+
+function statBox(label: string, done: number, total: number): HTMLElement {
+  const box = el('div', 'g-stat');
+  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+  box.appendChild(el('div', 'g-stat-label', label));
+  box.appendChild(el('div', 'g-stat-val', `${done} / ${total} (${pct}%)`));
+  const bar = el('div', 'g-bar');
+  const fill = el('div', 'g-bar-fill');
+  fill.style.width = `${pct}%`;
+  bar.appendChild(fill);
+  box.appendChild(bar);
+  return box;
+}
+
+function trackerRow(
+  ref: string,
+  thumbSrc: string,
+  done: boolean,
+  subtitle: string,
+  jumpHref?: string,
+): HTMLElement {
+  const row = el('div', `g-tracker-row ${done ? 'is-done' : ''}`);
+  row.dataset.ref = ref;
+  const thumb = el('div', 'g-thumb');
+  const img = el('img');
+  img.src = thumbSrc;
+  img.alt = ref;
+  thumb.appendChild(img);
+  row.appendChild(thumb);
+
+  const info = el('div', 'g-tracker-info');
+  const top = el('div', 'g-tracker-top');
+  top.appendChild(refLink(ref));
+  top.appendChild(el('span', `g-badge ${done ? 'nb3' : 'proc'}`, done ? '✓ NB3 HD' : '○ PROCEDURAL'));
+  info.appendChild(top);
+  const sub = el('div', 'g-tracker-sub', subtitle);
+  if (jumpHref) {
+    const sep = document.createTextNode(' · ');
+    const link = el('a', 'g-ref', 'view');
+    link.href = jumpHref;
+    sub.append(sep, link);
+  }
+  info.appendChild(sub);
+  row.appendChild(info);
+  return row;
+}
+
+function trackerPage(main: HTMLElement): void {
+  const { doneProps, totalProps, donePickups, totalPickups } = trackerCounts();
+  header(
+    main,
+    'NANO BANANA 3 SPRITE TRACKER',
+    'tracker',
+    'Tracks every non-vehicle sprite across the game (roadside scenery, landmarks, pickups, and UI/characters) so we can upgrade every biome systematically.',
+  );
+
+  // Summary cards
+  const summary = el('div', 'g-summary');
+  summary.appendChild(statBox('ROADSIDE SPRITES', doneProps, totalProps));
+  summary.appendChild(statBox('ROAD PICKUPS', donePickups, totalPickups));
+  summary.appendChild(statBox('UI SCREENS & CHARACTERS', UI_NB3_ASSETS.length, UI_NB3_ASSETS.length));
+  main.appendChild(summary);
+
+  // Filter buttons
+  const filters = el('div', 'g-filters');
+  const filterOpts: Array<[TrackerFilter, string]> = [
+    ['all', `All (${totalProps + totalPickups + UI_NB3_ASSETS.length})`],
+    ['remaining', `Remaining Procedural (${totalProps - doneProps + totalPickups - donePickups})`],
+    ['done', `Done — Nano Banana 3 (${doneProps + donePickups + UI_NB3_ASSETS.length})`],
+  ];
+  for (const [val, label] of filterOpts) {
+    const btn = el('button', `g-filter-btn ${settings.trackerFilter === val ? 'active' : ''}`, label);
+    btn.type = 'button';
+    btn.addEventListener('click', () => {
+      settings.trackerFilter = val;
+      localStorage.setItem('gallery.trackerFilter', val);
+      render();
+    });
+    filters.appendChild(btn);
+  }
+  main.appendChild(filters);
+
+  const showItem = (done: boolean): boolean =>
+    settings.trackerFilter === 'all' || (settings.trackerFilter === 'done' ? done : !done);
+
+  // Ensure any new RoadsideSpriteKind added in the future automatically appears even if uncategorized
+  const listed = new Set<RoadsideSpriteKind>();
+  for (const g of TRACKER_PROP_GROUPS) for (const k of g.kinds) listed.add(k);
+  const uncategorized = (Object.keys(atlas.props) as RoadsideSpriteKind[]).filter((k) => !listed.has(k));
+  const groups = uncategorized.length
+    ? [...TRACKER_PROP_GROUPS, { title: 'OTHER ROADSIDE SPRITES', kinds: uncategorized }]
+    : TRACKER_PROP_GROUPS;
+
+  for (const group of groups) {
+    const doneInGroup = group.kinds.filter((k) => NANO_BANANA_PROP_KINDS.has(k)).length;
+    const visibleKinds = group.kinds.filter((k) => showItem(NANO_BANANA_PROP_KINDS.has(k)));
+    if (!visibleKinds.length) continue;
+
+    const head = el('div', 'g-tracker-head');
+    head.appendChild(el('div', 'g-section-title', `${group.title} — ${doneInGroup} / ${group.kinds.length}`));
+    const bar = el('div', 'g-bar');
+    const fill = el('div', 'g-bar-fill');
+    fill.style.width = `${Math.round((doneInGroup / group.kinds.length) * 100)}%`;
+    bar.appendChild(fill);
+    head.appendChild(bar);
+    main.appendChild(head);
+
+    const list = el('div', 'g-tracker-list');
+    for (const kind of visibleKinds) {
+      const done = NANO_BANANA_PROP_KINDS.has(kind);
+      const canvas = atlas.props[kind];
+      const variants = atlas.propVariants[kind]?.length ?? 1;
+      const firstBiome = biomes.find((b) => b.kinds.has(kind));
+      const jump = firstBiome ? `#biome=${firstBiome.zone}&ref=${kind}${variants > 1 ? '.0' : ''}` : `#props&ref=${kind}`;
+      const sub = `${canvas.width}×${canvas.height} · ${variants} ${variants === 1 ? 'look' : 'looks'}`;
+      list.appendChild(trackerRow(kind, imageUrl({ ref: kind, image: canvas }, false), done, sub, jump));
+    }
+    main.appendChild(list);
+  }
+
+  // Road Pickups
+  const visiblePickups = PICKUP_KINDS.filter(() => showItem(NANO_BANANA_PICKUPS_DONE));
+  if (visiblePickups.length) {
+    const head = el('div', 'g-tracker-head');
+    head.appendChild(el('div', 'g-section-title', `ROAD PICKUPS — ${donePickups} / ${totalPickups}`));
+    const bar = el('div', 'g-bar');
+    const fill = el('div', 'g-bar-fill');
+    fill.style.width = `${Math.round((donePickups / totalPickups) * 100)}%`;
+    bar.appendChild(fill);
+    head.appendChild(bar);
+    main.appendChild(head);
+    const list = el('div', 'g-tracker-list');
+    for (const k of visiblePickups) {
+      const canvas = atlas.pickups[k];
+      list.appendChild(
+        trackerRow(`pickup.${k}`, imageUrl({ ref: `pickup.${k}`, image: canvas }, false), NANO_BANANA_PICKUPS_DONE, `${canvas.width}×${canvas.height}`, `#shared&ref=pickup.${k}`),
+      );
+    }
+    main.appendChild(list);
+  }
+
+  // UI Screens & Characters (already Nano Banana 3)
+  if (showItem(true)) {
+    const head = el('div', 'g-tracker-head');
+    head.appendChild(el('div', 'g-section-title', `UI SCREENS & CHARACTERS — ${UI_NB3_ASSETS.length} / ${UI_NB3_ASSETS.length}`));
+    const bar = el('div', 'g-bar');
+    const fill = el('div', 'g-bar-fill');
+    fill.style.width = '100%';
+    bar.appendChild(fill);
+    head.appendChild(bar);
+    main.appendChild(head);
+
+    const list = el('div', 'g-tracker-list');
+    for (const item of UI_NB3_ASSETS) {
+      list.appendChild(trackerRow(item.ref, item.url, true, `${item.label} (${item.note})`));
+    }
+    main.appendChild(list);
+  }
+}
+
 function propsPage(main: HTMLElement): void {
   const used = new Set<RoadsideSpriteKind>();
   for (const b of biomes) for (const k of b.kinds.keys()) used.add(k);
@@ -383,12 +650,13 @@ function parseHash(): { page: Page; ref?: string } {
   const params = new URLSearchParams(location.hash.slice(1));
   const ref = params.get('ref') ?? undefined;
   const biome = params.get('biome') as ZoneId | null;
+  if (params.has('tracker')) return { page: { kind: 'tracker' }, ref };
   if (biome && biomes.some((b) => b.zone === biome)) return { page: { kind: 'biome', zone: biome }, ref };
   if (params.has('cars')) return { page: { kind: 'cars' }, ref };
   if (params.has('shared')) return { page: { kind: 'shared' }, ref };
   if (params.has('props')) return { page: { kind: 'props' }, ref };
   if (params.has('screens')) return { page: { kind: 'screens' }, ref };
-  return { page: { kind: 'biome', zone: biomes[0].zone }, ref };
+  return { page: { kind: 'tracker' }, ref };
 }
 
 const pageHash = (p: Page): string => (p.kind === 'biome' ? `#biome=${p.zone}` : `#${p.kind}`);
@@ -399,7 +667,7 @@ function nav(current: Page): HTMLElement {
   const back = el('a', 'g-back', '← back to the game');
   back.href = './';
   n.appendChild(back);
-  const link = (p: Page, text: string, colour?: string): void => {
+  const link = (p: Page, text: string, colour?: string, badge?: string): void => {
     const a = el('a', 'g-link');
     a.href = pageHash(p);
     if (pageHash(p) === pageHash(current)) a.classList.add('active');
@@ -409,10 +677,17 @@ function nav(current: Page): HTMLElement {
       a.appendChild(sw);
     }
     a.appendChild(document.createTextNode(text));
+    if (badge) a.appendChild(el('span', 'g-nav-count', badge));
     n.appendChild(a);
   };
+  const { doneProps, totalProps } = trackerCounts();
+  n.appendChild(el('h2', '', 'UPGRADE TRACKER'));
+  link({ kind: 'tracker' }, 'NB3 Checklist', '#5cff9d', `${doneProps}/${totalProps}`);
   n.appendChild(el('h2', '', 'BIOMES'));
-  for (const b of biomes) link({ kind: 'biome', zone: b.zone }, b.name, b.ground);
+  for (const b of biomes) {
+    const bDone = [...b.kinds.keys()].filter((k) => NANO_BANANA_PROP_KINDS.has(k)).length;
+    link({ kind: 'biome', zone: b.zone }, b.name, b.ground, bDone > 0 ? `${bDone}/${b.kinds.size}` : undefined);
+  }
   n.appendChild(el('h2', '', 'OTHER'));
   link({ kind: 'cars' }, 'Car models');
   link({ kind: 'shared' }, 'Sky, road & pickups');
@@ -428,7 +703,8 @@ function render(): void {
   root.appendChild(nav(page));
   const main = el('main', 'g-main');
   root.appendChild(main);
-  if (page.kind === 'biome') biomePage(main, biomes.find((b) => b.zone === page.zone)!);
+  if (page.kind === 'tracker') trackerPage(main);
+  else if (page.kind === 'biome') biomePage(main, biomes.find((b) => b.zone === page.zone)!);
   else if (page.kind === 'cars') carsPage(main);
   else if (page.kind === 'shared') sharedPage(main);
   else if (page.kind === 'screens') screensPage(main);
