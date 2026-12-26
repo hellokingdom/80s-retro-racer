@@ -16,6 +16,9 @@ import { progressOf } from './traffic'
 import { formatParDelta, parDelta, parFor } from './par'
 import { MAP_CROP, SATNAV, createSatnavFrame, routeMapFor } from './routeMap'
 import musicSelectDeckUrl from '../assets/musicSelectDeck.webp'
+import musicSelectBgUrl from '../assets/musicSelectBg.webp'
+import routePreviewBgUrl from '../assets/routePreviewBg.webp'
+import flagGirlSheetUrl from '../assets/flagGirlSheet.webp'
 import cockpitPipSheetUrl from '../assets/cockpitPipSheet.webp'
 import { backdropForZoneName, type BackdropId } from '../assets/backdrops'
 import { CAR_CANVAS_HEIGHT, CAR_CANVAS_WIDTH, yawToFrameIndex } from '../assets/carSprite'
@@ -39,6 +42,7 @@ import {
   DRIFT_LEVELS,
   driftLevel,
   FORK_SEPARATION,
+  introBurnoutPose,
   MAX_SPEED,
   playerCarPlacement,
   PLAYER_Z,
@@ -426,9 +430,10 @@ export function renderFrame(
 
   setDistanceFog(ctx, state, 0)
 
-  // 5. Tire Skid Marks, Smoke, High-Detail 3D-Rotated Car Sprite & Drift Sparks
+  // 5. Tire Skid Marks, Smoke, Start-Grid Flag Girl, High-Detail 3D-Rotated Car Sprite & Drift Sparks
   renderSkidMarks(ctx, state)
   renderParticles(ctx, state, 'back')
+  renderStartFlagGirl(ctx, state, segments, camX, camY, 'far')
   renderPlayerCar(ctx, state, sprites, slope, chosen, basePercent, cameraLateral)
   renderPickupFlash(ctx, state)
   renderParticles(ctx, state, 'front')
@@ -450,6 +455,7 @@ export function renderFrame(
     const cars = carsBySeg.get(seg)
     if (cars) renderTraffic(ctx, track, seg, cars, sprites, state)
   }
+  renderStartFlagGirl(ctx, state, segments, camX, camY, 'near')
 
   // Forest mist
   if (state.fogMix > 0.01) {
@@ -477,16 +483,20 @@ export function renderFrame(
   // Floating arcade skid callouts (CHAIN X2!, CLOSE CALL!, PERFECT BOOST!)
   renderDriftCallout(ctx, state)
 
-  // 6. Retro Arcade HUD (floating SEGA OutRun style), minimap, race overlays
-  renderHud(ctx, state, track, baseSegment.zoneName, (track.depth[state.routeId] ?? 0) + 1)
+  // 6. Retro Arcade HUD (hidden on full-screen menus & route preview), minimap, race overlays
   if (state.phase === 'select' && state.select) {
     renderMusicSelect(ctx, state.select, state)
     return
   }
-  renderMusicCard(ctx, state)
-  renderCockpitPip(ctx, state)
+  const hideRaceHud =
+    state.phase === 'options' || state.phase === 'connect' || Boolean(state.startScreen)
+  if (!hideRaceHud) {
+    renderHud(ctx, state, track, baseSegment.zoneName, (track.depth[state.routeId] ?? 0) + 1)
+    renderMusicCard(ctx, state)
+    renderCockpitPip(ctx, state)
+  }
   // Course map and minimap are hidden for now (to be improved); flip SHOW_COURSE_MAPS to bring them back
-  if (SHOW_COURSE_MAPS) {
+  if (SHOW_COURSE_MAPS && !hideRaceHud) {
     const courseMap = getCourseMap(track)
     if (state.showMap || state.phase === 'countdown') {
       drawCourseMap(ctx, courseMap, state, 'full')
@@ -494,8 +504,107 @@ export function renderFrame(
       drawCourseMap(ctx, courseMap, state, 'mini')
     }
   }
-  renderRaceOverlay(ctx, state)
+  if (!hideRaceHud) {
+    renderRaceOverlay(ctx, state)
+  }
   renderStartScreen(ctx, state, track, sprites)
+}
+
+// Eagerly preload bespoke screen backgrounds & animated starting-grid bikini flag girl
+const musicSelectBgImg = new Image()
+musicSelectBgImg.decoding = 'async'
+musicSelectBgImg.src = musicSelectBgUrl
+
+const routePreviewBgImg = new Image()
+routePreviewBgImg.decoding = 'async'
+routePreviewBgImg.src = routePreviewBgUrl
+
+const flagGirlImg = new Image()
+flagGirlImg.decoding = 'async'
+flagGirlImg.src = flagGirlSheetUrl
+
+const FLAG_GIRL_Z = PLAYER_Z + 980
+const FLAG_GIRL_OFFSET = -0.58
+const FLAG_GIRL_FRAME_W = 260
+const FLAG_GIRL_FRAME_H = 260
+const FLAG_GIRL_COLS = 3
+const FLAG_GIRL_ANCHOR_X = 115
+const FLAG_GIRL_FOOT_Y = 252
+const FLAG_GIRL_WORLD_SCALE = 1550
+
+/**
+ * Animated 16-bit OutRun starting-grid flag girl in true 3D road perspective: stands ahead-left
+ * of the pole slot during the burnout & 3-2-1 countdown, whips the checkered flag down on GO!,
+ * and waves goodbye as the Ferrari blasts past her in full perspective.
+ */
+function renderStartFlagGirl(
+  ctx: DrawContext,
+  state: GameState,
+  segments: readonly RoadSegment[],
+  camX: number,
+  camY: number,
+  pass: 'far' | 'near',
+): void {
+  if (state.routeId !== 'trunk') return
+  if (state.phase !== 'countdown' && state.phase !== 'racing') return
+  if (!flagGirlImg.complete || flagGirlImg.naturalWidth === 0) return
+
+  const camZ = FLAG_GIRL_Z - state.position
+  if (pass === 'far' && camZ < PLAYER_Z) return
+  if (pass === 'near' && (camZ >= PLAYER_Z || camZ <= CAMERA_DEPTH * 220)) return
+  if (camZ > SEGMENT_LENGTH * 90) return
+
+  const scale = CAMERA_DEPTH / camZ
+  const segIdx = Math.min(segments.length - 1, Math.max(0, Math.floor(FLAG_GIRL_Z / SEGMENT_LENGTH)))
+  const segPct = (FLAG_GIRL_Z % SEGMENT_LENGTH) / SEGMENT_LENGTH
+  const seg = segments[segIdx]
+  const groundWorldY = seg ? lerp(seg.p1.world.y, seg.p2.world.y, segPct) : 0
+
+  const worldX = FLAG_GIRL_OFFSET * ROAD_HALF_WIDTH
+  const screenX = SCREEN_WIDTH / 2 + scale * (worldX - camX) * (SCREEN_WIDTH / 2)
+  const screenY = SCREEN_HEIGHT / 2 - scale * (groundWorldY - camY) * (SCREEN_HEIGHT / 2)
+
+  // Choose animation frame synced to burnout, 3-2-1 countdown, GO! flag whip, and goodbye wave
+  let frame = 0
+  if (state.phase === 'countdown') {
+    if (state.startScreen || state.phaseTime < 0) frame = 0
+    else if (state.phaseTime < 1) frame = 1
+    else if (state.phaseTime < 2) frame = 2
+    else frame = 3
+  } else {
+    frame = state.raceTime < 0.28 ? 4 : 5
+  }
+
+  const destW = FLAG_GIRL_FRAME_W * scale * FLAG_GIRL_WORLD_SCALE
+  const destH = FLAG_GIRL_FRAME_H * scale * FLAG_GIRL_WORLD_SCALE
+  if (destW < 4 || screenX + destW < 0 || screenX - destW > SCREEN_WIDTH) return
+
+  // Subtle coastal breeze sway while staging, crisp explosive pose on GO!
+  const sway = frame <= 3 ? Math.sin(state.time * 4.5) * 1.4 * scale * FLAG_GIRL_WORLD_SCALE : 0
+  const destX = screenX - (FLAG_GIRL_ANCHOR_X / FLAG_GIRL_FRAME_W) * destW
+  const destY = screenY - (FLAG_GIRL_FOOT_Y / FLAG_GIRL_FRAME_H) * destH + sway
+
+  // Ground-locked perspective contact shadow beneath her sandals
+  const shadowRx = Math.max(4, destW * 0.17)
+  const shadowRy = Math.max(2, destH * 0.032)
+  ctx.fillStyle = `rgba(6, 3, 14, ${(0.44 * (1 - nightLevel * 0.35)).toFixed(3)})`
+  ctx.beginPath()
+  ctx.ellipse(screenX + 2, screenY, shadowRx, shadowRy, 0, 0, Math.PI * 2)
+  ctx.fill()
+
+  const col = frame % FLAG_GIRL_COLS
+  const row = Math.floor(frame / FLAG_GIRL_COLS)
+  ctx.drawImage(
+    flagGirlImg,
+    col * FLAG_GIRL_FRAME_W,
+    row * FLAG_GIRL_FRAME_H,
+    FLAG_GIRL_FRAME_W,
+    FLAG_GIRL_FRAME_H,
+    Math.round(destX),
+    Math.round(destY),
+    Math.round(destW),
+    Math.round(destH),
+  )
 }
 
 /** Seconds for the map to come in, and to fly off once start is pressed */
@@ -540,10 +649,20 @@ function renderStartScreen(ctx: DrawContext, state: GameState, track: Track, spr
   const my = sy + barH + Math.round((sc.h - barH - mh) / 2)
 
   ctx.save()
+  // Fade the coastal overlook background out quickly on launch so the burnout arrival plays in full clarity
+  const bgAlpha = screen ? inT : Math.max(0, 1 - outT * 1.9)
+  if (bgAlpha > 0.01) {
+    ctx.globalAlpha = bgAlpha
+    if (routePreviewBgImg.complete && routePreviewBgImg.naturalWidth > 0) {
+      ctx.drawImage(routePreviewBgImg, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+      ctx.fillStyle = 'rgba(6, 3, 16, 0.22)'
+      ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+    } else {
+      ctx.fillStyle = 'rgba(6, 3, 16, 0.45)'
+      ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+    }
+  }
   ctx.globalAlpha = alpha
-  // Dim the grid a little behind it, and a drop shadow under the unit
-  ctx.fillStyle = 'rgba(6, 3, 16, 0.35)'
-  ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
   // (two overlapping rectangles, so the shadow's corners round off like the case's)
   ctx.fillStyle = 'rgba(0, 0, 0, 0.32)'
   ctx.fillRect(ux + 30, uy + 14, SATNAV.w - 44, SATNAV.h - 2)
@@ -3116,24 +3235,44 @@ function renderPlayerCar(
   basePercent: number,
   cameraLateral: number,
 ): void {
+  const burnout = introBurnoutPose(state.phase, state.phaseTime, Boolean(state.startScreen))
   const frameIdx = yawToFrameIndex(state.visualYaw, sprites.car.count)
-  const wheelFrame: 0 | 1 = Math.floor(state.position / 90) % 2 === 0 ? 0 : 1
+  const wheelFrame: 0 | 1 = burnout.active
+    ? Math.floor(state.time * 28) % 2 === 0
+      ? 0
+      : 1
+    : Math.floor(state.position / 90) % 2 === 0
+      ? 0
+      : 1
   const car = sprites.car.frames[frameIdx][wheelFrame]
   const anchors = sprites.car.anchors[frameIdx]
 
-  const place = playerCarPlacement(state.visualYaw, state.driftDepth, car.width, car.height)
-  const carDrawW = place.w
-  const carX = place.x
-  const carDrawH = place.h
-  const groundY = place.groundY
-  const scaleX = place.scaleX
-  const scaleY = place.scaleY
+  const basePlace = playerCarPlacement(state.visualYaw, state.driftDepth, car.width, car.height)
+  const scaleX = basePlace.scaleX * burnout.scaleMult
+  const scaleY = basePlace.scaleY * burnout.scaleMult
+  const carDrawW = car.width * scaleX
+  const carDrawH = car.height * scaleY
+  const carX = Math.round(basePlace.x + (basePlace.w - carDrawW) * 0.5 + burnout.offsetX)
+  const groundY = Math.round(basePlace.groundY + (basePlace.h - carDrawH) + burnout.offsetY)
+
   const bob = playerCarBob(state, slope)
-  // Suspension squat under hard braking or turbo boost (shadow stays locked to groundY!)
+  // V12 idle rev tremble & blip squat on 3-2-1, plus deep launch squat off the line
+  const stagingRev =
+    state.phase === 'countdown' && !state.startScreen && state.phaseTime >= 0 && state.phaseTime % 1 < 0.24
+  const revTremble =
+    burnout.active
+      ? Math.sin(state.time * 72) * 1.1
+      : stagingRev
+        ? Math.sin(state.time * 68) * 0.85
+        : 0
+  const launchSquat =
+    state.phase === 'racing' && state.raceTime < 0.45 ? 3.5 * (1 - state.raceTime / 0.45) : 0
+  // Suspension squat under hard braking, turbo boost, burnout slide, or launch (shadow stays locked to groundY!)
   const brakeSquat = state.isBraking && state.speed > 400 ? 2.2 : 0
   const boostSquat = state.boostTimer > 0 ? 1.6 : 0
-  const squat = brakeSquat + boostSquat
-  const carY = Math.round(groundY + bob + squat)
+  const revSquat = stagingRev ? 2.0 : 0
+  const squat = brakeSquat + boostSquat + burnout.squat + revSquat + launchSquat
+  const carY = Math.round(groundY + bob + squat + revTremble)
 
   // Full 3D crash rollover: ballistic 3D trajectory (parabolic height + forward depth into
   // pinhole perspective + lateral arc), 16-angle 3D barrel-flip frames with sub-frame roll
@@ -3176,8 +3315,10 @@ function renderPlayerCar(
       const sample = sampleCrashFrames(crashSet, pose.spinTurns)
       const s = smoothstep01(sample.t)
 
-      const drawScaleX = scaleX * depthZoom * pose.squashX
-      const drawScaleY = scaleY * depthZoom * pose.squashY
+      // Keep tall end-over-end forward-flip silhouettes cleanly proportioned mid-air (no looming at camera)
+      const flipCompact = isForwardFlip ? 1 - 0.12 * Math.sin(Math.PI * pose.airProgress) : 1
+      const drawScaleX = scaleX * depthZoom * pose.squashX * flipCompact
+      const drawScaleY = scaleY * depthZoom * pose.squashY * flipCompact
       const fw = crashSet.width * drawScaleX
       const fh = crashSet.height * drawScaleY
       const pivotFromTire = (crashSet.tirePlaneY - crashSet.pivotY) * drawScaleY
@@ -3208,11 +3349,11 @@ function renderPlayerCar(
       const crashAlpha = 1 - uprightMix
       if (crashAlpha > 0.01) {
         if (isForwardFlip) {
-          // Smooth vertical foreshortening bridge between consecutive pitch frames
+          // Gentle vertical foreshortening bridge between consecutive pitch frames
           const h0 = crashSet.frameHeights[sample.idx0]
           const h1 = crashSet.frameHeights[sample.idx1]
-          const stretch0 = lerp(1, clamp(h1 / h0, 0.72, 1.35), s * 0.45)
-          const stretch1 = lerp(clamp(h0 / h1, 0.72, 1.35), 1, 0.55 + s * 0.45)
+          const stretch0 = lerp(1, clamp(h1 / h0, 0.88, 1.12), s * 0.28)
+          const stretch1 = lerp(clamp(h0 / h1, 0.88, 1.12), 1, 0.72 + s * 0.28)
           drawFlipFrame(sample.idx0, crashAlpha * (1 - s), 0, stretch0)
           drawFlipFrame(sample.idx1, crashAlpha * s, 0, stretch1)
         } else {
@@ -3411,15 +3552,17 @@ function renderPlayerCar(
   }
 
   // Twin neon afterburner exhaust flames locked to rotated 3D quad exhaust tips
-  if (state.boostTimer > 0) {
+  const launchFlame = state.phase === 'racing' && state.raceTime < 0.42 && state.speed > 120
+  if (state.boostTimer > 0 || launchFlame) {
     const perfectFlare = state.perfectBoostAge < 0.65 ? 8 : 0
-    const flicker = 14 + perfectFlare + (Math.floor(state.time * 42) % 3) * 6
+    const launchBoost = launchFlame ? 1 - state.raceTime / 0.42 : 1
+    const flicker = Math.round((14 + perfectFlare + (Math.floor(state.time * 42) % 3) * 6) * launchBoost)
     for (const ex of anchors.exhausts) {
       const fx = Math.round(carX + ex.x * scaleX)
       const fy = Math.round(carY + ex.y * scaleY)
-      ctx.fillStyle = perfectFlare > 0 ? '#ffe96b' : '#2cf6ff'
+      ctx.fillStyle = launchFlame && state.boostTimer <= 0 ? '#ff7b29' : perfectFlare > 0 ? '#ffe96b' : '#2cf6ff'
       ctx.fillRect(fx - 9, fy, 18, flicker)
-      ctx.fillStyle = '#ff2a85'
+      ctx.fillStyle = launchFlame && state.boostTimer <= 0 ? '#ffe96b' : '#ff2a85'
       ctx.fillRect(fx - 6, fy + 3, 12, Math.max(6, flicker - 4))
       ctx.fillStyle = '#fff5a3'
       ctx.fillRect(fx - 3, fy, 6, Math.max(4, flicker - 8))
@@ -3674,8 +3817,22 @@ function renderMusicSelect(
   const mono = (size: number): string =>
     `bold ${size}px ui-monospace, Menlo, Consolas, monospace`
 
+  // Bespoke 16-bit Miami twilight neon-bay background framing the 80s car-stereo head unit
+  if (musicSelectBgImg.complete && musicSelectBgImg.naturalWidth > 0) {
+    ctx.drawImage(musicSelectBgImg, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+    const glow = ctx.createRadialGradient(cx, py + ph * 0.5, 110, cx, py + ph * 0.5, 520)
+    glow.addColorStop(0, `rgba(44, 246, 255, ${(0.08 + state.beatPulse * 0.08).toFixed(3)})`)
+    glow.addColorStop(0.55, 'rgba(10, 4, 24, 0.25)')
+    glow.addColorStop(1, 'rgba(4, 2, 14, 0.58)')
+    ctx.fillStyle = glow
+    ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+  } else {
+    ctx.fillStyle = 'rgba(8, 4, 20, 0.72)'
+    ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+  }
+
   // Drop shadow + car-stereo dashboard head unit
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.48)'
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.52)'
   ctx.fillRect(px + 6, py + 8, pw, ph)
   if (musicDeckImg.complete && musicDeckImg.naturalWidth > 0) {
     ctx.drawImage(musicDeckImg, px, py, pw, ph)
@@ -3905,6 +4062,10 @@ function renderMusicCard(
 
   const expand = Math.max(startExpand, changeExpand)
   const enter = state.phase === 'countdown' ? ease(state.phaseTime / 0.3) : 1
+  if (enter <= 0.01) {
+    ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace'
+    return
+  }
   const slideX = Math.round((1 - enter) * -28)
 
   // Two-stage collapse: text fades out cleanly first, then the frame & cover shrink to artwork
@@ -4165,12 +4326,25 @@ function renderRaceOverlay(
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
 
-  if (state.phase === 'countdown') {
-    const left = COUNTDOWN_SECONDS - state.phaseTime
-    const label = left > 0 ? String(Math.ceil(left)) : ''
-    if (label) {
-      const pulse = 1 + (Math.ceil(left) - left) * 0.35
-      drawBigArcadeDigits(ctx, label, SCREEN_WIDTH / 2, SCREEN_HEIGHT - 122, 2.2 * pulse, 'center')
+  if (state.phase === 'countdown' && !state.startScreen) {
+    if (state.phaseTime < 0) {
+      const flash = Math.floor(state.time * 10) % 2 === 0
+      drawArcadeText(
+        ctx,
+        'GET READY!',
+        SCREEN_WIDTH / 2,
+        SCREEN_HEIGHT / 2 - 96,
+        flash ? 'gold' : 'cyan',
+        2.3,
+        'center',
+      )
+    } else {
+      const left = COUNTDOWN_SECONDS - state.phaseTime
+      const label = left > 0 ? String(Math.ceil(left)) : ''
+      if (label) {
+        const pulse = 1 + (Math.ceil(left) - left) * 0.35
+        drawBigArcadeDigits(ctx, label, SCREEN_WIDTH / 2, SCREEN_HEIGHT - 122, 2.2 * pulse, 'center')
+      }
     }
   } else if (state.phase === 'racing' && state.raceTime < 1.0) {
     drawArcadeText(ctx, 'GO!', SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 - 86, 'green', 4.5, 'center')
@@ -4460,7 +4634,15 @@ function renderHud(
 
   const tachW = 204
   const tachX = rightEdge - tachW
-  drawTachometerBar(ctx, tachX, 38, tachW, 18, state.speed / MAX_SPEED, state.boostTimer > 0, state.time)
+  const burnout = introBurnoutPose(state.phase, state.phaseTime, Boolean(state.startScreen))
+  const tachRatio = burnout.active
+    ? 0.84 - burnout.t * 0.32 + Math.sin(state.time * 40) * 0.05
+    : state.phase === 'countdown' && state.phaseTime >= 0
+      ? state.phaseTime % 1 < 0.24
+        ? 0.68 - (state.phaseTime % 1) * 1.4
+        : 0.16 + Math.sin(state.time * 18) * 0.03
+      : state.speed / MAX_SPEED
+  drawTachometerBar(ctx, tachX, 38, tachW, 18, tachRatio, state.boostTimer > 0 || burnout.active, state.time)
 
   const gearVal = `${gear} / ${state.autopilot ? 'DEMO' : 'MANUAL'}`
   const gearValW = measureArcadeText(gearVal, 1)

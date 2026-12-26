@@ -72,15 +72,21 @@ export function computeCrashPose(crash: CrashState): CrashPose3D {
   const air = crashAirTime(crash);
   const t = crash.time;
   const isForwardFlip = crash.mode === 'flip';
-  const peakDx = crash.dir * (isForwardFlip ? 26 + 10 * crash.rolls : 48 + 18 * crash.rolls);
+  const peakDx = crash.dir * (isForwardFlip ? 24 + 8 * crash.rolls : 46 + 16 * crash.rolls);
+  // Modest forward depth throw so the car stays readable in 3D without yo-yo zooming at the camera:
+  // it vaults forward mid-air, lands still ahead of the camera, and the chase cam catches up on settle.
+  const peakZ = isForwardFlip ? 175 + 40 * crash.rolls : 155 + 35 * crash.rolls;
+  const landZ = peakZ * 0.55;
 
   if (t < air) {
     const u = Math.max(0, Math.min(1, t / air));
-    // True parabolic ballistic arc under gravity (forward vertical flips vault higher & further ahead!)
-    const peakY = isForwardFlip ? 315 + 140 * crash.rolls : 265 + 135 * crash.rolls;
+    // True parabolic ballistic arc under gravity (generous headroom inside the 540px viewport)
+    const peakY = isForwardFlip ? 260 + 95 * crash.rolls : 240 + 110 * crash.rolls;
     const worldY = peakY * 4 * u * (1 - u);
-    // Smooth sine depth throw: starts at 0, peaks mid-air, returns seamlessly to 0 at touchdown (no pop!)
-    const worldZ = (isForwardFlip ? 340 + 110 * crash.rolls : 260 + 90 * crash.rolls) * Math.sin(Math.PI * u);
+    // Smooth depth arc: launches from 0 -> peaks at peakZ -> lands at landZ (no aggressive zoom-in!)
+    const arc = Math.sin(Math.PI * u);
+    const smoothU = u * u * (3 - 2 * u);
+    const worldZ = landZ * smoothU + (peakZ - landZ * 0.5) * arc;
     // Smooth lateral slide arc in the knockback direction
     const easeOut = 1 - Math.pow(1 - u, 1.7);
     const screenDx = peakDx * easeOut;
@@ -101,6 +107,10 @@ export function computeCrashPose(crash: CrashState): CrashPose3D {
   }
 
   const afterAir = t - air;
+  const totalGround = BOUNCE_TIME + LANDED_TIME;
+  const groundU = Math.min(1, afterAir / totalGround);
+  // Chase camera smoothly closes the remaining forward distance while the car bounces & settles
+  const settleWorldZ = landZ * (1 - groundU * groundU * (3 - 2 * groundU));
 
   if (afterAir < BOUNCE_TIME) {
     const b = afterAir / BOUNCE_TIME;
@@ -113,7 +123,7 @@ export function computeCrashPose(crash: CrashState): CrashPose3D {
         phase: 'bounce',
         airProgress: 1,
         worldY: 0,
-        worldZ: 0,
+        worldZ: settleWorldZ,
         screenDx: bounceDx,
         spinTurns: crash.rolls,
         residualRoll: crash.dir * (isForwardFlip ? 0.06 : 0.12) * sq,
@@ -122,12 +132,12 @@ export function computeCrashPose(crash: CrashState): CrashPose3D {
       };
     }
     const hopU = (b - 0.22) / 0.78;
-    const worldY = (isForwardFlip ? 68 + 14 * crash.rolls : 50 + 12 * crash.rolls) * 4 * hopU * (1 - hopU);
+    const worldY = (isForwardFlip ? 62 + 12 * crash.rolls : 48 + 10 * crash.rolls) * 4 * hopU * (1 - hopU);
     return {
       phase: 'bounce',
       airProgress: 1,
       worldY,
-      worldZ: 0,
+      worldZ: settleWorldZ,
       screenDx: bounceDx,
       spinTurns: crash.rolls,
       residualRoll: -crash.dir * (isForwardFlip ? 0.045 : 0.1) * Math.sin(Math.PI * hopU),
@@ -145,7 +155,7 @@ export function computeCrashPose(crash: CrashState): CrashPose3D {
     phase: 'landed',
     airProgress: 1,
     worldY: 0,
-    worldZ: 0,
+    worldZ: settleWorldZ,
     screenDx: peakDx * 0.65 * (1 - settleU * settleU * (3 - 2 * settleU)),
     spinTurns: crash.rolls,
     residualRoll: crash.dir * Math.sin(settled * 20) * (isForwardFlip ? 0.05 : 0.09) * decay,

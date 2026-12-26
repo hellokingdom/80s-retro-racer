@@ -220,8 +220,76 @@ export const FORK_SEPARATION = 1.7;
 /** Default distance of the shoreline from the road centre, in road half-widths */
 export const SEA_EDGE = 3.4;
 
+/** Burnout-into-grid arrival duration before the 3-2-1 countdown starts, in seconds */
+export const INTRO_BURNOUT_SECONDS = 1.05;
 /** Grid countdown before GO, in seconds */
 export const COUNTDOWN_SECONDS = 3;
+
+export interface IntroBurnoutPose {
+  active: boolean;
+  /** Normalized progress 0..1 across the burnout arrival */
+  t: number;
+  /** Visual yaw (-1..+1) for the powerslide & counter-whip into the starting box */
+  yaw: number;
+  /** Screen-space X offset (pixels) from centre grid */
+  offsetX: number;
+  /** Screen-space Y offset (pixels) from centre grid */
+  offsetY: number;
+  /** Scale multiplier (>1 starts closer in the foreground, settles to 1.0) */
+  scaleMult: number;
+  /** Suspension squat in pixels */
+  squat: number;
+  /** Whether brake lights flash while hooking into the starting box */
+  braking: boolean;
+  /** Intensity (0..1) of tire smoke / screech */
+  smoke: number;
+}
+
+const INACTIVE_BURNOUT: IntroBurnoutPose = {
+  active: false,
+  t: 1,
+  yaw: 0,
+  offsetX: 0,
+  offsetY: 0,
+  scaleMult: 1,
+  squat: 0,
+  braking: false,
+  smoke: 0,
+};
+
+/**
+ * Shared burnout-into-grid choreography used by both simulation (particles, skid marks, audio)
+ * and renderer (car sprite & ground contact) so tires, smoke, and rubber lock to the exact pixel.
+ */
+export function introBurnoutPose(
+  phase: string,
+  phaseTime: number,
+  startScreenOpen: boolean,
+): IntroBurnoutPose {
+  if (phase !== 'countdown' || startScreenOpen || phaseTime >= 0) return INACTIVE_BURNOUT;
+  const t = Math.min(1, Math.max(0, (phaseTime + INTRO_BURNOUT_SECONDS) / INTRO_BURNOUT_SECONDS));
+  const inv = 1 - t;
+  const easeOut = 1 - inv * inv * inv;
+  // Smooth S-curve powerslide from +0.76 -> counter-whip -0.18 around t=0.76 -> settle to 0
+  let yaw: number;
+  if (t < 0.62) {
+    const u = t / 0.62;
+    yaw = 0.76 - 0.44 * (u * u * (3 - 2 * u));
+  } else if (t < 0.84) {
+    const u = (t - 0.62) / 0.22;
+    yaw = 0.32 - 0.50 * (u * u * (3 - 2 * u));
+  } else {
+    const u = (t - 0.84) / 0.16;
+    yaw = -0.18 * (1 - u * u * (3 - 2 * u));
+  }
+  const offsetX = -215 * (1 - easeOut) + Math.sin(t * Math.PI) * 14;
+  const offsetY = 26 * (1 - easeOut);
+  const scaleMult = 1 + 0.14 * (1 - easeOut);
+  const squat = 4.2 * (1 - t * 0.85) + (t > 0.66 && t < 0.9 ? 1.8 : 0);
+  const braking = t > 0.66 && t < 0.92;
+  const smoke = t < 0.94 ? Math.min(1, 0.35 + (1 - t) * 0.95) : 0;
+  return { active: true, t, yaw, offsetX, offsetY, scaleMult, squat, braking, smoke };
+}
 /** Results card stays up this long before the demo restarts on its own */
 export const FINISH_HOLD_SECONDS = 6;
 

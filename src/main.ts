@@ -42,6 +42,8 @@ import {
   FINISH_HOLD_SECONDS,
   FIXED_DT,
   FORK_SEPARATION,
+  INTRO_BURNOUT_SECONDS,
+  introBurnoutPose,
   MAX_SPEED,
   OFF_ROAD_DECEL,
   OFF_ROAD_LIMIT,
@@ -333,7 +335,7 @@ async function bootstrap(): Promise<void> {
     const par = track.par ? Math.min(...Object.values(track.par.seconds).filter((v): v is number => v !== undefined)) : null;
     state.startScreen = { age: 0, title, artist, par: Number.isFinite(par) ? par : null };
     state.phase = 'countdown';
-    state.phaseTime = 0;
+    state.phaseTime = -INTRO_BURNOUT_SECONDS;
   };
 
   /**
@@ -360,7 +362,11 @@ async function bootstrap(): Promise<void> {
     pendingSong = null;
     state.startScreen = null;
     state.launchAge = 0;
-    state.phaseTime = 0;
+    state.phaseTime = -INTRO_BURNOUT_SECONDS;
+    state.skidMarks.length = 0;
+    state.particles.length = 0;
+    state.visualYaw = 0.76;
+    state.visualYawVel = 0;
     if (sfxEnabled) playTierUpSfx(false);
   };
   const showHint = (text: string): void => {
@@ -855,11 +861,12 @@ async function bootstrap(): Promise<void> {
         forkWarnedRoute = null;
       }
       if (sfxEnabled) {
-        // 3 - 2 - 1 countdown voice synced to the on-screen digits
-        if (state.phase === 'countdown' && !state.startScreen) {
+        // 3 - 2 - 1 countdown voice synced to the on-screen digits (after burnout arrival)
+        if (state.phase === 'countdown' && !state.startScreen && state.phaseTime >= 0) {
           const digit = Math.ceil(COUNTDOWN_SECONDS - state.phaseTime);
           if (digit >= 1 && digit <= 3 && digit !== lastCountdownSpoken) {
             lastCountdownSpoken = digit;
+            state.driftBackfireAge = 0;
             playVocalCallout(
               [digit === 3 ? 'count_3' : digit === 2 ? 'count_2' : 'count_1'],
               'force',
@@ -976,30 +983,43 @@ async function bootstrap(): Promise<void> {
       const route = track.routes[state.routeId];
       const seg = route.segments[Math.floor(state.position / SEGMENT_LENGTH) % route.segments.length];
       const inRace = state.phase === 'countdown' || state.phase === 'racing' || state.phase === 'finished';
+      const burnout = introBurnoutPose(state.phase, state.phaseTime, Boolean(state.startScreen));
+      const countdownRevBlip =
+        state.phase === 'countdown' && !state.startScreen && state.phaseTime >= 0 && (state.phaseTime % 1) < 0.24;
+      const launchScreech = state.phase === 'racing' && state.raceTime < 0.55;
       const throttle =
         state.phase === 'finished'
           ? 0
-          : state.phase === 'countdown'
-            ? input.state.accelerate
-              ? 1
-              : 0
-            : state.autopilot
-              ? 0.85
-              : input.state.accelerate
+          : burnout.active
+            ? 0.92
+            : state.phase === 'countdown'
+              ? input.state.accelerate
                 ? 1
-                : 0;
+                : countdownRevBlip
+                  ? 0.72
+                  : 0.12
+              : state.autopilot
+                ? 0.85
+                : input.state.accelerate
+                  ? 1
+                  : 0;
+      const audioAbsDrift = burnout.active
+        ? 0.78 * burnout.smoke
+        : launchScreech
+          ? 0.58 * (1 - state.raceTime / 0.55)
+          : Math.abs(state.driftAngle);
       updateCarAudio({
         enabled: sfxEnabled,
-        active: inRace,
+        active: inRace && !state.startScreen,
         countdown: state.phase === 'countdown',
-        speedRatio: state.speed / MAX_SPEED,
+        speedRatio: burnout.active ? 0.32 * (1 - burnout.t * 0.4) : state.speed / MAX_SPEED,
         throttle,
-        braking: !state.autopilot && input.state.brake,
-        absDrift: Math.abs(state.driftAngle),
-        driftDepth: state.driftDepth,
+        braking: burnout.active ? burnout.braking : !state.autopilot && input.state.brake,
+        absDrift: audioAbsDrift,
+        driftDepth: burnout.active ? 0.55 : state.driftDepth,
         driftTier: driftLevel(state.driftCharge),
         offRoad: seg ? isOffRoad(state.playerX, seg) : false,
-        boosting: state.boostTimer > 0,
+        boosting: state.boostTimer > 0 || (state.phase === 'racing' && state.raceTime < 0.35),
         crashed: state.crash !== null,
         dt: rawDt,
       });
@@ -1261,7 +1281,7 @@ function resetToGrid(state: GameState, headless = false): void {
   state.particles.length = 0;
   state.skidMarks.length = 0;
   state.phase = 'countdown';
-  state.phaseTime = 0;
+  state.phaseTime = headless ? 0 : -INTRO_BURNOUT_SECONDS;
   state.raceTime = 0;
   state.parResult = null;
   state.parSplit = null;
@@ -1315,11 +1335,12 @@ function stepSimulation(
   state.time += dt;
   state.parSplitAge += dt;
   state.launchAge += dt;
-  // On the start screen the grid waits: the countdown starts when you press start
+  // On the start screen the grid waits: the burnout & countdown start when you press start
   if (state.startScreen) {
     state.startScreen.age += dt;
-    state.phaseTime = -dt;
+    state.phaseTime = -INTRO_BURNOUT_SECONDS - dt;
   }
+  const prevPhaseTime = state.phaseTime;
   state.phaseTime += dt;
   state.driftBackfireAge += dt;
   state.nearMissAge += dt;
@@ -1686,30 +1707,43 @@ function stepSimulation(
   }
 
   // --- 5. Physically Grounded Spring-Damped 3D Car Yaw ---
-  const headingFromSteer = state.steerAmount * 0.38 * clamp(0.35 + activeSpeedFactor, 0, 1);
-  const slipFromLateral = clamp(state.lateralVelocity * 0.11, -0.25, 0.25);
-  // Grip turns the body as far as it always did; a drift swings it out to the full 42°
-  const targetYaw =
-    state.driftDir !== 0
-      ? clamp(state.driftAngle + state.steerAmount * 0.06, -1, 1)
-      : clamp((headingFromSteer + slipFromLateral) * GRIP_YAW_SCALE, -0.52 * GRIP_YAW_SCALE, 0.52 * GRIP_YAW_SCALE);
-
-  // Snappy, lively spring in a drift for crisp swaps, and even tighter snap-back when straightening up
-  const stiffness = state.driftDir !== 0 ? 128 : 155;
-  const damping = state.driftDir !== 0 ? 14 : 20;
-  const yawAccel = (targetYaw - state.visualYaw) * stiffness - state.visualYawVel * damping;
-  state.visualYawVel += yawAccel * dt;
-  state.visualYaw = clamp(state.visualYaw + state.visualYawVel * dt, -1, 1);
-  if (Math.abs(targetYaw) < 0.005 && Math.abs(state.visualYaw) < 0.005 && Math.abs(state.visualYawVel) < 0.01) {
-    state.visualYaw = 0;
+  const burnout = introBurnoutPose(state.phase, state.phaseTime, Boolean(state.startScreen));
+  if (burnout.active) {
+    state.visualYaw = burnout.yaw;
     state.visualYawVel = 0;
+    state.isBraking = burnout.braking;
+    const prevT = clamp((prevPhaseTime + INTRO_BURNOUT_SECONDS) / INTRO_BURNOUT_SECONDS, 0, 1);
+    if ((prevT < 0.24 && burnout.t >= 0.24) || (prevT < 0.72 && burnout.t >= 0.72)) {
+      state.driftBackfireAge = 0;
+    }
+  } else {
+    const headingFromSteer = state.steerAmount * 0.38 * clamp(0.35 + activeSpeedFactor, 0, 1);
+    const slipFromLateral = clamp(state.lateralVelocity * 0.11, -0.25, 0.25);
+    // Grip turns the body as far as it always did; a drift swings it out to the full 42°
+    const targetYaw =
+      state.driftDir !== 0
+        ? clamp(state.driftAngle + state.steerAmount * 0.06, -1, 1)
+        : clamp((headingFromSteer + slipFromLateral) * GRIP_YAW_SCALE, -0.52 * GRIP_YAW_SCALE, 0.52 * GRIP_YAW_SCALE);
+
+    // Snappy, lively spring in a drift for crisp swaps, and even tighter snap-back when straightening up
+    const stiffness = state.driftDir !== 0 ? 128 : 155;
+    const damping = state.driftDir !== 0 ? 14 : 20;
+    const yawAccel = (targetYaw - state.visualYaw) * stiffness - state.visualYawVel * damping;
+    state.visualYawVel += yawAccel * dt;
+    state.visualYaw = clamp(state.visualYaw + state.visualYawVel * dt, -1, 1);
+    if (Math.abs(targetYaw) < 0.005 && Math.abs(state.visualYaw) < 0.005 && Math.abs(state.visualYawVel) < 0.01) {
+      state.visualYaw = 0;
+      state.visualYawVel = 0;
+    }
   }
 
-  // Subtle OutRun 2 horizon roll leaning into deep skids + forward zoom punch on turbo exit
+  // Subtle OutRun 2 horizon roll leaning into deep skids + forward zoom punch on turbo exit / burnout
   const targetRoll =
     state.phase === 'racing' && !crashed
       ? clamp(-state.visualYaw * (0.016 + state.driftDepth * 0.026), -0.042, 0.042)
-      : 0;
+      : burnout.active
+        ? clamp(-burnout.yaw * 0.018, -0.02, 0.02)
+        : 0;
   state.cameraRoll += (targetRoll - state.cameraRoll) * Math.min(1, dt * (state.driftDir !== 0 ? 6.5 : 9.5));
   if (Math.abs(state.cameraRoll) < 0.0005 && targetRoll === 0) state.cameraRoll = 0;
 
@@ -1717,7 +1751,11 @@ function stepSimulation(
     state.boostTimer > 0 ? 0.028 * clamp(state.boostTimer / Math.max(0.1, state.boostDuration), 0, 1) : 0;
   const perfectPunch =
     state.perfectBoostAge < 0.35 ? 0.018 * (1 - state.perfectBoostAge / 0.35) : 0;
-  const targetZoom = 1 + boostPunch + perfectPunch - state.driftDepth * 0.014;
+  const launchPunch =
+    state.phase === 'racing' && state.raceTime < 0.45 ? 0.024 * (1 - state.raceTime / 0.45) : 0;
+  const targetZoom = burnout.active
+    ? 1 + 0.055 * (1 - burnout.t)
+    : 1 + boostPunch + perfectPunch + launchPunch - state.driftDepth * 0.014;
   state.cameraZoom += (targetZoom - state.cameraZoom) * Math.min(1, dt * 8.5);
 
   // --- 6. Parallax Scroll ---
@@ -1954,7 +1992,18 @@ function updateDriftEffects(
 ): void {
   const frameIdx = yawToFrameIndex(state.visualYaw, sprites.car.count);
   const anchors = sprites.car.anchors[frameIdx];
-  const place = playerCarPlacement(state.visualYaw, state.driftDepth, CAR_CANVAS_WIDTH, CAR_CANVAS_HEIGHT);
+  const basePlace = playerCarPlacement(state.visualYaw, state.driftDepth, CAR_CANVAS_WIDTH, CAR_CANVAS_HEIGHT);
+  const burnout = introBurnoutPose(state.phase, state.phaseTime, Boolean(state.startScreen));
+  const scaleX = basePlace.scaleX * burnout.scaleMult;
+  const scaleY = basePlace.scaleY * burnout.scaleMult;
+  const placeW = CAR_CANVAS_WIDTH * scaleX;
+  const placeH = CAR_CANVAS_HEIGHT * scaleY;
+  const place = {
+    x: basePlace.x + (basePlace.w - placeW) * 0.5 + burnout.offsetX,
+    groundY: basePlace.groundY + (basePlace.h - placeH) + burnout.offsetY,
+    scaleX,
+    scaleY,
+  };
 
   const leftWheelX = place.x + anchors.leftTire.x * place.scaleX;
   const leftWheelY = place.groundY + anchors.leftTire.y * place.scaleY;
@@ -1965,20 +2014,118 @@ function updateDriftEffects(
 
   const horizonY = SCREEN_HEIGHT * 0.48;
   const cx = SCREEN_WIDTH / 2;
-  const baseDy = (230 + speedRatio * 360) * dt;
-  const lateralSweep = (state.lateralVelocity * 38 + roadCurve * speedRatio * 26) * dt;
+  const moving = speedRatio > 0.01;
+  const baseDy = moving ? (230 + speedRatio * 360) * dt : 0;
+  const lateralSweep = moving ? (state.lateralVelocity * 38 + roadCurve * speedRatio * 26) * dt : 0;
+  const fadeRate = moving ? 1.65 : 0.22;
   for (let i = state.skidMarks.length - 1; i >= 0; i--) {
     const mark = state.skidMarks[i];
-    // Perspective expansion: marks closer to the camera move faster and widen outward from road centre
-    const k1 = 1 + baseDy / Math.max(40, mark.y1 - horizonY);
-    const k2 = 1 + baseDy / Math.max(40, mark.y2 - horizonY);
-    mark.y1 += baseDy * (0.85 + 0.3 * clamp((mark.y1 - horizonY) / (SCREEN_HEIGHT - horizonY), 0, 1));
-    mark.y2 += baseDy * (0.85 + 0.3 * clamp((mark.y2 - horizonY) / (SCREEN_HEIGHT - horizonY), 0, 1));
-    mark.x1 = cx + (mark.x1 - cx) * k1 - lateralSweep;
-    mark.x2 = cx + (mark.x2 - cx) * k2 - lateralSweep;
-    mark.alpha -= dt * 1.65;
+    if (moving) {
+      // Perspective expansion: marks closer to the camera move faster and widen outward from road centre
+      const k1 = 1 + baseDy / Math.max(40, mark.y1 - horizonY);
+      const k2 = 1 + baseDy / Math.max(40, mark.y2 - horizonY);
+      mark.y1 += baseDy * (0.85 + 0.3 * clamp((mark.y1 - horizonY) / (SCREEN_HEIGHT - horizonY), 0, 1));
+      mark.y2 += baseDy * (0.85 + 0.3 * clamp((mark.y2 - horizonY) / (SCREEN_HEIGHT - horizonY), 0, 1));
+      mark.x1 = cx + (mark.x1 - cx) * k1 - lateralSweep;
+      mark.x2 = cx + (mark.x2 - cx) * k2 - lateralSweep;
+    }
+    mark.alpha -= dt * fadeRate;
     if (mark.alpha <= 0 || (mark.y1 > SCREEN_HEIGHT + 12 && mark.y2 > SCREEN_HEIGHT + 12)) {
       state.skidMarks.splice(i, 1);
+    }
+  }
+
+  // Burnout-into-grid intro: thick billowing tire smoke, curving rubber tracks & hot exhaust sparks
+  if (burnout.active && burnout.smoke > 0.05) {
+    state.skidMarks.push({
+      x1: leftWheelX,
+      y1: leftWheelY,
+      x2: rightWheelX,
+      y2: rightWheelY,
+      alpha: 0.56 * burnout.smoke,
+    });
+    for (const [wx, wy] of [
+      [leftWheelX, leftWheelY],
+      [rightWheelX, rightWheelY],
+    ] as const) {
+      for (let k = 0; k < 2; k++) {
+        if (Math.random() < burnout.smoke) {
+          state.particles.push({
+            x: wx + (Math.random() - 0.5) * 20,
+            y: wy + (Math.random() - 0.5) * 8,
+            vx: -75 - Math.random() * 65 + (Math.random() - 0.5) * 45,
+            vy: -14 - Math.random() * 28,
+            size: 11 + Math.random() * 11,
+            life: 0,
+            maxLife: 0.55 + Math.random() * 0.45,
+            kind: 'smoke',
+            color: Math.random() > 0.4 ? '#f2eefc' : '#c6bedb',
+          });
+        }
+      }
+      if (Math.random() < 0.28 * burnout.smoke) {
+        state.particles.push({
+          x: wx + (Math.random() - 0.5) * 12,
+          y: wy - 2,
+          vx: -90 - Math.random() * 110,
+          vy: -35 - Math.random() * 65,
+          size: 3.5 + Math.random() * 2.5,
+          life: 0,
+          maxLife: 0.16 + Math.random() * 0.14,
+          kind: 'spark',
+          color: Math.random() > 0.35 ? '#ffe96b' : '#ff8a2e',
+        });
+      }
+    }
+  } else if (state.phase === 'countdown' && !state.startScreen && state.phaseTime >= 0) {
+    // Staging on the grid: warm wisps rising lazily off the freshly-heated rear tires
+    for (const [wx, wy] of [
+      [leftWheelX, leftWheelY],
+      [rightWheelX, rightWheelY],
+    ] as const) {
+      if (Math.random() < 0.22) {
+        state.particles.push({
+          x: wx + (Math.random() - 0.5) * 16,
+          y: wy - 2,
+          vx: (Math.random() - 0.5) * 24,
+          vy: -22 - Math.random() * 24,
+          size: 8 + Math.random() * 7,
+          life: 0,
+          maxLife: 0.5 + Math.random() * 0.35,
+          kind: 'smoke',
+          color: '#e6e0f5',
+        });
+      }
+    }
+  }
+
+  // Explosive GO! launch burnout smoke & twin straight rubber strips off the starting line
+  if (state.phase === 'racing' && state.raceTime < 0.72 && state.speed > 180) {
+    const launchFade = 1 - state.raceTime / 0.72;
+    state.skidMarks.push({
+      x1: leftWheelX,
+      y1: leftWheelY,
+      x2: rightWheelX,
+      y2: rightWheelY,
+      alpha: 0.62 * launchFade,
+    });
+    for (const [wx, wy] of [
+      [leftWheelX, leftWheelY],
+      [rightWheelX, rightWheelY],
+    ] as const) {
+      if (Math.random() < 0.92 * launchFade + 0.15) {
+        state.particles.push({
+          x: wx + (Math.random() - 0.5) * 18,
+          y: wy + (Math.random() - 0.5) * 6,
+          vx: (wx < SCREEN_WIDTH / 2 ? -1 : 1) * (25 + Math.random() * 55),
+          vy: 25 + Math.random() * 55,
+          size: 10 + Math.random() * 10 * launchFade,
+          life: 0,
+          maxLife: 0.36 + Math.random() * 0.26,
+          kind: 'smoke',
+          color: Math.random() > 0.35 ? '#f0ecfa' : '#beb6d6',
+        });
+      }
     }
   }
 
