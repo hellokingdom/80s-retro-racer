@@ -1079,7 +1079,7 @@ class TrackBuilder {
         for (let i = start; i < end; i++) {
           const local = i - start;
           const split = FORK_SEPARATION * this.segments[i].fork;
-          if (local === 60 || local === 300 || local === 520) {
+          if (local === 380) {
             this.addSprite(i, { kind: gantry, offset: 0, scale: 1 });
           }
           for (const side of [-1, 1] as const) {

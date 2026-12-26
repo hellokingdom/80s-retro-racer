@@ -21,7 +21,7 @@ import routePreviewBgUrl from '../assets/routePreviewBg.webp'
 import flagGirlSheetUrl from '../assets/flagGirlSheet.webp'
 import cockpitPipSheetUrl from '../assets/cockpitPipSheet.webp'
 import { backdropForZoneName, type BackdropId } from '../assets/backdrops'
-import { CAR_CANVAS_HEIGHT, CAR_CANVAS_WIDTH, yawToFrameIndex } from '../assets/carSprite'
+import { CAR_CANVAS_HEIGHT, CAR_CANVAS_WIDTH, PLAYER_MAX_YAW_RAD, yawToFrameIndex } from '../assets/carSprite'
 import { sampleCrashFrames } from '../assets/ferrariCrashSprite'
 import type {
   GameState,
@@ -434,7 +434,18 @@ export function renderFrame(
   renderSkidMarks(ctx, state)
   renderParticles(ctx, state, 'back')
   renderStartFlagGirl(ctx, state, segments, camX, camY, 'far')
-  renderPlayerCar(ctx, state, sprites, slope, chosen, basePercent, cameraLateral)
+  renderPlayerCar(
+    ctx,
+    state,
+    sprites,
+    slope,
+    horizonShift,
+    baseSegment.curve,
+    atmosphere,
+    chosen,
+    basePercent,
+    cameraLateral,
+  )
   renderPickupFlash(ctx, state)
   renderParticles(ctx, state, 'front')
   renderLightStreaks(ctx, state)
@@ -3090,13 +3101,13 @@ function playerCarBob(state: GameState, slope: number): number {
   const speedRatio = clamp(state.speed / MAX_SPEED, 0, 1.2)
   const offRoad = Math.abs(state.playerX) > 1.03
   const bounceAmp = offRoad
-    ? 5.2
-    : Math.abs(state.driftAngle) > 0.35
-      ? 2.6
-      : 1.4
+    ? 4.6
+    : Math.abs(state.driftAngle) > 0.3
+      ? 1.5
+      : 1.2
   const bounce =
     speedRatio > 0.02 ? Math.sin(state.time * 46) * bounceAmp * speedRatio : 0
-  const slopeOffset = clamp(-slope * 10, -6, 6)
+  const slopeOffset = clamp(-slope * 10, -5, 5)
   // Bump over a beat stripe: the car dips onto its springs and rebounds
   const bumpT = state.stripeBumpAge / STRIPE_BUMP_TIME
   const stripeBump =
@@ -3107,11 +3118,162 @@ function playerCarBob(state: GameState, slope: number): number {
 }
 
 /**
- * Draws the road-locked ground contact layer beneath the player car:
- * - Sun-angled daytime cast shadow + deep under-chassis floor-pan shadow (decoupled from bob/squat)
- * - Inverted wet-asphalt car reflection in rain
- * - Crisp per-tire rubber contact occlusion pads (rear left, rear right, and exposed front tire)
- * - Continuous wet-road tire spray plumes in rain and warm dust wisps on desert roads
+ * 3D Ferrari Testarossa shadow caster mesh in car-local meters (origin at rear axle midpoint on ground):
+ * +X = right, +Y = up from road, +Z = forward (nose).
+ * Includes wide rear haunches, tapered nose overhang, cabin roof, and rear wing.
+ */
+const CAR_3D_FLOOR_POLY: ReadonlyArray<readonly [number, number]> = [
+  [-0.99, -0.92], // rear-left bumper corner
+  [0.99, -0.92],  // rear-right bumper corner
+  [1.01, -0.15],  // rear-right wide Testarossa haunch
+  [0.96, 2.05],   // front-right fender
+  [0.82, 3.35],   // front-right nose overhang
+  [-0.82, 3.35],  // front-left nose overhang
+  [-0.96, 2.05],  // front-left fender
+  [-1.01, -0.15], // rear-left wide Testarossa haunch
+]
+
+const CAR_3D_BODY_VERTS: ReadonlyArray<readonly [number, number, number]> = [
+  // Lower sills (ground clearance ~0.16m)
+  [-0.99, 0.16, -0.92], [0.99, 0.16, -0.92],
+  [1.01, 0.18, 0.2], [-1.01, 0.18, 0.2],
+  [0.94, 0.18, 2.3], [-0.94, 0.18, 2.3],
+  [0.80, 0.22, 3.35], [-0.80, 0.22, 3.35],
+  // Beltline / rear decklid / sloped wedge nose
+  [-0.98, 0.80, -0.88], [0.98, 0.80, -0.88],
+  [0.96, 0.78, 0.55], [-0.96, 0.78, 0.55],
+  [0.90, 0.64, 2.35], [-0.90, 0.64, 2.35],
+  [0.78, 0.52, 3.30], [-0.78, 0.52, 3.30],
+  // Cabin roof
+  [-0.64, 1.12, 0.25], [0.64, 1.12, 0.25],
+  [0.60, 1.10, 1.45], [-0.60, 1.10, 1.45],
+  // Rear arcade wing
+  [-0.97, 1.06, -0.86], [0.97, 1.06, -0.86],
+  [0.97, 1.04, -0.52], [-0.97, 1.04, -0.52],
+]
+
+/** Real 3D wheel contact centres in car-local meters (rear axle at z=0, front axle at z=+2.55m) */
+const CAR_3D_WHEELS: ReadonlyArray<{ x: number; z: number; rx: number; rz: number; side: -1 | 1; isFront: boolean }> = [
+  { x: -0.84, z: 0.0, rx: 0.24, rz: 0.44, side: -1, isFront: false },
+  { x: 0.84, z: 0.0, rx: 0.24, rz: 0.44, side: 1, isFront: false },
+  { x: -0.80, z: 2.55, rx: 0.21, rz: 0.40, side: -1, isFront: true },
+  { x: 0.80, z: 2.55, rx: 0.21, rz: 0.40, side: 1, isFront: true },
+]
+
+/** Straight-ahead sprite rear-track pixel width (y08 rightTire.x - leftTire.x = 254.5 - 83.8) */
+const REAR_TRACK_SPRITE_PX = 170.7
+const REAR_TRACK_METERS = 1.68
+const SHADOW_CAM_DIST_M = 5.4
+
+interface ShadowPt {
+  x: number
+  y: number
+}
+
+/** Andrew's monotone chain 2D convex hull for clean shadow-volume silhouettes */
+function convexHull2D(pts: ShadowPt[]): ShadowPt[] {
+  if (pts.length <= 3) return pts
+  const sorted = pts.slice().sort((a, b) => (a.x !== b.x ? a.x - b.x : a.y - b.y))
+  const cross = (o: ShadowPt, a: ShadowPt, b: ShadowPt): number =>
+    (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+  const lower: ShadowPt[] = []
+  for (const p of sorted) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop()
+    lower.push(p)
+  }
+  const upper: ShadowPt[] = []
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    const p = sorted[i]
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop()
+    upper.push(p)
+  }
+  lower.pop()
+  upper.pop()
+  return lower.concat(upper)
+}
+
+/** Computes the live 3D light direction vector (Lx, Ly, Lz) pointing toward the active sun or moon */
+function computeSceneLight3D(
+  state: GameState,
+  atmosphere: Atmosphere,
+  roadCurve: number,
+): { lx: number; ly: number; lz: number; strength: number; tint: string } {
+  const isNight = atmosphere.sunAltitude < -0.05
+  // Heading rotates smoothly as the road bends (skyOffset tracks cumulative heading + curve lean)
+  const headingAz = state.skyOffset * 0.0024 + roadCurve * 0.06
+  if (!isNight) {
+    // Sun sweeps across the front hemisphere; angled slightly right by default for crisp sculptural shadows
+    const sunAz = 0.58 + Math.sin(headingAz) * 0.85
+    // High sun at midday (~52°) -> low dramatic sunset shadow (~16°) at dusk
+    const elev = clamp(0.28 + Math.max(0, atmosphere.sunAltitude) * 0.62, 0.28, 0.90)
+    const cosE = Math.cos(elev)
+    const overcast = 1 - weather.wet * 0.72
+    const duskMix = clamp(1 - atmosphere.sunAltitude * 2.2, 0, 1)
+    return {
+      lx: Math.sin(sunAz) * cosE,
+      ly: Math.sin(elev),
+      lz: Math.cos(sunAz) * cosE,
+      strength: clamp((0.72 + 0.28 * atmosphere.sunAltitude) * overcast, 0.16, 1),
+      tint: duskMix > 0.35 ? '18, 6, 30' : '8, 6, 22',
+    }
+  }
+  // Moonlight comes from the opposite upper-left hemisphere (matching renderMoon)
+  const moonAz = -0.62 + Math.sin(headingAz) * 0.65
+  const moonElev = clamp(0.42 + Math.max(0, -atmosphere.sunAltitude) * 0.35, 0.42, 0.78)
+  const cosE = Math.cos(moonElev)
+  const moonStrength = clamp((-atmosphere.sunAltitude) * 0.45 * (1 - weather.wet * 0.7), 0.12, 0.42)
+  return {
+    lx: Math.sin(moonAz) * cosE,
+    ly: Math.sin(moonElev),
+    lz: Math.cos(moonAz) * cosE,
+    strength: moonStrength,
+    tint: '4, 6, 20',
+  }
+}
+
+/** Traces a smoothly rounded closed curve through a polygon's edge midpoints (zero boxy corners!) */
+function traceSmoothClosedPoly(ctx: CanvasRenderingContext2D, pts: readonly ShadowPt[]): void {
+  const n = pts.length
+  if (n < 3) return
+  const midX = (pts[n - 1].x + pts[0].x) * 0.5
+  const midY = (pts[n - 1].y + pts[0].y) * 0.5
+  ctx.beginPath()
+  ctx.moveTo(midX, midY)
+  for (let i = 0; i < n; i++) {
+    const curr = pts[i]
+    const next = pts[(i + 1) % n]
+    ctx.quadraticCurveTo(curr.x, curr.y, (curr.x + next.x) * 0.5, (curr.y + next.y) * 0.5)
+  }
+  ctx.closePath()
+}
+
+/** Reusable half-resolution offscreen canvas for silky Gaussian-feathered 3D car shadows */
+const SHADOW_BUF_W = 320
+const SHADOW_BUF_H = 160
+const SHADOW_BUF_SCALE = 0.5 // 640×320 logical screen footprint, bilinear-upscaled on GPU
+let carShadowCanvas: HTMLCanvasElement | null = null
+let carShadowCtx: CanvasRenderingContext2D | null = null
+let carShadowKey = ''
+
+function getCarShadowBuffer(): { canvas: HTMLCanvasElement; g: CanvasRenderingContext2D } {
+  if (!carShadowCanvas) {
+    carShadowCanvas = document.createElement('canvas')
+    carShadowCanvas.width = SHADOW_BUF_W
+    carShadowCanvas.height = SHADOW_BUF_H
+    carShadowCtx = carShadowCanvas.getContext('2d')!
+  }
+  return { canvas: carShadowCanvas, g: carShadowCtx! }
+}
+
+/**
+ * Draws the true 3D ray-projected, Gaussian-feathered ground shadow & road-contact layer
+ * beneath the player car:
+ * 1. Softly feathered 3D directional cast shadow of the Ferrari body, cabin & rear wing from
+ *    the live sun/moon light vector (rotating smoothly as you corner, lengthening at sunset)
+ * 2. Inverted wet-asphalt reflection in rain
+ * 3. Subtle feathered under-chassis ambient occlusion hugging the rounded Testarossa footprint
+ * 4. Soft feathered 3D wheel contact shadows with cornering weight transfer onto loaded tires
+ * 5. Continuous wet-road tire spray plumes in rain and warm dust wisps on desert roads
  */
 function renderPlayerCarGroundLayer(
   ctx: DrawContext,
@@ -3127,6 +3289,9 @@ function renderPlayerCarGroundLayer(
   scaleY: number,
   bob: number,
   squat: number,
+  horizonShift: number,
+  roadCurve: number,
+  atmosphere: Atmosphere,
   ghost: boolean,
 ): void {
   const rearL = {
@@ -3144,46 +3309,147 @@ function renderPlayerCarGroundLayer(
       }
     : null
 
-  // Build the 4-corner perspective floor-pan footprint on the tarmac
-  let frontL: { x: number; y: number }
-  let frontR: { x: number; y: number }
-  if (front) {
-    const isLeftExposed = front.x < rearL.x
-    if (isLeftExposed) {
-      frontL = front
-      frontR = {
-        x: front.x + (rearR.x - rearL.x) * 0.88,
-        y: front.y + (rearR.y - rearL.y) * 0.88,
-      }
-    } else {
-      frontR = front
-      frontL = {
-        x: front.x - (rearR.x - rearL.x) * 0.88,
-        y: front.y - (rearR.y - rearL.y) * 0.88,
-      }
+  // True 3D ground-plane pinhole projector locked to the exact rear-axle contact point & live horizon
+  const rearMidX = (rearL.x + rearR.x) * 0.5
+  const rearMidY = (rearL.y + rearR.y) * 0.5 + 1.5
+  const vpX = SCREEN_WIDTH * 0.5 + clamp(roadCurve * 26, -75, 75)
+  const vpY = SCREEN_HEIGHT * 0.5 + horizonShift
+  const pxPerMeter = (REAR_TRACK_SPRITE_PX * scaleX) / REAR_TRACK_METERS
+
+  // World-space origin of the offscreen feathered shadow buffer (centered on car's footprint)
+  const bufOriginX = rearMidX - SHADOW_BUF_W / (2 * SHADOW_BUF_SCALE)
+  const bufOriginY = rearMidY - 20 - SHADOW_BUF_H / (2 * SHADOW_BUF_SCALE)
+
+  const projectToBuf = (wx: number, wz: number): ShadowPt => {
+    const camZ = Math.max(1.45, SHADOW_CAM_DIST_M + wz)
+    const persp = SHADOW_CAM_DIST_M / camZ
+    const sx = vpX + (rearMidX - vpX) * persp + wx * pxPerMeter * persp
+    const sy = vpY + (rearMidY - vpY) * persp
+    return {
+      x: (sx - bufOriginX) * SHADOW_BUF_SCALE,
+      y: (sy - bufOriginY) * SHADOW_BUF_SCALE,
     }
-  } else {
-    frontL = { x: rearL.x + 8, y: rearL.y - 16 }
-    frontR = { x: rearR.x - 8, y: rearR.y - 16 }
   }
 
-  // Suspension compression (positive = closer to road = darker, tighter shadow)
-  const compress = clamp((bob + squat) / 8, -1, 1)
-  const daylight = (1 - nightLevel) * (1 - weather.wet * 0.45)
-  const ghostScale = ghost ? 0.35 : 1
+  // Exact 3D car rotation (yaw + outward cornering body roll)
+  const yawRad = state.visualYaw * PLAYER_MAX_YAW_RAD
+  const cosY = Math.cos(yawRad)
+  const sinY = Math.sin(yawRad)
+  const rollRad = clamp(-state.visualYaw * 0.055 - state.lateralVelocity * 0.012, -0.09, 0.09)
+  const cosR = Math.cos(rollRad)
+  const sinR = Math.sin(rollRad)
+  const rideDrop = clamp((bob + squat) * 0.012, -0.06, 0.08)
 
-  // 1. Soft directional sun cast shadow (daytime) + outer ambient penumbra
-  const castDx = 12 * daylight
-  const castDy = 5 * daylight
-  const penumbraAlpha = (0.28 + 0.1 * daylight + 0.04 * compress) * ghostScale
-  ctx.fillStyle = `rgba(6, 3, 14, ${penumbraAlpha.toFixed(3)})`
-  ctx.beginPath()
-  ctx.moveTo(rearL.x - 10 + castDx * 0.4, rearL.y + 4 + castDy)
-  ctx.lineTo(rearR.x + 10 + castDx, rearR.y + 4 + castDy)
-  ctx.lineTo(frontR.x + 8 + castDx, frontR.y + 2 + castDy * 0.6)
-  ctx.lineTo(frontL.x - 8 + castDx * 0.4, frontL.y + 2 + castDy * 0.6)
-  ctx.closePath()
-  ctx.fill()
+  const localToWorld3D = (lx: number, ly: number, lz: number): [number, number, number] => {
+    const ry0 = ly - 0.22
+    const rx = lx * cosR - ry0 * sinR
+    const ry = Math.max(0.02, lx * sinR + ry0 * cosR + 0.22 - rideDrop)
+    const wx = rx * cosY + lz * sinY
+    const wz = -rx * sinY + lz * cosY
+    return [wx, ry, wz]
+  }
+
+  const compress = clamp((bob + squat) / 8, -1, 1)
+  const ghostScale = ghost ? 0.35 : 1
+  const light = computeSceneLight3D(state, atmosphere, roadCurve)
+  // Restrained 3D shadow throw so sunset shadows stretch gracefully without looking blocky
+  const castFactorX = clamp(light.lx / light.ly, -1.35, 1.35) * 0.72
+  const castFactorZ = clamp(light.lz / light.ly, -1.1, 1.1) * 0.58
+
+  // 1. Render silky, Gaussian-feathered 3D shadow (cast + under-car AO + tire patches) to offscreen buffer
+  const { canvas: sCanvas, g } = getCarShadowBuffer()
+  const key = `${Math.round(state.visualYaw * 120)}|${Math.round(castFactorX * 40)}|${Math.round(castFactorZ * 40)}|${Math.round(horizonShift)}|${Math.round(roadCurve * 10)}|${Math.round(compress * 10)}|${Math.round(scaleX * 100)}|${Math.round(light.strength * 20)}|${Math.round(weather.wet * 10)}|${light.tint}`
+  if (key !== carShadowKey) {
+    carShadowKey = key
+    g.setTransform(1, 0, 0, 1, 0, 0)
+    g.clearRect(0, 0, SHADOW_BUF_W, SHADOW_BUF_H)
+
+    // Pass A: Softly feathered directional 3D cast shadow (body hull + cabin + rear wing)
+    const castPts: ShadowPt[] = []
+    for (const [lx, ly, lz] of CAR_3D_BODY_VERTS) {
+      const [wx, wy, wz] = localToWorld3D(lx * 0.96, ly, lz)
+      castPts.push(projectToBuf(wx - wy * castFactorX, wz - wy * castFactorZ))
+    }
+    const castHull = convexHull2D(castPts)
+    const castBlur = 7.5 + weather.wet * 4.5
+    const castAlpha = 0.14 + 0.18 * light.strength
+    g.save()
+    g.filter = `blur(${castBlur.toFixed(1)}px)`
+    g.fillStyle = `rgba(${light.tint}, ${castAlpha.toFixed(3)})`
+    traceSmoothClosedPoly(g, castHull)
+    g.fill()
+    g.restore()
+
+    // Pass B: Subtle feathered under-chassis ambient occlusion tucked beneath the rounded Testarossa body
+    const floorPts: ShadowPt[] = []
+    for (const [fx, fz] of CAR_3D_FLOOR_POLY) {
+      const wx = fx * 0.90 * cosY + fz * 0.94 * sinY
+      const wz = -fx * 0.90 * sinY + fz * 0.94 * cosY
+      floorPts.push(projectToBuf(wx, wz))
+    }
+    const aoAlpha = 0.28 + 0.08 * compress
+    g.save()
+    g.filter = 'blur(5px)'
+    g.fillStyle = `rgba(10, 6, 22, ${aoAlpha.toFixed(3)})`
+    traceSmoothClosedPoly(g, floorPts)
+    g.fill()
+    g.restore()
+
+    // Pass C: Soft feathered 3D tire contact shadows with subtle cornering weight transfer
+    const driftLoad = clamp(state.visualYaw * 1.25, -1, 1)
+    g.save()
+    g.filter = 'blur(2.5px)'
+    for (const w of CAR_3D_WHEELS) {
+      const weightTransfer = -driftLoad * w.side * 0.14
+      const tireAlpha = clamp((w.isFront ? 0.30 : 0.42) + weightTransfer + 0.06 * compress, 0.2, 0.56)
+      const pts: ShadowPt[] = []
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2
+        const lx = w.x + Math.cos(a) * w.rx * (1.1 + Math.max(0, weightTransfer) * 0.25)
+        const lz = w.z + Math.sin(a) * w.rz * 1.05
+        const wx = lx * cosY + lz * sinY
+        const wz = -lx * sinY + lz * cosY
+        pts.push(projectToBuf(wx, wz))
+      }
+      g.fillStyle = `rgba(8, 4, 18, ${tireAlpha.toFixed(3)})`
+      traceSmoothClosedPoly(g, pts)
+      g.fill()
+    }
+    // Soft contact kiss directly beneath the sprite's visible rubber treads
+    const padScale = (scaleX / 0.9) * SHADOW_BUF_SCALE
+    g.fillStyle = 'rgba(6, 3, 14, 0.38)'
+    for (const [pt, rx, ry] of [
+      [rearL, 19 * padScale, 4.2 * padScale],
+      [rearR, 19 * padScale, 4.2 * padScale],
+      ...(front ? ([[front, 13 * padScale, 3.4 * padScale]] as const) : []),
+    ] as const) {
+      g.beginPath()
+      g.ellipse(
+        (pt.x - bufOriginX) * SHADOW_BUF_SCALE,
+        (pt.y + 1 - bufOriginY) * SHADOW_BUF_SCALE,
+        rx,
+        ry,
+        0,
+        0,
+        Math.PI * 2,
+      )
+      g.fill()
+    }
+    g.restore()
+    canvasChanged(sCanvas)
+  }
+
+  // Draw the feathered 3D shadow smoothly onto the tarmac
+  ctx.save()
+  ctx.globalAlpha = ghostScale
+  ctx.drawImage(
+    sCanvas,
+    bufOriginX,
+    bufOriginY,
+    SHADOW_BUF_W / SHADOW_BUF_SCALE,
+    SHADOW_BUF_H / SHADOW_BUF_SCALE,
+  )
+  ctx.restore()
 
   // 2. Wet-asphalt inverted reflection of the car body in rain
   if (weather.wet > 0.01) {
@@ -3197,32 +3463,7 @@ function renderPlayerCarGroundLayer(
     ctx.restore()
   }
 
-  // 3. Deep under-chassis floor-pan ambient occlusion (glued to groundY)
-  const coreAlpha = (0.48 + 0.1 * compress) * ghostScale
-  ctx.fillStyle = `rgba(4, 2, 10, ${coreAlpha.toFixed(3)})`
-  ctx.beginPath()
-  ctx.moveTo(rearL.x - 4, rearL.y + 2)
-  ctx.lineTo(rearR.x + 4, rearR.y + 2)
-  ctx.lineTo(frontR.x + 3, frontR.y + 1)
-  ctx.lineTo(frontL.x - 3, frontL.y + 1)
-  ctx.closePath()
-  ctx.fill()
-
-  // 4. Crisp per-tire rubber contact occlusion pads right where each wheel presses the tarmac
-  const padScale = scaleX / 0.9
-  const padAlpha = (0.68 + 0.08 * compress) * ghostScale
-  ctx.fillStyle = `rgba(3, 1, 8, ${padAlpha.toFixed(3)})`
-  for (const [pt, rx, ry] of [
-    [rearL, 21 * padScale, 5.5 * padScale],
-    [rearR, 21 * padScale, 5.5 * padScale],
-    ...(front ? ([[front, 14 * padScale, 4.2 * padScale]] as const) : []),
-  ] as const) {
-    ctx.beginPath()
-    ctx.ellipse(pt.x, pt.y + 1, rx, ry, 0, 0, Math.PI * 2)
-    ctx.fill()
-  }
-
-  // 5. Continuous road-contact tire spray (rain) and dust wisps (desert) at speed
+  // 3. Continuous road-contact tire spray (rain) and dust wisps (desert) at speed
   const speedRatio = clamp(state.speed / MAX_SPEED, 0, 1.2)
   if (weather.wet > 0.05 && speedRatio > 0.12) {
     const sprayStrength = weather.wet * Math.min(1, speedRatio * 1.15)
@@ -3311,6 +3552,9 @@ function renderPlayerCar(
   state: GameState,
   sprites: SpriteAtlas,
   slope: number,
+  horizonShift: number,
+  roadCurve: number,
+  atmosphere: Atmosphere,
   chosen: (n: number) => RoadSegment | undefined,
   basePercent: number,
   cameraLateral: number,
@@ -3347,11 +3591,12 @@ function renderPlayerCar(
         : 0
   const launchSquat =
     state.phase === 'racing' && state.raceTime < 0.45 ? 3.5 * (1 - state.raceTime / 0.45) : 0
-  // Suspension squat under hard braking, turbo boost, burnout slide, or launch (shadow stays locked to groundY!)
-  const brakeSquat = state.isBraking && state.speed > 400 ? 2.2 : 0
-  const boostSquat = state.boostTimer > 0 ? 1.6 : 0
+  // Suspension squat under hard braking, turbo boost, cornering drift load, burnout, or launch
+  const brakeSquat = state.isBraking && state.speed > 400 ? 2.4 : 0
+  const boostSquat = state.boostTimer > 0 ? 1.8 : 0
+  const driftLoadSquat = Math.abs(state.driftAngle) * 2.2
   const revSquat = stagingRev ? 2.0 : 0
-  const squat = brakeSquat + boostSquat + burnout.squat + revSquat + launchSquat
+  const squat = brakeSquat + boostSquat + driftLoadSquat + burnout.squat + revSquat + launchSquat
   const carY = Math.round(groundY + bob + squat + revTremble)
 
   // Full 3D crash rollover: ballistic 3D trajectory (parabolic height + forward depth into
@@ -3369,18 +3614,18 @@ function renderPlayerCar(
     // Project 3D height above tarmac into screen pixels at this depth
     const airPx = pose.worldY * (CAMERA_DEPTH / (PLAYER_Z + pose.worldZ)) * (SCREEN_HEIGHT / 2)
 
-    // 1. Ground-locked 3D perspective shadow (shrinks & softens as the car climbs, snaps crisp on touchdown)
+    // 1. Ground-locked 3D directional perspective shadow (tracks live 3D sun/moon angle & airborne height!)
     const heightFade = 1 / (1 + pose.worldY / 340)
-    const daylight = (1 - nightLevel) * (1 - weather.wet * 0.4)
-    const shadowShiftX = (14 + pose.worldY * 0.08) * daylight * depthZoom
-    const shadowShiftY = (3 + pose.worldY * 0.015) * daylight * depthZoom
-    const shadowRx = carDrawW * 0.39 * depthZoom * (0.58 + 0.42 * heightFade) * pose.squashX
-    const shadowRy = Math.max(4, 13 * depthZoom * (0.52 + 0.48 * heightFade))
-    ctx.fillStyle = `rgba(5, 2, 12, ${(0.54 * heightFade).toFixed(3)})`
+    const crashLight = computeSceneLight3D(state, atmosphere, roadCurve)
+    const castX = (-crashLight.lx / crashLight.ly) * (12 + pose.worldY * 0.11) * depthZoom
+    const castY = (crashLight.lz / crashLight.ly) * (3 + pose.worldY * 0.025) * depthZoom
+    const shadowRx = carDrawW * 0.40 * depthZoom * (0.62 + 0.38 * heightFade) * pose.squashX
+    const shadowRy = Math.max(4, 14 * depthZoom * (0.55 + 0.45 * heightFade))
+    ctx.fillStyle = `rgba(${crashLight.tint}, ${((0.46 + 0.14 * crashLight.strength) * heightFade).toFixed(3)})`
     ctx.beginPath()
-    ctx.ellipse(groundShadowX + shadowShiftX, groundShadowY + shadowShiftY, shadowRx, shadowRy, 0, 0, Math.PI * 2)
+    ctx.ellipse(groundShadowX + castX, groundShadowY + castY, shadowRx, shadowRy, 0, 0, Math.PI * 2)
     ctx.fill()
-    ctx.fillStyle = `rgba(3, 1, 8, ${(0.34 * heightFade * heightFade).toFixed(3)})`
+    ctx.fillStyle = `rgba(3, 1, 8, ${(0.38 * heightFade * heightFade).toFixed(3)})`
     ctx.beginPath()
     ctx.ellipse(groundShadowX, groundShadowY, shadowRx * 0.72, shadowRy * 0.68, 0, 0, Math.PI * 2)
     ctx.fill()
@@ -3477,7 +3722,7 @@ function renderPlayerCar(
   // Ghosting after a crash: the car blinks and traffic passes through it
   const ghost = state.ghostTimer > 0 && Math.floor(state.ghostTimer * 12) % 2 === 0
 
-  // Road-locked shadow, wet reflection, tire contact pads, and rain/desert tire spray
+  // Real 3D directional cast shadow, wet reflection, floor-pan AO, loaded tire pads & road spray
   renderPlayerCarGroundLayer(
     ctx,
     state,
@@ -3492,12 +3737,15 @@ function renderPlayerCar(
     scaleY,
     bob,
     squat,
+    horizonShift,
+    roadCurve,
+    atmosphere,
     ghost,
   )
 
-  // Subtle continuous inter-frame suspension body roll so steering between discrete angles feels silky
+  // Subtle inter-frame suspension body roll leaning realistically OUTWARD into the loaded outside tires
   const frameYaw = (frameIdx / Math.max(1, sprites.car.count - 1)) * 2 - 1
-  const subRoll = clamp((state.visualYaw - frameYaw) * 0.08 + state.driftAngle * 0.012, -0.022, 0.022)
+  const subRoll = clamp((state.visualYaw - frameYaw) * 0.06 - state.driftAngle * 0.016, -0.022, 0.022)
 
   ctx.save()
   if (ghost) ctx.globalAlpha = 0.35

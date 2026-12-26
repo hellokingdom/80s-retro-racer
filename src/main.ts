@@ -439,11 +439,14 @@ async function bootstrap(): Promise<void> {
     () => optionsScreen?.refresh(),
   );
 
-  let musicEnabled =
-    localStorage.getItem('beatRacer.music') === null
-      ? spotify.status !== 'not-configured'
-      : localStorage.getItem('beatRacer.music') === '1';
   let sfxEnabled = localStorage.getItem('beatRacer.sfx') !== '0';
+  let musicEnabled =
+    !sfxEnabled
+      ? false
+      : localStorage.getItem('beatRacer.music') === null
+        ? spotify.status !== 'not-configured'
+        : localStorage.getItem('beatRacer.music') === '1';
+  localMusic.setMuted(!sfxEnabled);
   let optionsReturnPhase: GameState['phase'] | null = null;
 
   const connectScreen = bezel
@@ -545,7 +548,13 @@ async function bootstrap(): Promise<void> {
             set: (on) => {
               sfxEnabled = on;
               localStorage.setItem('beatRacer.sfx', on ? '1' : '0');
-              if (!on) silenceCarAudio();
+              localMusic.setMuted(!on);
+              if (!on) {
+                silenceCarAudio();
+                musicEnabled = false;
+                localStorage.setItem('beatRacer.music', '0');
+                optionsScreen?.refresh();
+              }
             },
           },
           {
@@ -577,7 +586,7 @@ async function bootstrap(): Promise<void> {
     openStartScreen(false);
   }
   void spotifyReady.then(() => {
-    if (spotifyReadyToPick() && localStorage.getItem('beatRacer.music') === null) {
+    if (sfxEnabled && spotifyReadyToPick() && localStorage.getItem('beatRacer.music') === null) {
       musicEnabled = true;
       optionsScreen?.refresh();
     }
@@ -1578,9 +1587,9 @@ function stepSimulation(
         : 8.5;
     state.driftAngle += (targetDriftAngle - state.driftAngle) * Math.min(1, dt * angleRate);
 
-    // Sweet-spot angle bonus (70-95% slip angle crackles hottest and charges 35% faster!)
+    // Sweet-spot angle bonus (deep planted drift angle crackles hottest and charges 35% faster!)
     const absSlip = Math.abs(state.driftAngle);
-    const inSweetSpot = absSlip >= 0.68 && absSlip <= 0.96;
+    const inSweetSpot = absSlip >= 0.50 && absSlip <= 0.78;
     const sweetMult = inSweetSpot ? 1.35 : 1.0;
     const chargeRate = DRIFT_CHARGE_RATE * (0.65 + Math.max(0, intoDrift) * 0.65) * sweetMult;
     state.driftCharge = clamp(state.driftCharge + chargeRate * dt, 0, 1);
@@ -1626,7 +1635,7 @@ function stepSimulation(
 
   // Deep inward lock scrubs a bit of speed in tight hairpins; neutral and counter-steering surf drag-free!
   if (state.driftDir !== 0 && !boosting && intoDrift > 0.35) {
-    const deep = Math.max(0, Math.abs(state.driftAngle) - 0.72) / (DRIFT_MAX_ANGLE - 0.72);
+    const deep = Math.max(0, Math.abs(state.driftAngle) - 0.56) / Math.max(0.05, DRIFT_MAX_ANGLE - 0.56);
     state.speed += DRIFT_DRAG * deep * intoDrift * dt;
   }
 
@@ -1719,10 +1728,10 @@ function stepSimulation(
   } else {
     const headingFromSteer = state.steerAmount * 0.38 * clamp(0.35 + activeSpeedFactor, 0, 1);
     const slipFromLateral = clamp(state.lateralVelocity * 0.11, -0.25, 0.25);
-    // Grip turns the body as far as it always did; a drift swings it out to the full 42°
+    // Grip turns the body as far as it always did; a drift caps cleanly at ~33° so the car stays planted
     const targetYaw =
       state.driftDir !== 0
-        ? clamp(state.driftAngle + state.steerAmount * 0.06, -1, 1)
+        ? clamp(state.driftAngle + state.steerAmount * 0.05, -0.82, 0.82)
         : clamp((headingFromSteer + slipFromLateral) * GRIP_YAW_SCALE, -0.52 * GRIP_YAW_SCALE, 0.52 * GRIP_YAW_SCALE);
 
     // Snappy, lively spring in a drift for crisp swaps, and even tighter snap-back when straightening up

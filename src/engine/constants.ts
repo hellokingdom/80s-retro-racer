@@ -73,8 +73,8 @@ export const DRIFT_BRAKE_SWAP_GRACE = 0.14;
 /** Max wait (seconds) after a mid-drift brake tap before straightening up when coasting */
 export const DRIFT_BRAKE_BREAKOUT_MAX = 0.24;
 /** Slip angle (share of the car's 42° frames) with the steering centred, at full lock in, and at full counter */
-export const DRIFT_NEUTRAL_ANGLE = 0.56;
-export const DRIFT_MAX_ANGLE = 1.0;
+export const DRIFT_NEUTRAL_ANGLE = 0.44;
+export const DRIFT_MAX_ANGLE = 0.78;
 export const DRIFT_MIN_ANGLE = 0.08;
 /** Slip angle below which committed counter-steering causes the rear tyres to catch / hook up into grip */
 export const DRIFT_CATCH_ANGLE = 0.24;
@@ -123,8 +123,8 @@ export function invertDriftLine(line: number): number {
 /** Slip angle for a steering input into the drift (-1..+1), deepening the longer you hold the skid */
 export function driftTargetAngle(intoDrift: number, driftDepth = 0): number {
   const d = Math.min(1, Math.max(0, driftDepth));
-  const neutral = DRIFT_NEUTRAL_ANGLE + d * 0.22; // 0.56 -> 0.78 as you hold deeper
-  const maxAng = 0.86 + d * (DRIFT_MAX_ANGLE - 0.86); // 0.86 -> 1.00 full broadside
+  const neutral = DRIFT_NEUTRAL_ANGLE + d * 0.14; // 0.44 -> 0.58 as you hold deeper
+  const maxAng = 0.68 + d * (DRIFT_MAX_ANGLE - 0.68); // 0.68 -> 0.78 (~33° planted OutRun drift angle)
   // Gentle counter-steer holds a clean drift angle; committed counter-steer unwinds toward tyre hook-up
   if (intoDrift >= 0) {
     return neutral + (maxAng - neutral) * intoDrift;
@@ -140,10 +140,10 @@ export function driftTargetAngle(intoDrift: number, driftDepth = 0): number {
  */
 export const GRIP_YAW_SCALE = 28 / 42;
 /** Screen pixels the car shifts sideways (opposite yaw) at full drift so its nose aims into the corner */
-export const CAR_YAW_SHIFT = 48;
-/** Perspective pull-back during a drift: immediate yaw pull + sustained deep-skid pull into the track */
-export const CAR_DRIFT_YAW_DEPTH = 0.08;
-export const CAR_DRIFT_HOLD_DEPTH = 0.14;
+export const CAR_YAW_SHIFT = 34;
+/** Perspective pull-back during a drift: restrained so the car stays planted and heavy on the asphalt */
+export const CAR_DRIFT_YAW_DEPTH = 0.042;
+export const CAR_DRIFT_HOLD_DEPTH = 0.068;
 /** Horizon Y reference for true pinhole perspective lockstep as the car pulls deeper into the road */
 const CAR_PERSPECTIVE_HORIZON_Y = SCREEN_HEIGHT * 0.5;
 /**

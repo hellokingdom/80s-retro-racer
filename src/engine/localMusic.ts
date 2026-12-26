@@ -87,6 +87,7 @@ export class LocalTrackPlayer {
   private readonly el: HTMLAudioElement;
   private durationSec = 178.7036;
   private pendingPlay = false;
+  private muted = false;
 
   constructor() {
     this.cover = createPacificMileCover();
@@ -102,7 +103,7 @@ export class LocalTrackPlayer {
 
     // Retry playback on the next user gesture if autoplay was blocked
     const retry = (): void => {
-      if (!this.pendingPlay || !this.active || document.hidden) return;
+      if (!this.pendingPlay || !this.active || this.muted || document.hidden) return;
       void this.el
         .play()
         .then(() => {
@@ -116,7 +117,7 @@ export class LocalTrackPlayer {
     // Pause cleanly when the browser tab loses visibility and resume when returning
     document.addEventListener('visibilitychange', () => {
       if (!this.active) return;
-      if (document.hidden) {
+      if (document.hidden || this.muted) {
         this.el.pause();
       } else {
         void this.el.play().catch(() => {
@@ -141,6 +142,20 @@ export class LocalTrackPlayer {
     };
   }
 
+  /** Mutes/pauses local music immediately when sound is disabled, and resumes when re-enabled. */
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    this.el.muted = muted;
+    if (muted) {
+      this.pendingPlay = false;
+      this.el.pause();
+    } else if (this.active && !document.hidden) {
+      void this.el.play().catch(() => {
+        this.pendingPlay = true;
+      });
+    }
+  }
+
   /** Starts (or restarts) Pacific Mile from the beginning. */
   start(): void {
     this.active = true;
@@ -151,6 +166,10 @@ export class LocalTrackPlayer {
       // Metadata not yet loaded; playback will start at 0
     }
     this.pendingPlay = false;
+    if (this.muted) {
+      this.el.pause();
+      return;
+    }
     void this.el.play().catch(() => {
       this.pendingPlay = true;
     });
