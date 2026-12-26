@@ -112,7 +112,17 @@ export function renderFrame(
     : baseSegment.lateral
   const slope =
     (baseSegment.p2.world.y - baseSegment.p1.world.y) / SEGMENT_LENGTH
-  const horizonShift = clamp(slope * 36, -44, 44)
+  // Smoothly pitch the chase camera with the road under the car so hills feel dramatic while
+  // keeping the road surface right beneath the Ferrari aligned with the camera's Z axis!
+  const carSlope = measureCarRoadSlope(
+    (n) => segments[baseIndex + n],
+    basePercent,
+    slope,
+    state.time,
+  )
+  const cameraPitch = clamp(carSlope * 0.65, -0.26, 0.26)
+  const residualSlope = carSlope - cameraPitch
+  const horizonShift = clamp(cameraPitch * CAMERA_DEPTH * (SCREEN_HEIGHT / 2), -58, 58)
 
   // 1 & 2. Sky, Sun, and Parallax Background Layers (smoothly crossfading per biome/course)
   // H: full night whatever the race progress (sky only; the beat ramp still follows progress)
@@ -223,6 +233,7 @@ export function renderFrame(
         SCREEN_WIDTH,
         SCREEN_HEIGHT,
         ROAD_HALF_WIDTH,
+        cameraPitch,
       )
       projectPoint(
         seg.p2,
@@ -233,6 +244,7 @@ export function renderFrame(
         SCREEN_WIDTH,
         SCREEN_HEIGHT,
         ROAD_HALF_WIDTH,
+        cameraPitch,
       )
 
       cursor.curveX += cursor.curveDx
@@ -438,7 +450,7 @@ export function renderFrame(
     ctx,
     state,
     sprites,
-    slope,
+    residualSlope,
     horizonShift,
     baseSegment.curve,
     atmosphere,
@@ -3254,6 +3266,32 @@ const SHADOW_BUF_SCALE = 0.5 // 640×320 logical screen footprint, bilinear-upsc
 let carShadowCanvas: HTMLCanvasElement | null = null
 let carShadowCtx: CanvasRenderingContext2D | null = null
 let carShadowKey = ''
+let smoothedCarSlope = 0
+let lastSlopeTime = 0
+
+/**
+ * Measures the actual local road slope (`dy / dz`) directly beneath the player car's wheelbase
+ * (`PLAYER_Z` ± a couple of segments) and smooths it gently so hill crests and valleys never snap.
+ */
+function measureCarRoadSlope(
+  chosen: (n: number) => RoadSegment | undefined,
+  basePercent: number,
+  fallbackSlope: number,
+  time: number,
+): number {
+  const segA = chosen(2)
+  const segB = chosen(6)
+  let raw = fallbackSlope
+  if (segA && segB) {
+    const yA = lerp(segA.p1.world.y, segA.p2.world.y, basePercent)
+    const yB = lerp(segB.p1.world.y, segB.p2.world.y, basePercent)
+    raw = (yB - yA) / (4 * SEGMENT_LENGTH)
+  }
+  const dt = Math.min(0.1, Math.max(0, time - lastSlopeTime))
+  lastSlopeTime = time
+  smoothedCarSlope += (raw - smoothedCarSlope) * Math.min(1, dt * 14 + 0.05)
+  return clamp(smoothedCarSlope, -0.65, 0.65)
+}
 
 function getCarShadowBuffer(): { canvas: HTMLCanvasElement; g: CanvasRenderingContext2D } {
   if (!carShadowCanvas) {
@@ -3289,6 +3327,7 @@ function renderPlayerCarGroundLayer(
   scaleY: number,
   bob: number,
   squat: number,
+  carSlope: number,
   horizonShift: number,
   roadCurve: number,
   atmosphere: Atmosphere,
@@ -3309,7 +3348,7 @@ function renderPlayerCarGroundLayer(
       }
     : null
 
-  // True 3D ground-plane pinhole projector locked to the exact rear-axle contact point & live horizon
+  // True 3D sloped-road pinhole projector locked to the exact rear-axle contact point & live hill pitch
   const rearMidX = (rearL.x + rearR.x) * 0.5
   const rearMidY = (rearL.y + rearR.y) * 0.5 + 1.5
   const vpX = SCREEN_WIDTH * 0.5 + clamp(roadCurve * 26, -75, 75)
@@ -3324,7 +3363,9 @@ function renderPlayerCarGroundLayer(
     const camZ = Math.max(1.45, SHADOW_CAM_DIST_M + wz)
     const persp = SHADOW_CAM_DIST_M / camZ
     const sx = vpX + (rearMidX - vpX) * persp + wx * pxPerMeter * persp
-    const sy = vpY + (rearMidY - vpY) * persp
+    // Follow the actual hill elevation along the car's longitudinal depth (`wz * carSlope`)!
+    const hillDy = wz * carSlope * 0.62 * pxPerMeter * persp
+    const sy = vpY + (rearMidY - vpY) * persp - hillDy
     return {
       x: (sx - bufOriginX) * SHADOW_BUF_SCALE,
       y: (sy - bufOriginY) * SHADOW_BUF_SCALE,
@@ -3358,7 +3399,7 @@ function renderPlayerCarGroundLayer(
 
   // 1. Render silky, Gaussian-feathered 3D shadow (cast + under-car AO + tire patches) to offscreen buffer
   const { canvas: sCanvas, g } = getCarShadowBuffer()
-  const key = `${Math.round(state.visualYaw * 120)}|${Math.round(castFactorX * 40)}|${Math.round(castFactorZ * 40)}|${Math.round(horizonShift)}|${Math.round(roadCurve * 10)}|${Math.round(compress * 10)}|${Math.round(scaleX * 100)}|${Math.round(light.strength * 20)}|${Math.round(weather.wet * 10)}|${light.tint}`
+  const key = `${Math.round(state.visualYaw * 120)}|${Math.round(carSlope * 30)}|${Math.round(castFactorX * 40)}|${Math.round(castFactorZ * 40)}|${Math.round(horizonShift)}|${Math.round(roadCurve * 10)}|${Math.round(compress * 10)}|${Math.round(scaleX * 100)}|${Math.round(light.strength * 20)}|${Math.round(weather.wet * 10)}|${light.tint}`
   if (key !== carShadowKey) {
     carShadowKey = key
     g.setTransform(1, 0, 0, 1, 0, 0)
@@ -3551,7 +3592,7 @@ function renderPlayerCar(
   ctx: DrawContext,
   state: GameState,
   sprites: SpriteAtlas,
-  slope: number,
+  residualSlope: number,
   horizonShift: number,
   roadCurve: number,
   atmosphere: Atmosphere,
@@ -3571,15 +3612,16 @@ function renderPlayerCar(
   const car = sprites.car.frames[frameIdx][wheelFrame]
   const anchors = sprites.car.anchors[frameIdx]
 
+  const hillLift = clamp(-residualSlope * 14, -6, 6)
   const basePlace = playerCarPlacement(state.visualYaw, state.driftDepth, car.width, car.height)
   const scaleX = basePlace.scaleX * burnout.scaleMult
   const scaleY = basePlace.scaleY * burnout.scaleMult
   const carDrawW = car.width * scaleX
   const carDrawH = car.height * scaleY
   const carX = Math.round(basePlace.x + (basePlace.w - carDrawW) * 0.5 + burnout.offsetX)
-  const groundY = Math.round(basePlace.groundY + (basePlace.h - carDrawH) + burnout.offsetY)
+  const groundY = Math.round(basePlace.groundY + (basePlace.h - carDrawH) + burnout.offsetY + hillLift)
 
-  const bob = playerCarBob(state, slope)
+  const bob = playerCarBob(state, 0)
   // V12 idle rev tremble & blip squat on 3-2-1, plus deep launch squat off the line
   const stagingRev =
     state.phase === 'countdown' && !state.startScreen && state.phaseTime >= 0 && state.phaseTime % 1 < 0.24
@@ -3737,24 +3779,30 @@ function renderPlayerCar(
     scaleY,
     bob,
     squat,
+    residualSlope,
     horizonShift,
     roadCurve,
     atmosphere,
     ghost,
   )
 
-  // Subtle inter-frame suspension body roll leaning realistically OUTWARD into the loaded outside tires
+  // Keep the rear bumper & wing level with the road (the chase camera now pitches smoothly with hills!).
+  // Only apply tiny natural suspension roll (<1°) and ultra-subtle pitch foreshortening.
   const frameYaw = (frameIdx / Math.max(1, sprites.car.count - 1)) * 2 - 1
-  const subRoll = clamp((state.visualYaw - frameYaw) * 0.06 - state.driftAngle * 0.016, -0.022, 0.022)
+  const subRoll = clamp((state.visualYaw - frameYaw) * 0.045 - state.driftAngle * 0.01, -0.015, 0.015)
+  const pitchScaleY = 1 + clamp(residualSlope * 0.08, -0.03, 0.03)
+  const pivotX = carX + ((anchors.leftTire.x + anchors.rightTire.x) * 0.5) * scaleX
+  const pivotY = carY + ((anchors.leftTire.y + anchors.rightTire.y) * 0.5) * scaleY
+
+  ctx.save()
+  ctx.translate(pivotX, pivotY)
+  if (Math.abs(subRoll) > 0.001) ctx.rotate(subRoll)
+  if (Math.abs(pitchScaleY - 1) > 0.002) ctx.scale(1, pitchScaleY)
+  ctx.translate(-pivotX, -pivotY)
 
   ctx.save()
   if (ghost) ctx.globalAlpha = 0.35
   ctx.translate(carX, carY)
-  if (Math.abs(subRoll) > 0.002) {
-    ctx.translate(carDrawW / 2, carDrawH * 0.76)
-    ctx.rotate(subRoll)
-    ctx.translate(-carDrawW / 2, -carDrawH * 0.76)
-  }
   ctx.scale(scaleX, scaleY)
   ctx.drawImage(car, 0, 0)
   const mask = sprites.car.reflectionMasks?.[frameIdx]
@@ -3911,6 +3959,7 @@ function renderPlayerCar(
     }
     ctx.globalCompositeOperation = 'source-over'
   }
+  ctx.restore()
 }
 
 /** Crisp arcade floating callout over the Ferrari for skid chains, near-misses, and on-beat boosts */
@@ -4671,7 +4720,7 @@ function renderRaceOverlay(
       const label = left > 0 ? String(Math.ceil(left)) : ''
       if (label) {
         const pulse = 1 + (Math.ceil(left) - left) * 0.35
-        drawBigArcadeDigits(ctx, label, SCREEN_WIDTH / 2, SCREEN_HEIGHT - 122, 2.2 * pulse, 'center')
+        drawBigArcadeDigits(ctx, label, SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2 - 86, 2.2 * pulse, 'center')
       }
     }
   } else if (state.phase === 'racing' && state.raceTime < 1.0) {

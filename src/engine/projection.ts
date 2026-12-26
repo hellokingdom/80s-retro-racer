@@ -13,10 +13,11 @@ export function projectPoint(
   screenWidth: number,
   screenHeight: number,
   roadHalfWidth: number,
+  cameraPitch = 0,
 ): void {
   point.camera.x = point.world.x - cameraX;
-  point.camera.y = point.world.y - cameraY;
   point.camera.z = point.world.z - cameraZ;
+  point.camera.y = point.world.y - cameraY - point.camera.z * cameraPitch;
 
   const safeZ = Math.max(1, point.camera.z);
   const scale = cameraDepth / safeZ;
