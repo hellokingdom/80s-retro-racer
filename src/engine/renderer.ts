@@ -163,8 +163,16 @@ export function renderFrame(
   setDistanceFog(ctx, state, 0)
 
   // 3. Project & Render Road Using Horizontal Slices of the Road Sprite
+  // Dynamic speed-driven FOV widening: stretches perspective tunnel-vision as speed climbs
+  // and snaps wider on drift-exit turbo boosts for an unmistakable OutRun 2 sense of velocity!
+  const speedNorm = clamp(state.speed / MAX_SPEED, 0, 1.25)
+  const fovBoost =
+    Math.pow(clamp((speedNorm - 0.32) / 0.68, 0, 1), 1.35) * 0.16 +
+    (state.boostTimer > 0 ? 0.09 : 0) +
+    clamp((speedNorm - 1.0) * 0.25, 0, 0.06)
+  const liveCameraDepth = CAMERA_DEPTH / (1 + fovBoost)
   const camX = (state.playerX + cameraLateral) * ROAD_HALF_WIDTH
-  const camY = playerY + CAMERA_HEIGHT
+  const camY = playerY + CAMERA_HEIGHT * (1 + fovBoost * 0.72)
   const entries: StrandEntry[] = []
 
   interface Cursor {
@@ -229,7 +237,7 @@ export function renderFrame(
         camX - x1,
         camY,
         camZ,
-        CAMERA_DEPTH,
+        liveCameraDepth,
         SCREEN_WIDTH,
         SCREEN_HEIGHT,
         ROAD_HALF_WIDTH,
@@ -240,7 +248,7 @@ export function renderFrame(
         camX - x2,
         camY,
         camZ,
-        CAMERA_DEPTH,
+        liveCameraDepth,
         SCREEN_WIDTH,
         SCREEN_HEIGHT,
         ROAD_HALF_WIDTH,
@@ -501,6 +509,8 @@ export function renderFrame(
 
   // Day/night colour grade over the whole scene (HUD stays unaffected), lifted where the headlights reach
   renderColourGrade(ctx, atmosphere, chosen)
+  // Crisp peripheral arcade wind / speed lines radiating from the horizon at high velocity & turbo
+  renderSpeedLines(ctx, state, horizonShift, baseSegment.curve)
   if (useCamFx) ctx.restore()
 
   // Floating arcade skid callouts (CHAIN X2!, CLOSE CALL!, PERFECT BOOST!)
@@ -3606,7 +3616,7 @@ function renderPlayerCar(
     ? Math.floor(state.time * 28) % 2 === 0
       ? 0
       : 1
-    : Math.floor(state.position / 90) % 2 === 0
+    : Math.floor(state.position / 65) % 2 === 0
       ? 0
       : 1
   const car = sprites.car.frames[frameIdx][wheelFrame]
@@ -4031,6 +4041,72 @@ function taper(
   ctx.lineTo(x1 - nx * w1 * 0.5, y1 - ny * w1 * 0.5)
   ctx.closePath()
   ctx.fill()
+}
+
+/**
+ * Crisp peripheral arcade wind / speed lines radiating outward from the horizon vanishing point
+ * at high speed (>68%) and flaring brightly during drift-exit turbo boosts (keeps centre road clear).
+ */
+function renderSpeedLines(
+  ctx: DrawContext,
+  state: GameState,
+  horizonShift: number,
+  roadCurve: number,
+): void {
+  if (state.phase !== 'racing' || state.crash) return
+  const speedRatio = clamp(state.speed / MAX_SPEED, 0, 1.25)
+  const boostExtra = state.boostTimer > 0 ? 0.55 : 0
+  const intensity = clamp((speedRatio - 0.65) / 0.35 + boostExtra, 0, 1.35)
+  if (intensity <= 0.02) return
+
+  const vpX = SCREEN_WIDTH * 0.5 + clamp(roadCurve * 24, -65, 65)
+  const vpY = SCREEN_HEIGHT * 0.5 + horizonShift
+  const count = state.boostTimer > 0 ? 28 : 18
+  const speedFreq = 5.5 + speedRatio * 4.5 + (state.boostTimer > 0 ? 4 : 0)
+
+  ctx.save()
+  ctx.globalCompositeOperation = 'lighter'
+  for (let i = 0; i < count; i++) {
+    // Distribute lines around the outer perimeter (concentrated on left/right sides & upper corners)
+    const side = i % 2 === 0 ? -1 : 1
+    const h = hash01(i * 19.7 + 3.1)
+    // Angle spans mostly left & right flanks (±0.65 rad from horizontal) so center road stays 100% clean
+    const spread = (h - 0.5) * 1.18
+    const angle = side > 0 ? spread : Math.PI - spread
+    const dirX = Math.cos(angle)
+    const dirY = Math.sin(angle)
+
+    const phase = (state.time * speedFreq + hash01(i * 7.3)) % 1
+    const r0 = 265 + phase * phase * 260
+    const len = (55 + intensity * 95) * (0.45 + phase * 0.9)
+    const r1 = r0 + len
+    const x0 = vpX + dirX * r0
+    const y0 = vpY + dirY * r0
+    const x1 = vpX + dirX * r1
+    const y1 = vpY + dirY * r1
+
+    const fade = Math.sin(phase * Math.PI) * Math.min(1, intensity)
+    const alpha = (state.boostTimer > 0 ? 0.34 : 0.19) * fade
+    if (alpha < 0.015) continue
+
+    const colour =
+      state.boostTimer > 0
+        ? i % 3 === 0
+          ? '255, 233, 107'
+          : i % 2 === 0
+            ? '44, 246, 255'
+            : '255, 42, 133'
+        : i % 3 === 0
+          ? '190, 248, 255'
+          : '255, 255, 255'
+    ctx.strokeStyle = `rgba(${colour}, ${alpha.toFixed(3)})`
+    ctx.lineWidth = state.boostTimer > 0 ? 1.8 + phase * 1.6 : 1.1 + phase * 1.0
+    ctx.beginPath()
+    ctx.moveTo(x0, y0)
+    ctx.lineTo(x1, y1)
+    ctx.stroke()
+  }
+  ctx.restore()
 }
 
 /**
@@ -4833,7 +4909,7 @@ function renderBranchProgress(ctx: DrawContext, state: GameState, track: Track):
   const startSeg = state.routeId === 'trunk' ? 30 : 0
   const speedSegs = state.speed / SEGMENT_LENGTH
   // Blend live speed with expected cruise pace so the ETA stays steady and readable
-  const pace = Math.max(75, state.speed > MAX_SPEED * 0.45 ? speedSegs * 0.4 + 108 * 0.6 : 108)
+  const pace = Math.max(95, state.speed > MAX_SPEED * 0.45 ? speedSegs * 0.4 + 138 * 0.6 : 138)
 
   const targetSeg = kids
     ? Math.max(startSeg + 1, forkStartOf(route.segments))
@@ -4948,8 +5024,8 @@ function renderHud(
   zoneName: string,
   stageNumber: number,
 ): void {
-  const kmh = Math.round((state.speed / MAX_SPEED) * 290)
-  const gear = kmh < 45 ? 1 : kmh < 105 ? 2 : kmh < 170 ? 3 : kmh < 235 ? 4 : 5
+  const kmh = Math.round((state.speed / MAX_SPEED) * 320)
+  const gear = kmh < 52 ? 1 : kmh < 120 ? 2 : kmh < 192 ? 3 : kmh < 262 ? 4 : 5
 
   // Top-left: SCORE + STAGE / ZONE + Groove tier
   renderScore(ctx, state, zoneName, stageNumber)

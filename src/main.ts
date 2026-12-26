@@ -1757,14 +1757,15 @@ function stepSimulation(
   if (Math.abs(state.cameraRoll) < 0.0005 && targetRoll === 0) state.cameraRoll = 0;
 
   const boostPunch =
-    state.boostTimer > 0 ? 0.028 * clamp(state.boostTimer / Math.max(0.1, state.boostDuration), 0, 1) : 0;
+    state.boostTimer > 0 ? 0.044 * clamp(state.boostTimer / Math.max(0.1, state.boostDuration), 0, 1) : 0;
   const perfectPunch =
-    state.perfectBoostAge < 0.35 ? 0.018 * (1 - state.perfectBoostAge / 0.35) : 0;
+    state.perfectBoostAge < 0.35 ? 0.028 * (1 - state.perfectBoostAge / 0.35) : 0;
   const launchPunch =
-    state.phase === 'racing' && state.raceTime < 0.45 ? 0.024 * (1 - state.raceTime / 0.45) : 0;
+    state.phase === 'racing' && state.raceTime < 0.45 ? 0.032 * (1 - state.raceTime / 0.45) : 0;
+  const speedCruiseZoom = clamp((activeSpeedFactor - 0.55) * 0.045, 0, 0.028);
   const targetZoom = burnout.active
     ? 1 + 0.055 * (1 - burnout.t)
-    : 1 + boostPunch + perfectPunch + launchPunch - state.driftDepth * 0.014;
+    : 1 + speedCruiseZoom + boostPunch + perfectPunch + launchPunch - state.driftDepth * 0.012;
   state.cameraZoom += (targetZoom - state.cameraZoom) * Math.min(1, dt * 8.5);
 
   // --- 6. Parallax Scroll ---

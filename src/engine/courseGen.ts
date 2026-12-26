@@ -53,8 +53,8 @@ export interface GeneratedCourse {
   segments: number;
 }
 
-/** Average autopilot pace over a run, in segments per second (measured: 7,390 in ~68 s) */
-export const EXPECTED_SEGMENTS_PER_SECOND = 108;
+/** Average autopilot pace over a run, in segments per second (scaled with MAX_SPEED) */
+export const EXPECTED_SEGMENTS_PER_SECOND = 138;
 /** The song is started when you press Enter; this much of it plays before GO (countdown) */
 const PRE_RACE_SECONDS = 3.3;
 /**

@@ -14,7 +14,7 @@ export const PLAYER_Z = CAMERA_HEIGHT * CAMERA_DEPTH;
 /** Road geometry constants (wide classic OutRun-style 3-lane arcade boulevard) */
 export const ROAD_HALF_WIDTH = 2480;
 export const SEGMENT_LENGTH = 200;
-export const RUMBLE_LENGTH = 6; // segments per light/dark stripe band
+export const RUMBLE_LENGTH = 4; // crisp fast-whipping OutRun light/dark stripe bands
 export const DRAW_DISTANCE = 180; // visible segments ahead
 
 /**
@@ -30,11 +30,11 @@ export const SPRITE_WORLD_SCALE = 3750;
 export const ROAD_SPRITE_WIDTH_RATIO = 1.25;
 
 /** Driving physics */
-export const MAX_SPEED = SEGMENT_LENGTH * 124; // ~24,800 world units/sec (2x the original 62 segments/sec; HUD still maps it to 290)
-export const BOOST_MAX_SPEED = MAX_SPEED * 1.16; // ~336 km/h during drift exit boost
-export const ACCEL = MAX_SPEED / 5.0;
-export const BOOST_ACCEL = MAX_SPEED / 1.8;
-export const BRAKING = -MAX_SPEED * 1.1;
+export const MAX_SPEED = SEGMENT_LENGTH * 158; // ~31,600 world units/sec (blistering arcade pace; HUD maps to 320 km/h)
+export const BOOST_MAX_SPEED = MAX_SPEED * 1.22; // ~390 km/h during drift exit turbo boost
+export const ACCEL = MAX_SPEED / 3.6;
+export const BOOST_ACCEL = MAX_SPEED / 1.35;
+export const BRAKING = -MAX_SPEED * 1.2;
 export const DECEL = -MAX_SPEED / 5.5;
 export const OFF_ROAD_DECEL = -MAX_SPEED / 2.2;
 export const OFF_ROAD_LIMIT = MAX_SPEED / 3.6;
@@ -43,9 +43,9 @@ export const OFF_ROAD_LIMIT = MAX_SPEED / 3.6;
  * top speed). Steering alone (STEER_SPEED) holds bends up to a curve of about 3 flat out, so
  * most bends want real steering and the sharper ones a lift, a brake, or a drift.
  */
-export const CENTRIFUGAL_FORCE = 1.0;
+export const CENTRIFUGAL_FORCE = 1.05;
 /** Sideways speed at full lock (road half-widths per second, at top speed) */
-export const STEER_SPEED = 3.0;
+export const STEER_SPEED = 3.25;
 
 /**
  * Arcade drifting, after OutRun 2 (tap the brake and steer to throw the car sideways, then
