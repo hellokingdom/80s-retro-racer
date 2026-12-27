@@ -506,9 +506,10 @@ export function renderFrame(
     ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
   }
 
-  // Rain & Alpine snowfall over everything in the scene
+  // Rain, Alpine snowfall & Autumn leaves over everything in the scene
   renderRain(ctx, state, chosen)
   renderSnow(ctx, state)
+  renderLeaves(ctx, state)
 
   // Day/night colour grade over the whole scene (HUD stays unaffected), lifted where the headlights reach
   renderColourGrade(ctx, atmosphere, chosen)
@@ -1459,12 +1460,14 @@ function renderTrafficDust(ctx: DrawContext, x: number, groundY: number, w: numb
  * - dust: desert, behind traffic
  * - wet: the neon city zones at night (rain, wet road reflections)
  * - snow: Alpine Snow Pass (3D drifting snowflakes, crisp wintry haze & snowy tyre flurries)
+ * - leaves: Autumn Roads (3D tumbling maple leaves & golden leaf wake behind the car)
  */
-const weather = { heat: 0, dust: 0, wet: 0, snow: 0 }
+const weather = { heat: 0, dust: 0, wet: 0, snow: 0, leaves: 0 }
 /** Zones by the name segments carry (see ZONES in track.ts) */
 const DESERT_ZONES: ReadonlySet<string> = new Set(['DESERT HIGHWAY', 'VALLEY OF KINGS'])
 const RAIN_ZONES: ReadonlySet<string> = new Set(['NEON CITY', 'NEON CAUSEWAY', 'MIDTOWN STRIP', 'NEON FORK'])
 const SNOW_ZONES: ReadonlySet<string> = new Set(['ALPINE SNOW PASS'])
+const AUTUMN_ZONES: ReadonlySet<string> = new Set(['AUTUMN ROADS'])
 let weatherTime = 0
 function updateWeather(zone: string, state: GameState): void {
   const dt = Math.min(0.1, Math.max(0, state.time - weatherTime))
@@ -1472,14 +1475,17 @@ function updateWeather(zone: string, state: GameState): void {
   const ease = (v: number, target: number): number => v + (target - v) * Math.min(1, dt * 0.8)
   const desert = DESERT_ZONES.has(zone) ? 1 : 0
   const snow = SNOW_ZONES.has(zone) ? 1 : 0
+  const leaves = AUTUMN_ZONES.has(zone) ? 1 : 0
   weather.heat = ease(weather.heat, desert * (1 - nightLevel))
   weather.dust = ease(weather.dust, desert)
   weather.snow = ease(weather.snow, snow)
+  weather.leaves = ease(weather.leaves, leaves)
   // Rain zones at night, or anywhere with U (forced rain)
   const zoneRain = RAIN_ZONES.has(zone) ? smoothstep01((nightLevel - 0.2) / 0.5) : 0
   weather.wet = ease(weather.wet, state.forceRain ? 1 : zoneRain)
   if (weather.heat < 0.005) weather.heat = 0
   if (weather.snow < 0.005) weather.snow = 0
+  if (weather.leaves < 0.005) weather.leaves = 0
 }
 const smoothstep01 = (t: number): number => {
   const c = Math.min(1, Math.max(0, t))
@@ -1722,6 +1728,100 @@ function renderSnow(ctx: DrawContext, state: GameState): void {
     }
     setFill(ctx, 248, 252, 255, alpha)
     ctx.fillRect(sx - r * 0.5, sy - r * 0.5, r, r)
+  }
+  gpu.setEmissive?.(true)
+}
+
+/**
+ * Autumn Roads falling leaves: 3D crimson, tangerine, and gold maple leaves flutter and
+ * tumble across the highway in swirling crosswinds, rushing past the windscreen at speed.
+ */
+const AUTUMN_LEAVES = 220
+const LEAF_X = 4600
+const LEAF_TOP = 2600
+const LEAF_NEAR = 240
+const LEAF_FAR = 9200
+const LEAF_FALL = 680
+const LEAF_RUSH = 0.34
+const LEAF_PALETTE: ReadonlyArray<readonly [number, number, number]> = [
+  [235, 58, 38],   // fiery crimson
+  [255, 124, 30],  // vibrant tangerine
+  [255, 198, 52],  // sunlit maple gold
+  [202, 52, 40],   // deep russet red
+]
+interface AutumnLeaf {
+  x: number
+  y: number
+  z: number
+  v: number
+  phase: number
+  spin: number
+  size: number
+  colorIdx: number
+}
+const autumnLeaves: AutumnLeaf[] = []
+let leafTime = 0
+function spawnAutumnLeaf(l: AutumnLeaf, anywhere: boolean): void {
+  l.x = (Math.random() * 2 - 1) * LEAF_X
+  l.z = anywhere ? LEAF_NEAR + Math.random() * (LEAF_FAR - LEAF_NEAR) : LEAF_FAR * (0.62 + Math.random() * 0.38)
+  l.y = anywhere ? -CAMERA_HEIGHT + Math.random() * (LEAF_TOP + CAMERA_HEIGHT) : LEAF_TOP * (0.25 + Math.random() * 0.75)
+  l.v = 0.72 + Math.random() * 0.58
+  l.phase = Math.random() * Math.PI * 2
+  l.spin = (Math.random() < 0.5 ? -1 : 1) * (2.6 + Math.random() * 3.4)
+  l.size = 0.8 + Math.random() * 0.75
+  l.colorIdx = Math.floor(Math.random() * LEAF_PALETTE.length)
+}
+function renderLeaves(ctx: DrawContext, state: GameState): void {
+  const dt = Math.min(0.1, Math.max(0, state.time - leafTime))
+  leafTime = state.time
+  const leaves = weather.leaves
+  if (leaves < 0.02) return
+  const gpu = ctx as Partial<GpuContext>
+
+  while (autumnLeaves.length < AUTUMN_LEAVES) {
+    const l: AutumnLeaf = { x: 0, y: 0, z: 0, v: 1, phase: 0, spin: 3, size: 1, colorIdx: 0 }
+    spawnAutumnLeaf(l, true)
+    autumnLeaves.push(l)
+  }
+
+  const rush = state.speed * LEAF_RUSH
+  const side = state.lateralVelocity * ROAD_HALF_WIDTH
+  const gust = Math.sin(state.time * 0.52) * 520 + Math.cos(state.time * 1.15) * 180
+  const count = Math.round(AUTUMN_LEAVES * leaves)
+  const half = SCREEN_WIDTH / 2
+  const mid = SCREEN_HEIGHT / 2
+
+  ctx.globalCompositeOperation = 'source-over'
+  gpu.setEmissive?.(false)
+  for (let i = 0; i < count; i++) {
+    const l = autumnLeaves[i]
+    const sway = Math.sin(state.time * (1.7 + l.v) + l.phase) * 460 + gust
+    const lift = Math.cos(state.time * 2.3 + l.phase) * 160
+    l.z -= rush * dt
+    l.y -= (LEAF_FALL * l.v - lift) * dt
+    l.x += (sway - side) * dt
+    if (l.z < LEAF_NEAR || l.y < -CAMERA_HEIGHT || Math.abs(l.x) > LEAF_X) {
+      spawnAutumnLeaf(l, l.z >= LEAF_NEAR)
+    }
+    const k = CAMERA_DEPTH / l.z
+    const sx = half + k * l.x * half
+    const sy = mid - k * l.y * mid
+    if (sx < -16 || sx > SCREEN_WIDTH + 16 || sy < -16 || sy > SCREEN_HEIGHT + 16) continue
+
+    const near = clamp(1 - l.z / LEAF_FAR, 0, 1)
+    const len = (2.6 + 9.2 * near * near) * l.size
+    const rot = state.time * l.spin + l.phase
+    // Tumbling 3D foreshortening: leaf visibly flips flat-on and edge-on as it spins
+    const flip = 0.35 + 0.65 * Math.abs(Math.sin(rot * 0.72 + l.phase))
+    const dx = Math.cos(rot) * len * 0.5
+    const dy = Math.sin(rot) * len * 0.5
+    const width = Math.max(1.2, len * 0.56 * flip)
+    const [cr, cg, cb] = LEAF_PALETTE[l.colorIdx]
+    const alpha = (0.36 + 0.62 * near) * leaves
+    // Warm sunlit glint on flat-on faces
+    const glint = flip > 0.8 ? 28 : 0
+    setFill(ctx, Math.min(255, cr + glint), Math.min(255, cg + glint), Math.min(255, cb + glint * 0.4), alpha)
+    fillSegment(ctx, sx - dx, sy - dy, sx + dx, sy + dy, width)
   }
   gpu.setEmissive?.(true)
 }
@@ -3686,6 +3786,28 @@ function renderPlayerCarGroundLayer(
         puff.addColorStop(1, 'rgba(235, 246, 255, 0)')
         ctx.fillStyle = puff
         ctx.fillRect(px - r, py - r, r * 2, r * 2)
+      }
+    }
+  }
+  // Swirling autumn leaves kicked up off the road in the Ferrari's wake on Autumn Roads
+  if (weather.leaves > 0.05 && speedRatio > 0.18) {
+    const wakeStrength = weather.leaves * Math.min(1, speedRatio * 1.15)
+    for (const [pt, side] of [
+      [rearL, -1],
+      [rearR, 1],
+    ] as const) {
+      for (let i = 0; i < 4; i++) {
+        const phase = (state.time * (2.6 + speedRatio * 2.2) + i / 4 + (side > 0 ? 0.31 : 0)) % 1
+        const swirl = Math.sin(phase * Math.PI * 3 + i) * 7
+        const px = pt.x + side * (8 + phase * 44) - state.visualYaw * phase * 22 + swirl
+        const py = pt.y + 1 - Math.sin(phase * Math.PI) * 24 + phase * 6
+        const angle = state.time * 7 * side + i * 1.9
+        const len = 6.5 - phase * 2.2
+        const dx = Math.cos(angle) * len * 0.5
+        const dy = Math.sin(angle) * len * 0.5
+        const [cr, cg, cb] = LEAF_PALETTE[(i + (side > 0 ? 2 : 0)) % LEAF_PALETTE.length]
+        setFill(ctx, cr, cg, cb, wakeStrength * (1 - phase) * 0.85)
+        fillSegment(ctx, px - dx, py - dy, px + dx, py + dy, 3.2 - phase * 1.1)
       }
     }
   }
