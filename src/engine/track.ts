@@ -44,7 +44,9 @@ export type ZoneId =
   | 'surfBeach'
   | 'egyptValley'
   | 'patterdale'
-  | 'kirkstonePass';
+  | 'kirkstonePass'
+  | 'alpinePass'
+  | 'volcanicAtoll';
 
 interface ZoneStyle {
   id: ZoneId;
@@ -87,6 +89,8 @@ const ZONES: Record<ZoneId, ZoneStyle> = {
     name: 'NEON CAUSEWAY',
     grassLight: '#1c4f69',
     grassDark: '#143c52',
+    waterSide: 1,
+    waterEdge: 2.4,
   },
   blossomHills: {
     id: 'blossomHills',
@@ -219,6 +223,20 @@ const ZONES: Record<ZoneId, ZoneStyle> = {
     grassLight: '#687c4d',
     grassDark: '#57693f',
   },
+  alpinePass: {
+    id: 'alpinePass',
+    name: 'ALPINE SNOW PASS',
+    grassLight: '#e8f3fc',
+    grassDark: '#cfe3f5',
+  },
+  volcanicAtoll: {
+    id: 'volcanicAtoll',
+    name: 'VOLCANIC ATOLL',
+    grassLight: '#b39472',
+    grassDark: '#947758',
+    waterSide: 1,
+    waterEdge: 2.5,
+  },
   egyptValley: {
     id: 'egyptValley',
     name: 'VALLEY OF KINGS',
@@ -282,6 +300,7 @@ const LOOSE_LAYOUT_ZONES = new Set([
   'MIAMI BEACH',
   'BOARDWALK',
   'SURF COAST',
+  'VOLCANIC ATOLL',
   'COAST HIGHWAY',
   'THE FORK',
   'FOREST FORK',
@@ -343,6 +362,8 @@ const LOW_PROPS = new Set<RoadsideSpriteKind>([
   'chevronLeft',
   'chevronRight',
   'seaRock',
+  'snowDrift',
+  'tropicalFern',
 ]);
 
 /** Music pickups: segments between notes in a row, notes per row, and gaps between rows */
@@ -739,8 +760,11 @@ class TrackBuilder {
         // Left to the temple, right out into the desert
         return side < 0 ? { kind: 'ruinFallenColumn', offset: 0, scale: 1.1 } : { kind: 'dryShrub', offset: 0, scale: 1.1 };
       case 'woodsFork':
+        // Left climbs toward the Lake District & Alpine summit, right to Cypress Ridge
+        return side < 0 ? { kind: 'bracken', offset: 0, scale: 1.05 } : { kind: 'bush', offset: 0, scale: 1.05 };
       case 'neonFork':
-        return { kind: 'bush', offset: 0, scale: 1.05 };
+        // Left dives into Downtown core, right swings out onto the bay causeway
+        return side < 0 ? { kind: 'bush', offset: 0, scale: 1.05 } : { kind: 'seaRock', offset: 0, scale: 0.95 };
       case 'shoreFork':
         // Left inland through the autumn trees, right down to the surf
         return side < 0
@@ -855,26 +879,35 @@ class TrackBuilder {
       }
 
       case 'neonCorridor': {
-        // Open coastal causeway featuring deliberate rows of advertising boardings & neon pillars
-        this.addBillboardRow(start + 6, 4, 5, -1, 1.56, 1.28);
-        // Clean open stretch in the middle, then a second billboard row on the opposite side!
-        if (len > 44) {
-          this.addBillboardRow(start + Math.floor(len * 0.52), 4, 5, 1, 1.56, 1.28);
+        // Open neon bay causeway: ocean water shimmering on the right, billboard strips & neon pillars!
+        this.addBillboardRow(start + 12, 4, 5, -1, 1.56, 1.28);
+        if (len > 140) {
+          this.addBillboardRow(start + Math.floor(len * 0.52), 4, 5, -1, 1.56, 1.28);
         }
 
         for (let i = start; i < end; i++) {
-          if ((i - start) % 16 === 0) {
+          const local = i - start;
+          if (local % 14 === 0) {
             this.addSprite(i, { kind: 'column', offset: -1.4, scale: 1.08 });
             this.addSprite(i, { kind: 'column', offset: 1.4, scale: 1.08 });
           }
-          // Sparse distant skyline palms far back so the sunset & neon skyline command the horizon
-          if ((i - start) % 14 === 5) {
-            const side: -1 | 1 = (i - start) % 28 === 5 ? -1 : 1;
-            const p = this.pickPalm(side, i * 4.7);
+          if (local % 18 === 6) {
+            this.addSprite(i, { kind: 'streetLight', offset: -1.46, scale: 1.15 });
+          }
+          // Distant palms on the landward left & yachts out on the sparkling bay right
+          if (local % 16 === 5) {
+            const p = this.pickPalm(-1, i * 4.7);
             this.addSprite(i, {
               kind: p.kind,
-              offset: side * (3.1 + rand(i * 5.9) * 1.6),
-              scale: 1.15 + rand(i * 6.3) * 0.65,
+              offset: -(3.0 + rand(i * 5.9) * 1.4),
+              scale: 1.15 + rand(i * 6.3) * 0.55,
+            });
+          }
+          if (local % 34 === 9) {
+            this.addSprite(i, {
+              kind: 'sailboat',
+              offset: 4.8 + rand(i * 7.1) * 4.5,
+              scale: 1.5 + rand(i * 8.3) * 0.55,
             });
           }
         }
@@ -882,12 +915,21 @@ class TrackBuilder {
       }
 
       case 'blossomHills': {
-        // Mixed biome: flowering magenta jacarandas growing among green banyans, pines and birches
+        // 3-act spring hills: opens with lush green birches & banyans, blooming into full magenta jacaranda canopy!
         for (let i = start; i < end; i++) {
+          const act = (i - start) / Math.max(1, len);
+          const jacarandaChance = 0.16 + act * 0.42; // blooms progressively from 16% -> 58%!
           if ((i - start) % 3 === 0) {
-            // Mixed biome: blossom trees among ordinary green ones
             const blossom = (r: number): RoadsideSpriteKind =>
-              r < 0.35 ? 'jacaranda' : r < 0.55 ? 'banyan' : r < 0.75 ? 'pine' : r < 0.9 ? 'birch' : 'umbrellaPine';
+              r < jacarandaChance
+                ? 'jacaranda'
+                : r < jacarandaChance + 0.24
+                  ? 'banyan'
+                  : r < jacarandaChance + 0.42
+                    ? 'birch'
+                    : r < 0.88
+                      ? 'pine'
+                      : 'umbrellaPine';
             const leftKind = blossom(rand(i * 2.9));
             const rightKind = blossom(rand(i * 3.7 + 5));
             this.addSprite(i, {
@@ -905,7 +947,8 @@ class TrackBuilder {
           if ((i - start) % 4 === 2) {
             const side: -1 | 1 = (i - start) % 8 === 2 ? -1 : 1;
             const r = rand(i * 8.3);
-            const kind: RoadsideSpriteKind = r < 0.3 ? 'banyan' : r < 0.6 ? 'jacaranda' : r < 0.8 ? 'pine' : 'umbrellaPine';
+            const kind: RoadsideSpriteKind =
+              r < jacarandaChance ? 'jacaranda' : r < 0.65 ? 'banyan' : r < 0.85 ? 'pine' : 'umbrellaPine';
             this.addSprite(i, {
               kind,
               offset: side * (2.95 + rand(i * 9.1) * 1.6),
@@ -921,12 +964,19 @@ class TrackBuilder {
       }
 
       case 'autumnRoad': {
-        // Autumn biome: every tree (the sprites switch to their autumn colours here) in rows
-        // by the road, with a deeper wall of maples, pines and birches behind
+        // 3-act autumn valley: starts with coastal-edge golden birches/pines -> intensifies into fiery crimson maples!
         for (let i = start; i < end; i++) {
+          const act = (i - start) / Math.max(1, len);
+          const mapleChance = 0.24 + act * 0.42;
           if ((i - start) % 3 === 0) {
             const tree = (r: number): RoadsideSpriteKind =>
-              r < 0.4 ? 'autumnMaple' : r < 0.6 ? 'birch' : r < 0.8 ? 'pine' : r < 0.92 ? 'umbrellaPine' : 'banyan';
+              r < mapleChance
+                ? 'autumnMaple'
+                : r < mapleChance + 0.22
+                  ? 'birch'
+                  : r < 0.84
+                    ? 'umbrellaPine'
+                    : 'pine';
             this.addSprite(i, {
               kind: tree(rand(i * 2.3)),
               offset: -(1.55 + rand(i * 4.7) * 0.7),
@@ -942,7 +992,7 @@ class TrackBuilder {
             const side: -1 | 1 = (i - start) % 8 === 2 ? -1 : 1;
             const r = rand(i * 8.9);
             this.addSprite(i, {
-              kind: r < 0.5 ? 'autumnMaple' : r < 0.75 ? 'pine' : 'birch',
+              kind: r < mapleChance + 0.1 ? 'autumnMaple' : r < 0.8 ? 'birch' : 'pine',
               offset: side * (2.9 + rand(i * 9.7) * 1.6),
               scale: 1.55 + rand(i * 10.9) * 0.55,
             });
@@ -956,11 +1006,13 @@ class TrackBuilder {
       }
 
       case 'cypressCanyon': {
-        // Fast downhill evergreen ridge — dense pines & slender Italian cypresses
+        // 3-act sunlit evergreen ridge: pine woods opening into soaring twin Italian cypress spires!
         for (let i = start; i < end; i++) {
+          const act = (i - start) / Math.max(1, len);
+          const cypressChance = 0.22 + act * 0.48;
           if ((i - start) % 2 === 0) {
             const ridge = (r: number): RoadsideSpriteKind =>
-              r < 0.45 ? 'pine' : r < 0.75 ? 'cypress' : r < 0.9 ? 'birch' : 'umbrellaPine';
+              r < cypressChance ? 'cypress' : r < 0.78 ? 'pine' : r < 0.9 ? 'birch' : 'umbrellaPine';
             const leftKind = ridge(rand(i * 3.3));
             const rightKind = ridge(rand(i * 4.1 + 7));
             this.addSprite(i, {
@@ -978,21 +1030,25 @@ class TrackBuilder {
           if ((i - start) % 3 === 1) {
             const side: -1 | 1 = (i - start) % 6 === 1 ? -1 : 1;
             this.addSprite(i, {
-              kind: rand(i * 9.3) < 0.65 ? 'pine' : 'cypress',
+              kind: rand(i * 9.3) < cypressChance + 0.15 ? 'cypress' : 'pine',
               offset: side * (2.65 + rand(i * 10.1) * 1.85),
               scale: 1.65 + rand(i * 11.3) * 0.6,
             });
           }
         }
-        // Short 3-billboard row near the bottom of the hill announcing Midtown Strip!
-        this.addBillboardRow(end - 16, 3, 4, -1, 1.56, 1.25);
         break;
       }
 
       case 'midtownStrip': {
-        // Miami waterfront high-rises & beach clubs spaced so the horizon & sky breathe between towers
-        const facades: RoadsideSpriteKind[] = ['miamiTower', 'miamiClub', 'miamiHotel'];
+        // 3-act city entry out of Beach/Boardwalk: palms & beach clubs -> Art Deco hotels -> soaring condo towers & neon pillars!
         for (let i = start + 4; i < end - 4; i++) {
+          const act = (i - start) / Math.max(1, len);
+          const facades: RoadsideSpriteKind[] =
+            act < 0.35
+              ? ['miamiClub', 'miamiHotel', 'miamiClub']
+              : act < 0.7
+                ? ['miamiHotel', 'miamiTower', 'miamiClub']
+                : ['miamiTower', 'miamiHotel', 'miamiTower'];
           if ((i - start) % 15 === 0) {
             const kL = facades[Math.floor((i - start) / 15) % facades.length];
             const kR = facades[(Math.floor((i - start) / 15) + 2) % facades.length];
@@ -1011,7 +1067,7 @@ class TrackBuilder {
             this.addSprite(i, { kind: 'royalPalm', offset: -1.58, scale: 1.22 + rand(i * 4.9) * 0.18 });
             this.addSprite(i, { kind: 'royalPalm', offset: 1.58, scale: 1.22 + rand(i * 5.7) * 0.18 });
           }
-          if ((i - start) % 20 === 0) {
+          if (act > 0.35 && (i - start) % 18 === 0) {
             this.addSprite(i, { kind: 'column', offset: -1.4, scale: 1.08 });
             this.addSprite(i, { kind: 'column', offset: 1.4, scale: 1.08 });
           }
@@ -1098,23 +1154,26 @@ class TrackBuilder {
       }
 
       case 'desert': {
-        // Wide-open desert highway: saguaros along the verge, occasional red-rock mesas & scrub
+        // 3-act Monument Desert: sparse scrub & saguaros -> Joshua trees -> towering red-rock mesas climax!
         for (let i = start; i < end; i++) {
           const local = i - start;
+          const act = local / Math.max(1, len);
           if (local % 9 === 0) {
             const side: -1 | 1 = local % 18 === 0 ? -1 : 1;
+            const joshuaChance = 0.18 + act * 0.34;
             this.addSprite(i, {
-              kind: rand(i * 1.3) < 0.32 ? 'joshuaTree' : 'cactus',
+              kind: rand(i * 1.3) < joshuaChance ? 'joshuaTree' : 'cactus',
               offset: side * (1.7 + rand(i * 2.3) * 1.1),
               scale: 1.28 + rand(i * 3.1) * 0.45,
             });
           }
-          if (local % 38 === 11) {
+          const mesaEvery = act > 0.55 ? 26 : 42;
+          if (act > 0.15 && local % mesaEvery === 11) {
             const side: -1 | 1 = rand(i * 4.7) < 0.5 ? -1 : 1;
             this.addSprite(i, {
               kind: 'mesa',
-              offset: side * (6.5 + rand(i * 5.3) * 4.5),
-              scale: 2.1 + rand(i * 6.1) * 0.75,
+              offset: side * (6.2 + rand(i * 5.3) * 4.2),
+              scale: (1.95 + act * 0.55) + rand(i * 6.1) * 0.65,
             });
           }
           if (local % 13 === 5) {
@@ -1195,11 +1254,143 @@ class TrackBuilder {
         break;
       }
 
+      case 'alpinePass': {
+        // Alpine Snow Pass: snow-laden spruce pines, warmly lit chalets, glacier crags, ski trail signs & drifting snow!
+        for (let i = start; i < end; i++) {
+          const local = i - start;
+          const act = local / Math.max(1, len);
+          // Rhythmic snow-laden alpine pines flanking the mountain pass
+          if (local % 8 === 0) {
+            this.addSprite(i, {
+              kind: 'snowPine',
+              offset: -(1.65 + rand(i * 2.3) * 0.65),
+              scale: 1.22 + rand(i * 3.1) * 0.48,
+            });
+            this.addSprite(i, {
+              kind: 'snowPine',
+              offset: 1.65 + rand(i * 4.1) * 0.65,
+              scale: 1.22 + rand(i * 5.3) * 0.48,
+            });
+          }
+          // Low sculpted snowdrifts along the verges
+          if (local % 9 === 3) {
+            const side: -1 | 1 = local % 18 === 3 ? -1 : 1;
+            this.addSprite(i, {
+              kind: 'snowDrift',
+              offset: side * (1.5 + rand(i * 6.1) * 0.45),
+              scale: 1.05 + rand(i * 6.7) * 0.25,
+            });
+          }
+          // Classic red-and-white alpine ski pass markers
+          if (local % 28 === 12) {
+            const side: -1 | 1 = local % 56 === 12 ? -1 : 1;
+            this.addSprite(i, { kind: 'skiSign', offset: side * 1.56, scale: 1.05 });
+          }
+          // Cozy glowing Swiss timber chalets nestled in the snow
+          if (local % 46 === 20) {
+            const side: -1 | 1 = local % 92 === 20 ? -1 : 1;
+            this.addSprite(i, {
+              kind: 'alpineChalet',
+              offset: side * (2.85 + rand(i * 7.3) * 0.65),
+              scale: 1.38 + rand(i * 7.9) * 0.2,
+            });
+          }
+          // Craggy snow-capped cliff boulders
+          if (local % 22 === 9) {
+            const side: -1 | 1 = rand(i * 8.3) < 0.5 ? -1 : 1;
+            this.addSprite(i, {
+              kind: 'snowCrag',
+              offset: side * (3.1 + rand(i * 8.9) * 1.5),
+              scale: 1.25 + rand(i * 9.7) * 0.45,
+            });
+          }
+          // Towering distant glacier spires building up toward the summit climax
+          if (local % (act > 0.45 ? 28 : 40) === 15) {
+            const side: -1 | 1 = local % 80 === 15 ? -1 : 1;
+            this.addSprite(i, {
+              kind: 'glacierSpire',
+              offset: side * (6.2 + rand(i * 10.3) * 3.4),
+              scale: 1.95 + act * 0.45 + rand(i * 11.1) * 0.55,
+            });
+          }
+        }
+        break;
+      }
+
+      case 'volcanicAtoll': {
+        // Volcanic Surf Atoll: dark basalt sea stacks, flaming tiki totems, tropical ferns, outrigger canoes & reef arches!
+        for (let i = start; i < end; i++) {
+          const local = i - start;
+          const act = local / Math.max(1, len);
+          // Inland left: lush volcanic ferns, flaming tiki totems, palms & dark lava cliffs
+          if (local % 10 === 2) {
+            this.addSprite(i, {
+              kind: 'tropicalFern',
+              offset: -(1.55 + rand(i * 2.1) * 0.55),
+              scale: 1.08 + rand(i * 2.9) * 0.25,
+            });
+          }
+          if (local % 18 === 6) {
+            this.addSprite(i, {
+              kind: 'tikiTotem',
+              offset: -(2.15 + rand(i * 3.3) * 0.5),
+              scale: 1.26 + rand(i * 3.9) * 0.22,
+            });
+          }
+          if (local % 15 === 0) {
+            const p = this.pickPalm(-1, i * 4.3, true);
+            this.addSprite(i, {
+              kind: rand(i * 4.7) < 0.35 ? 'fanPalm' : p.kind,
+              offset: -(2.4 + rand(i * 5.1) * 1.1),
+              scale: 1.22 + rand(i * 5.7) * 0.35,
+            });
+          }
+          if (local % (act > 0.45 ? 24 : 34) === 11) {
+            this.addSprite(i, {
+              kind: 'lavaCliff',
+              offset: -(4.4 + rand(i * 6.3) * 2.4),
+              scale: 1.75 + act * 0.35 + rand(i * 6.9) * 0.5,
+            });
+          }
+          // Seaward right: Polynesian outrigger canoes, reef stone arches, basalt sea stacks & sailboats
+          if (local % 26 === 8) {
+            this.addSprite(i, {
+              kind: 'outriggerCanoe',
+              offset: 1.85 + rand(i * 7.3) * 0.65,
+              scale: 1.12,
+            });
+          }
+          if (local % 36 === 18) {
+            this.addSprite(i, {
+              kind: 'coralArch',
+              offset: 3.1 + rand(i * 8.1) * 1.2,
+              scale: 1.48 + rand(i * 8.7) * 0.32,
+            });
+          }
+          if (local % 20 === 4) {
+            this.addSprite(i, {
+              kind: 'volcanicRock',
+              offset: 3.6 + rand(i * 9.3) * 2.4,
+              scale: 1.42 + rand(i * 9.9) * 0.45,
+            });
+          }
+          if (local % 42 === 22) {
+            this.addSprite(i, {
+              kind: 'sailboat',
+              offset: 6.0 + rand(i * 10.7) * 4.2,
+              scale: 1.55 + rand(i * 11.3) * 0.5,
+            });
+          }
+        }
+        break;
+      }
+
       case 'egyptValley': {
-        // Valley of Kings: grand ceremonial avenue spaced out so the Great Pyramids vista commands the horizon
+        // 3-act Valley of Kings: papyrus & lotus avenue -> sphinxes & pylons -> towering Great Pyramids climax!
         const MID: RoadsideSpriteKind[] = ['anubisShrine', 'pharaohColossus', 'obelisk', 'anubisShrine'];
         for (let i = start; i < end; i++) {
           const local = i - start;
+          const act = local / Math.max(1, len);
           if (local % 14 === 0) this.addSprite(i, { kind: 'lotusColumn', offset: -1.68, scale: 1.3 });
           if (local % 14 === 7) this.addSprite(i, { kind: 'lotusColumn', offset: 1.68, scale: 1.3 });
           if (local % 12 === 4) {
@@ -1210,7 +1401,7 @@ class TrackBuilder {
               scale: 1.05,
             });
           }
-          if (local % 16 === 3) {
+          if (act > 0.15 && local % 16 === 3) {
             const side: -1 | 1 = local % 32 === 3 ? -1 : 1;
             this.addSprite(i, {
               kind: MID[Math.floor(rand(i * 4.3) * MID.length)],
@@ -1222,38 +1413,40 @@ class TrackBuilder {
             const side: -1 | 1 = rand(i * 9.7) < 0.5 ? -1 : 1;
             this.addSprite(i, { kind: 'royalPalm', offset: side * (3.8 + rand(i * 10.3) * 1.6), scale: 1.18 + rand(i * 10.9) * 0.28 });
           }
-          if (local % 44 === 14) {
-            const side: -1 | 1 = local % 88 === 14 ? 1 : -1;
+          if (act > 0.25 && local % 40 === 14) {
+            const side: -1 | 1 = local % 80 === 14 ? 1 : -1;
             this.addSprite(i, { kind: 'sphinx', offset: side * (4.9 + rand(i * 6.7) * 1.2), scale: 1.58 });
           }
-          if (local % 44 === 36) {
-            const side: -1 | 1 = local % 88 === 36 ? -1 : 1;
+          if (act > 0.3 && local % 42 === 34) {
+            const side: -1 | 1 = local % 84 === 34 ? -1 : 1;
             this.addSprite(i, { kind: 'templePylon', offset: side * (5.3 + rand(i * 6.1) * 1.5), scale: 1.65 });
           }
-          if (local % 48 === 19) {
+          if (act > 0.42 && local % 36 === 19) {
             const side: -1 | 1 = rand(i * 11.7) < 0.5 ? -1 : 1;
-            this.addSprite(i, { kind: 'egyptPyramid', offset: side * (8.5 + rand(i * 12.3) * 4), scale: 2.1 + rand(i * 12.9) * 0.7 });
+            this.addSprite(i, { kind: 'egyptPyramid', offset: side * (8.2 + rand(i * 12.3) * 3.8), scale: 2.15 + act * 0.35 + rand(i * 12.9) * 0.65 });
           }
         }
         break;
       }
 
       case 'neonCity': {
-        // Neon boulevard: dramatic spaced skyscrapers, rhythmic neon streetlights & crisp vertical signs
+        // 3-act Neon Downtown: arcade boulevard -> towering twin skyscraper canyons -> peak skyline!
         for (let i = start; i < end; i++) {
           const local = i - start;
-          if (local % 12 === 0) {
+          const act = local / Math.max(1, len);
+          const towerStep = act < 0.3 ? 16 : 12;
+          if (local % towerStep === 0) {
             this.addSprite(i, {
-              kind: local % 24 === 0 ? 'neonTowerPink' : 'neonTowerCyan',
+              kind: local % (towerStep * 2) === 0 ? 'neonTowerPink' : 'neonTowerCyan',
               offset: -(2.55 + rand(i * 2.9) * 0.55),
-              scale: 1.85 + rand(i * 3.7) * 0.45,
+              scale: 1.75 + act * 0.3 + rand(i * 3.7) * 0.4,
             });
           }
-          if (local % 12 === 6) {
+          if (local % towerStep === Math.floor(towerStep / 2)) {
             this.addSprite(i, {
-              kind: local % 24 === 6 ? 'neonTowerCyan' : 'neonTowerPink',
+              kind: local % (towerStep * 2) === Math.floor(towerStep / 2) ? 'neonTowerCyan' : 'neonTowerPink',
               offset: 2.55 + rand(i * 4.1) * 0.55,
-              scale: 1.85 + rand(i * 4.9) * 0.45,
+              scale: 1.75 + act * 0.3 + rand(i * 4.9) * 0.4,
             });
           }
           if (local % 9 === 2) {
@@ -1269,13 +1462,13 @@ class TrackBuilder {
             });
           }
         }
-        // A row of boardings to announce the city
-        this.addBillboardRow(start + 4, 3, 5, -1, 1.58, 1.24);
+        // A row of boardings to announce downtown
+        this.addBillboardRow(start + 8, 3, 5, -1, 1.58, 1.24);
         break;
       }
 
       case 'ancientRuins': {
-        // Open ancient highway: rhythmic colonnades, braziers & monumental ruins framing the acropolis skyline
+        // 3-act Ancient Ruins: scattered rubble & broken pillars -> colonnade & braziers -> monumental temples & pyramids!
         const RUIN_LOW: RoadsideSpriteKind[] = ['rubble', 'ruinFallenColumn', 'ruinBrazier'];
         const RUIN_MID: RoadsideSpriteKind[] = ['ruinStatue', 'ruinWall', 'ruinMonolith', 'ruinArch'];
         const RUIN_BIG: RoadsideSpriteKind[] = ['ruinTemple', 'ruinPyramid', 'obelisk', 'ruinStatue'];
@@ -1283,27 +1476,29 @@ class TrackBuilder {
           list[Math.floor(rand(seed) * list.length)];
         for (let i = start; i < end; i++) {
           const local = i - start;
+          const act = local / Math.max(1, len);
+          const brokenChance = 0.72 - act * 0.48; // starts mostly broken, becomes intact grand colonnade!
           if (local % 9 === 0) {
-            const broken = rand(i * 2.1) < 0.4;
+            const broken = rand(i * 2.1) < brokenChance;
             this.addSprite(i, { kind: broken ? 'ruinColumnBroken' : 'ruinColumn', offset: -1.68, scale: 1.32 });
           }
           if (local % 9 === 4) {
-            const broken = rand(i * 3.3) < 0.4;
+            const broken = rand(i * 3.3) < brokenChance;
             this.addSprite(i, { kind: broken ? 'ruinColumnBroken' : 'ruinColumn', offset: 1.68, scale: 1.32 });
           }
           if (local % 12 === 5) {
             const side: -1 | 1 = rand(i * 7.1) < 0.5 ? -1 : 1;
             this.addSprite(i, { kind: pickFrom(RUIN_LOW, i * 8.3), offset: side * (1.55 + rand(i * 8.7) * 0.9), scale: 1.08 });
           }
-          if (local % 15 === 3) {
+          if (act > 0.15 && local % 15 === 3) {
             const side: -1 | 1 = local % 30 === 3 ? -1 : 1;
             this.addSprite(i, { kind: pickFrom(RUIN_MID, i * 4.9), offset: side * (2.8 + rand(i * 4.1) * 1.2), scale: 1.45 + rand(i * 5.3) * 0.35 });
           }
-          if (local % 26 === 11) {
-            const side: -1 | 1 = local % 52 === 11 ? 1 : -1;
-            this.addSprite(i, { kind: pickFrom(RUIN_BIG, i * 6.7), offset: side * (4.2 + rand(i * 6.3) * 1.8), scale: 1.65 + rand(i * 9.1) * 0.45 });
+          if (act > 0.35 && local % 24 === 11) {
+            const side: -1 | 1 = local % 48 === 11 ? 1 : -1;
+            this.addSprite(i, { kind: pickFrom(RUIN_BIG, i * 6.7), offset: side * (4.2 + rand(i * 6.3) * 1.8), scale: 1.65 + act * 0.2 + rand(i * 9.1) * 0.4 });
           }
-          if (local % 22 === 15) {
+          if (act > 0.25 && local % 22 === 15) {
             const side: -1 | 1 = rand(i * 10.1) < 0.5 ? -1 : 1;
             this.addSprite(i, {
               kind: rand(i * 11.3) < 0.5 ? 'ruinColumn' : pickFrom(RUIN_MID, i * 12.7),
@@ -1316,15 +1511,19 @@ class TrackBuilder {
       }
 
       case 'deepForest': {
-        // Deep, dark, misty pine forest: layered walls of tall trees on both sides
+        // 3-act Deep Forest: enters sunlit pines (clear air) -> deepens into towering misty evergreen canopy!
         for (let i = start; i < end; i++) {
           const local = i - start;
+          const act = local / Math.max(1, len);
+          // Let fog roll in gradually once you're deep beneath the canopy rather than immediately at the fork
+          this.segments[i].foggy = act >= 0.26;
           if (local % 2 === 0) {
             const wood = (r: number): RoadsideSpriteKind => (r < 0.62 ? 'pine' : r < 0.9 ? 'cypress' : 'birch');
             this.addSprite(i, { kind: wood(rand(i * 2.1)), offset: -1.6, scale: 1.2 });
             this.addSprite(i, { kind: wood(rand(i * 3.7)), offset: 1.6, scale: 1.2 });
           }
-          for (let layer = 0; layer < 3; layer++) {
+          const layers = act < 0.25 ? 2 : 3;
+          for (let layer = 0; layer < layers; layer++) {
             if ((local + layer) % 2 === 0) {
               const side: -1 | 1 = (local + layer) % 4 === 0 ? -1 : 1;
               this.addSprite(i, {
@@ -1500,13 +1699,24 @@ class TrackBuilder {
   }
 
   build(): Route {
+    // Merge contiguous same-zone sections so 3-act progression runs smoothly across each full biome
+    const mergedSpans: ZoneSpan[] = [];
+    for (const span of this.spans) {
+      const prev = mergedSpans[mergedSpans.length - 1];
+      if (prev && prev.zone.id === span.zone.id && prev.end === span.start) {
+        prev.end = span.end;
+      } else {
+        mergedSpans.push({ zone: span.zone, start: span.start, end: span.end });
+      }
+    }
 
     // Populate each distinct zone along the highway
-    for (const span of this.spans) {
+    for (const span of mergedSpans) {
       this.populateZone(span);
     }
 
-    this.addDeepScenery();
+    this.addDeepScenery(mergedSpans);
+    this.blendZoneScenery(mergedSpans);
     this.regularizeRoadsideTrees();
     this.thinEntry();
     this.blendZoneBoundaries();
@@ -1623,18 +1833,18 @@ class TrackBuilder {
    * already has (so the theme holds together) and the kerbside rows stay as they were.
    * Forks are skipped: the other branch of the road runs through that space.
    */
-  private addDeepScenery(): void {
+  private addDeepScenery(spans: readonly ZoneSpan[] = this.spans): void {
     const NOT_DEEP = new Set<RoadsideSpriteKind>([
       'forkGantry', 'forkGantryForest', 'forkGantryBeach', 'forkGantryShore', 'forkGantryRuins', 'forkGantryWoods', 'forkGantryNeon', 'startBanner', 'finishBanner',
       'chevronLeft', 'chevronRight', 'billboardTurbo', 'billboardSynth', 'billboardBeach', 'column',
       'neonSignArcade', 'neonSignDisco', 'streetLight', 'lighthouse', 'sailboat', 'lifeguardTower',
-      // Walls and fences run beside the road; scattered further back they'd make no sense
-      'drystoneWall', 'woodenFence', 'kirkstoneInn',
+      // Walls, fences and road-edge markers stay beside the road
+      'drystoneWall', 'woodenFence', 'kirkstoneInn', 'skiSign', 'outriggerCanoe',
     ]);
     const FORK_ZONES = new Set(['THE FORK', 'FOREST FORK', 'COAST FORK', 'SHORE FORK', 'RUINS FORK', 'WOODS FORK', 'NEON FORK']);
     const FOREST_ZONES = new Set(['BLOSSOM HILLS', 'AUTUMN ROADS', 'CYPRESS RIDGE', 'DEEP FOREST']);
 
-    for (const span of this.spans) {
+    for (const span of spans) {
       if (FORK_ZONES.has(span.zone.name)) continue;
       const isForest = FOREST_ZONES.has(span.zone.name);
       // Forests keep full lush tree walls; other biomes stay spaced out so mountains & sky breathe
@@ -1689,6 +1899,64 @@ class TrackBuilder {
     }
   }
 
+  /**
+   * Cross-fades roadside scenery across internal biome boundaries so neighboring zones
+   * mingle organically (e.g. pines meeting snow pines, surf palms meeting volcanic ferns)
+   * instead of cutting off on a razor line.
+   */
+  private blendZoneScenery(spans: readonly ZoneSpan[]): void {
+    const FORK_ZONES = new Set(['THE FORK', 'FOREST FORK', 'COAST FORK', 'SHORE FORK', 'RUINS FORK', 'WOODS FORK', 'NEON FORK']);
+    const SKIP_MIX = new Set<RoadsideSpriteKind>([
+      'forkGantry', 'forkGantryForest', 'forkGantryBeach', 'forkGantryShore', 'forkGantryRuins', 'forkGantryWoods', 'forkGantryNeon',
+      'startBanner', 'finishBanner', 'chevronLeft', 'chevronRight', 'drystoneWall', 'woodenFence', 'billboardTurbo', 'billboardSynth', 'billboardBeach',
+    ]);
+    const BLEND_HALF = 85;
+
+    const collectPool = (span: ZoneSpan): RoadsideSpriteKind[] => {
+      const pool: RoadsideSpriteKind[] = [];
+      for (let i = span.start; i < span.end; i++) {
+        for (const sp of this.segments[i].sprites) {
+          if (SKIP_MIX.has(sp.kind) || Math.abs(sp.offset) < 1.35) continue;
+          pool.push(sp.kind);
+        }
+      }
+      return pool;
+    };
+
+    for (let idx = 1; idx < spans.length; idx++) {
+      const a = spans[idx - 1];
+      const b = spans[idx];
+      if (a.zone.id === b.zone.id || FORK_ZONES.has(a.zone.name) || FORK_ZONES.has(b.zone.name)) continue;
+      const poolA = collectPool(a);
+      const poolB = collectPool(b);
+      if (poolA.length === 0 || poolB.length === 0) continue;
+
+      const seam = b.start;
+      const lo = Math.max(a.start, seam - BLEND_HALF);
+      const hi = Math.min(b.end, seam + BLEND_HALF);
+      for (let i = lo; i < hi; i++) {
+        const seg = this.segments[i];
+        if (seg.fork > 0) continue;
+        // Distance from seam: 0 at seam -> 1 at edge of blend window; max swap chance is 48% right at seam
+        const dist = Math.abs(i - seam) / BLEND_HALF;
+        const swapChance = 0.48 * (1 - smoothstep(dist));
+        const donor = i < seam ? poolB : poolA;
+        for (let k = 0; k < seg.sprites.length; k++) {
+          const sp = seg.sprites[k];
+          if (SKIP_MIX.has(sp.kind) || Math.abs(sp.offset) < 1.35) continue;
+          if (seg.waterSide !== 0 && Math.sign(sp.offset) === seg.waterSide) continue;
+          if (rand(i * 19.3 + k * 5.7) >= swapChance) continue;
+          let picked = donor[Math.floor(rand(i * 13.7 + k * 9.1) * donor.length)];
+          const side = sp.offset < 0 ? -1 : 1;
+          if (picked.startsWith('palmLeft') || picked.startsWith('palmRight')) {
+            picked = picked.replace(/^palm(Left|Right)/, side < 0 ? 'palmLeft' : 'palmRight') as RoadsideSpriteKind;
+          }
+          sp.kind = picked;
+        }
+      }
+    }
+  }
+
   private regularizeRoadsideTrees(): void {
     const NEAR_LIMIT = 2.35;
     // Forests keep dense roadside tree rows; other biomes keep an open OutRun cadence
@@ -1701,6 +1969,7 @@ class TrackBuilder {
       'palmLeftOverhang',
       'palmRightOverhang',
       'pine',
+      'snowPine',
       'cypress',
       'jacaranda',
       'banyan',

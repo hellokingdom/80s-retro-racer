@@ -14,14 +14,17 @@ export type BackdropId =
   | 'beach'
   | 'coast'
   | 'neon'
+  | 'causeway'
   | 'blossom'
   | 'woods'
   | 'lakes'
+  | 'alpine'
   | 'canyon'
   | 'autumn'
   | 'ruins'
   | 'egypt'
-  | 'desert';
+  | 'desert'
+  | 'volcanic';
 
 export interface BackdropSet {
   id: BackdropId;
@@ -37,14 +40,17 @@ export const ALL_BACKDROP_IDS: readonly BackdropId[] = [
   'beach',
   'coast',
   'neon',
+  'causeway',
   'blossom',
   'woods',
   'lakes',
+  'alpine',
   'canyon',
   'autumn',
   'ruins',
   'egypt',
   'desert',
+  'volcanic',
 ];
 
 /** Maps segment zone names (from track.ts ZONES) to their matching backdrop vista */
@@ -62,11 +68,14 @@ const ZONE_NAME_TO_BACKDROP: Record<string, BackdropId> = {
   'COAST FORK': 'beach',
   'SHORE FORK': 'beach',
 
+  'VOLCANIC ATOLL': 'volcanic',
+
   'COAST HIGHWAY': 'coast',
 
   'NEON CITY': 'neon',
-  'NEON CAUSEWAY': 'neon',
   'NEON FORK': 'neon',
+
+  'NEON CAUSEWAY': 'causeway',
 
   'BLOSSOM HILLS': 'blossom',
   'FOREST ROAD': 'blossom',
@@ -77,6 +86,8 @@ const ZONE_NAME_TO_BACKDROP: Record<string, BackdropId> = {
 
   'PATTERDALE': 'lakes',
   'KIRKSTONE PASS': 'lakes',
+
+  'ALPINE SNOW PASS': 'alpine',
 
   'CYPRESS RIDGE': 'canyon',
 
@@ -1708,20 +1719,346 @@ function createDesertBackdrop(): BackdropSet {
   };
 }
 
-/** Build all 12 classic 80s/90s arcade course backdrops */
+// ============================================================================
+// 13. ALPINE SNOW PASS — Jagged Matterhorn Glaciers, Snow Peaks & Frosted Pines
+// ============================================================================
+
+function createAlpineBackdrop(): BackdropSet {
+  const [mCanvas, mCtx] = createCanvas(W, MTN_H);
+
+  // Far high-altitude glacier range (crisp icy lavender-sapphire with bright snow peaks)
+  const far = makeRidge(1301, 128, MTN_H - 22, 64, 0.72);
+  const farGrad = mCtx.createLinearGradient(0, MTN_H - 150, 0, MTN_H);
+  farGrad.addColorStop(0, '#eef7ff');
+  farGrad.addColorStop(0.35, '#9ec4f0');
+  farGrad.addColorStop(0.75, '#597ec2');
+  farGrad.addColorStop(1, '#3b5998');
+  fillProfile(mCtx, MTN_H, far, farGrad);
+  shadeMountainFacets(mCtx, MTN_H, far, {
+    litColor: '#ffffff',
+    litAlpha: 0.72,
+    shadowColor: 'rgba(34, 62, 132, 0.42)',
+    rimColor: '#ffffff',
+    snowLine: MTN_H - 64,
+    snowLit: '#ffffff',
+    snowShade: '#b8d8f8',
+    facetDepth: 84,
+  });
+
+  // Dramatic nearer Matterhorn-style crystalline peaks with alpenglow sunlit faces
+  const near = makeRidge(1319, 98, MTN_H - 14, 48, 0.74);
+  const nearGrad = mCtx.createLinearGradient(0, MTN_H - 116, 0, MTN_H);
+  nearGrad.addColorStop(0, '#ffffff');
+  nearGrad.addColorStop(0.32, '#cce5ff');
+  nearGrad.addColorStop(0.7, '#4f73b0');
+  nearGrad.addColorStop(1, '#2b437a');
+  fillProfile(mCtx, MTN_H, near, nearGrad);
+  shadeMountainFacets(mCtx, MTN_H, near, {
+    litColor: '#fff0f5',
+    litAlpha: 0.65,
+    shadowColor: 'rgba(22, 42, 98, 0.55)',
+    rimColor: '#ffe8f2',
+    snowLine: MTN_H - 42,
+    snowLit: '#ffffff',
+    snowShade: '#9cc2eb',
+    facetDepth: 72,
+  });
+
+  // Midground: snow-blanketed foothills dotted with frosted evergreen spires & warm chalet lights
+  const [hCanvas, hCtx] = createCanvas(W, HILL_H);
+  const ridge = makeWave(HILL_H - 22, [
+    [2, 15, 0.4],
+    [5, 8, 1.8],
+    [11, 4, 2.7],
+  ]);
+  const hGrad = hCtx.createLinearGradient(0, HILL_H - 48, 0, HILL_H);
+  hGrad.addColorStop(0, '#e8f4ff');
+  hGrad.addColorStop(0.55, '#bdd6f0');
+  hGrad.addColorStop(1, '#98b8de');
+  fillProfile(hCtx, HILL_H, ridge, hGrad);
+  for (let x = 0; x < W; x += 2) {
+    const y = ridge(x);
+    wrapRect(hCtx, x, y, 2, 2, '#ffffff');
+    if (ridge(x + 2) > y) wrapRect(hCtx, x, y + 2, 2, 12, 'rgba(64, 102, 156, 0.3)');
+  }
+  // Frosted pine silhouettes & cozy distant village lights
+  for (let i = 0; i < 42; i++) {
+    const px = Math.round((i / 42) * W + hash2(i, 3, 1313) * 16);
+    const py = ridge(px) + 2;
+    drawTinyCypress(hCtx, px, py, 9 + Math.floor(hash2(i, 7, 1313) * 8), '#264f4e', '#e8f6ff');
+  }
+  for (let i = 0; i < 10; i++) {
+    const vx = Math.round((i / 10) * W + hash2(i, 11, 1313) * 40);
+    const vy = ridge(vx) + 5;
+    wrapRect(hCtx, vx, vy, 3, 2, '#ffe182');
+    wrapRect(hCtx, vx + 5, vy + 1, 2, 2, '#ffbe59');
+  }
+
+  return {
+    id: 'alpine',
+    label: 'ALPINE SNOW PASS',
+    mountains: mCanvas,
+    hills: hCanvas,
+    clouds: createArcadeClouds(
+      1313,
+      {
+        rim: '#ffffff',
+        crown: '#f0f8ff',
+        mid: '#c4defa',
+        base: '#7c9dd4',
+      },
+      'high',
+    ),
+    groundHorizon: '#d6e8f7',
+  };
+}
+
+// ============================================================================
+// 14. VOLCANIC SURF ATOLL — Smoking Tropical Volcano Caldera & Turquoise Lagoon
+// ============================================================================
+
+function createVolcanicBackdrop(): BackdropSet {
+  const [mCanvas, mCtx] = createCanvas(W, MTN_H);
+
+  // Far misty Pacific atoll islands
+  const far = makeRidge(1401, 56, MTN_H - 26, 64, 0.64);
+  fillProfile(mCtx, MTN_H, far, '#5a3d78');
+
+  // Dramatic volcanic peak cones with warm sunset glow & soft rising caldera steam plume!
+  const cones: Array<{ x: number; baseW: number; h: number; craterW: number; active?: boolean }> = [
+    { x: 245, baseW: 260, h: 132, craterW: 36, active: true },
+    { x: 650, baseW: 210, h: 98, craterW: 26 },
+    { x: 860, baseW: 170, h: 78, craterW: 18 },
+  ];
+  for (const c of cones) {
+    const base = MTN_H - 12;
+    const topY = base - c.h;
+    const bl = c.x - c.baseW / 2;
+    const br = c.x + c.baseW / 2;
+    const tl = c.x - c.craterW / 2;
+    const tr = c.x + c.craterW / 2;
+
+    if (c.active) {
+      // Soft glowing coral-gold volcanic steam & sunset ash plume drifting from the caldera
+      for (let k = 0; k < 7; k++) {
+        const px = c.x + k * 15 - 6;
+        const py = topY - 8 - k * 7;
+        const r = 14 + k * 5;
+        const g = mCtx.createRadialGradient(px, py, 2, px, py, r);
+        g.addColorStop(0, k < 2 ? 'rgba(255, 168, 96, 0.55)' : 'rgba(255, 198, 178, 0.34)');
+        g.addColorStop(1, 'rgba(130, 62, 118, 0)');
+        mCtx.fillStyle = g;
+        mCtx.fillRect(px - r, py - r, r * 2, r * 2);
+      }
+    }
+
+    const grad = mCtx.createLinearGradient(0, topY, 0, base);
+    grad.addColorStop(0, '#592c54');
+    grad.addColorStop(0.5, '#3b2042');
+    grad.addColorStop(1, '#221533');
+    wrapPoly(
+      mCtx,
+      [
+        [bl, base],
+        [c.x - c.baseW * 0.22, topY + c.h * 0.42],
+        [tl, topY],
+        [tr, topY],
+        [c.x + c.baseW * 0.22, topY + c.h * 0.42],
+        [br, base],
+      ],
+      grad,
+    );
+    // Warm golden-coral sunlit left volcanic flank
+    wrapPoly(
+      mCtx,
+      [
+        [bl, base],
+        [c.x - c.baseW * 0.22, topY + c.h * 0.42],
+        [tl, topY],
+        [c.x, topY + 3],
+        [c.x - c.baseW * 0.04, base],
+      ],
+      'rgba(255, 118, 72, 0.42)',
+    );
+    // Glowing fiery lava rim on the active caldera
+    if (c.active) {
+      wrapRect(mCtx, tl + 3, topY, c.craterW - 6, 3, '#ff9c42');
+      wrapRect(mCtx, tl + 7, topY - 1, c.craterW - 14, 2, '#fff099');
+    }
+  }
+
+  // Sparkling turquoise Pacific lagoon strip along the very bottom of the mountains layer
+  const seaGrad = mCtx.createLinearGradient(0, MTN_H - 14, 0, MTN_H);
+  seaGrad.addColorStop(0, '#10c8d4');
+  seaGrad.addColorStop(1, '#0b93b0');
+  mCtx.fillStyle = seaGrad;
+  mCtx.fillRect(0, MTN_H - 14, W, 14);
+  for (let i = 0; i < 36; i++) {
+    const gx = Math.round(hash2(i, 1, 1414) * W);
+    const gy = MTN_H - 12 + Math.floor(hash2(i, 2, 1414) * 10);
+    wrapRect(mCtx, gx, gy, 10 + Math.floor(hash2(i, 3, 1414) * 18), 1, 'rgba(255, 245, 200, 0.55)');
+  }
+
+  // Midground: dark basalt reef headlands with lush volcanic palms
+  const [hCanvas, hCtx] = createCanvas(W, HILL_H);
+  const headland = makeWave(HILL_H - 18, [
+    [2, 14, 1.1],
+    [5, 7, 0.3],
+    [9, 4, 2.2],
+  ]);
+  const hGrad = hCtx.createLinearGradient(0, HILL_H - 42, 0, HILL_H);
+  hGrad.addColorStop(0, '#2e453b');
+  hGrad.addColorStop(0.5, '#262b38');
+  hGrad.addColorStop(1, '#1a1b26');
+  fillProfile(hCtx, HILL_H, headland, hGrad);
+  for (let x = 0; x < W; x += 2) {
+    wrapRect(hCtx, x, headland(x), 2, 2, '#ff9e5e');
+  }
+  for (let i = 0; i < 20; i++) {
+    const px = Math.round((i / 20) * W + hash2(i, 5, 1414) * 24);
+    const py = headland(px) + 2;
+    drawTinyPalm(hCtx, px, py, 11 + Math.floor(hash2(i, 8, 1414) * 6), hash2(i, 9, 1414) > 0.5 ? 1 : -1, '#162420');
+  }
+
+  return {
+    id: 'volcanic',
+    label: 'VOLCANIC ATOLL',
+    mountains: mCanvas,
+    hills: hCanvas,
+    clouds: createArcadeClouds(
+      1414,
+      {
+        rim: '#fffdf2',
+        crown: '#ffe3b3',
+        mid: '#ff8e7a',
+        base: '#7a356e',
+      },
+      'dramatic',
+    ),
+    groundHorizon: '#a48664',
+  };
+}
+
+// ============================================================================
+// 15. NEON BAY CAUSEWAY — Open Bay Water Horizon & Distant Glowing Skyline
+// ============================================================================
+
+function createCausewayBackdrop(): BackdropSet {
+  const [mCanvas, mCtx] = createCanvas(W, MTN_H);
+
+  // Wide open Biscayne Bay horizon with a distant glowing 80s neon downtown across the water
+  const waterY = MTN_H - 34;
+  const buildings: Array<[x: number, w: number, h: number, accent: string]> = [
+    [60, 20, 48, '#2cf6ff'],
+    [86, 26, 76, '#ff2a85'],
+    [118, 18, 60, '#ffe96b'],
+    [142, 28, 92, '#2cf6ff'],
+    [176, 22, 64, '#ff68c4'],
+    [206, 16, 44, '#2cf6ff'],
+    [430, 22, 54, '#ff2a85'],
+    [458, 30, 88, '#2cf6ff'],
+    [494, 24, 104, '#ff2a85'],
+    [524, 26, 74, '#ffe96b'],
+    [556, 20, 56, '#2cf6ff'],
+    [780, 24, 62, '#ff68c4'],
+    [810, 28, 82, '#2cf6ff'],
+    [844, 20, 52, '#ff2a85'],
+  ];
+  for (const [bx, bw, bh, accent] of buildings) {
+    const by = waterY - bh;
+    const grad = mCtx.createLinearGradient(0, by, 0, waterY);
+    grad.addColorStop(0, '#2c185e');
+    grad.addColorStop(1, '#120a33');
+    mCtx.fillStyle = grad;
+    wrapRect(mCtx, bx, by, bw, bh, '#1d1045');
+    wrapRect(mCtx, bx, by, bw, 2, accent);
+    wrapRect(mCtx, bx + 2, by, 2, bh, 'rgba(44, 246, 255, 0.28)');
+    // Tiny lit neon window bands
+    for (let wy = by + 7; wy < waterY - 6; wy += 7) {
+      if (hash2(bx, wy, 1515) > 0.3) {
+        wrapRect(mCtx, bx + 4, wy, bw - 8, 2, hash2(wy, bx, 1515) > 0.5 ? accent : '#ffe694');
+      }
+    }
+    // Shimmering vertical neon reflection down across the bay water
+    for (let ry = 0; ry < 26; ry += 3) {
+      const fade = 1 - ry / 26;
+      mCtx.globalAlpha = 0.34 * fade;
+      wrapRect(mCtx, bx + 2 + Math.sin(ry) * 2, waterY + 3 + ry, bw - 4, 2, accent);
+    }
+    mCtx.globalAlpha = 1;
+  }
+
+  // Bay water band with shimmering cyan/magenta horizon reflections
+  const bayGrad = mCtx.createLinearGradient(0, waterY, 0, MTN_H);
+  bayGrad.addColorStop(0, '#1c3e78');
+  bayGrad.addColorStop(0.5, '#122959');
+  bayGrad.addColorStop(1, '#0b1b3d');
+  mCtx.fillStyle = bayGrad;
+  mCtx.fillRect(0, waterY, W, MTN_H - waterY);
+  mCtx.fillStyle = 'rgba(44, 246, 255, 0.45)';
+  mCtx.fillRect(0, waterY, W, 2);
+  for (let i = 0; i < 45; i++) {
+    const sx = Math.round(hash2(i, 4, 1515) * W);
+    const sy = waterY + 4 + Math.floor(hash2(i, 6, 1515) * 26);
+    wrapRect(
+      mCtx,
+      sx,
+      sy,
+      8 + Math.floor(hash2(i, 8, 1515) * 20),
+      1,
+      i % 3 === 0 ? 'rgba(255, 74, 168, 0.5)' : 'rgba(78, 246, 255, 0.55)',
+    );
+  }
+
+  // Midground: sleek low causeway bridge seawall & distant navigation beacons
+  const [hCanvas, hCtx] = createCanvas(W, HILL_H);
+  const seawall = makeWave(HILL_H - 12, [
+    [2, 5, 0.2],
+    [6, 2, 1.4],
+  ]);
+  fillProfile(hCtx, HILL_H, seawall, '#16284a');
+  for (let x = 0; x < W; x += 48) {
+    const y = seawall(x);
+    wrapRect(hCtx, x, y - 5, 2, 6, '#2cf6ff');
+    wrapRect(hCtx, x - 1, y - 7, 4, 2, '#ff5ab8');
+  }
+
+  return {
+    id: 'causeway',
+    label: 'NEON BAY CAUSEWAY',
+    mountains: mCanvas,
+    hills: hCanvas,
+    clouds: createArcadeClouds(
+      1515,
+      {
+        rim: '#ffe8ff',
+        crown: '#ff9ce6',
+        mid: '#7e3eb8',
+        base: '#281459',
+      },
+      'wispy',
+    ),
+    groundHorizon: '#163f57',
+  };
+}
+
+/** Build all 15 classic 80s/90s arcade course backdrops */
 export function buildAllBackdrops(): Record<BackdropId, BackdropSet> {
   return {
     miami: createMiamiBackdrop(),
     beach: createBeachBackdrop(),
     coast: createCoastBackdrop(),
     neon: createNeonBackdrop(),
+    causeway: createCausewayBackdrop(),
     blossom: createBlossomBackdrop(),
     woods: createWoodsBackdrop(),
     lakes: createLakesBackdrop(),
+    alpine: createAlpineBackdrop(),
     canyon: createCanyonBackdrop(),
     autumn: createAutumnBackdrop(),
     ruins: createRuinsBackdrop(),
     egypt: createEgyptBackdrop(),
     desert: createDesertBackdrop(),
+    volcanic: createVolcanicBackdrop(),
   };
 }

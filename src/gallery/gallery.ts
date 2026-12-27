@@ -433,6 +433,14 @@ const TRACKER_PROP_GROUPS: ReadonlyArray<{ title: string; kinds: readonly Roadsi
     kinds: ['drystoneWall', 'woodenFence', 'crag', 'waterfall', 'fell', 'kirkstoneInn', 'herdwick', 'bracken'],
   },
   {
+    title: 'ALPINE SNOW PASS',
+    kinds: ['snowPine', 'alpineChalet', 'glacierSpire', 'skiSign', 'snowDrift', 'snowCrag'],
+  },
+  {
+    title: 'VOLCANIC SURF ATOLL',
+    kinds: ['tikiTotem', 'volcanicRock', 'lavaCliff', 'tropicalFern', 'outriggerCanoe', 'coralArch'],
+  },
+  {
     title: 'UNIQUE ROUTE LANDMARKS',
     kinds: [
       'forestLookout', 'boardwalkWheel', 'sunDial', 'timberTrestle', 'neonJukebox',

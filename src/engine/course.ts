@@ -114,45 +114,41 @@ const COAST_APPROACH: ApproachStep = {
 };
 
 const HAND_COURSE: CourseLayoutSteps = {
-  // ---- Shared road: start grid to the first fork (~2,900 segments) ----
+  // ---- Shared road: sunny Miami beachfront -> promenade -> lush palm boulevard ----
   trunk: [
     s('oceanDrive', 0, 120, 0, 0, 0), // start straight
     s('oceanDrive', 40, 80, 40, 2.0, 10),
     s('oceanDrive', 40, 60, 40, -2.4, -6),
-    s('palmCanopy', 30, 70, 30, 3.2, -20),
-    s('palmCanopy', 30, 60, 30, -2.8, 12),
-    s('palmCanopy', 30, 50, 30, 2.2, 0),
-    s('neonCorridor', 20, 40, 20, -2.0, 28),
-    s('neonCorridor', 20, 40, 20, 2.4, -30),
-    s('neonCorridor', 20, 30, 20, -1.6, 20),
-    s('neonCorridor', 20, 30, 20, 1.8, -18),
+    s('oceanDrive', 30, 70, 30, 2.6, -12),
+    s('oceanDrive', 30, 60, 30, -2.2, 8),
     s('sunsetPromenade', 30, 100, 30, 0, 6), // long seafront straight
-    s('sunsetPromenade', 30, 60, 30, -2.6, -6),
-    s('midtownStrip', 25, 60, 25, 2.2, 24),
-    s('midtownStrip', 25, 60, 25, -3.0, -10),
-    s('midtownStrip', 25, 50, 25, 2.6, 8),
-    s('oceanDrive', 30, 80, 30, 0, -14),
-    s('palmCanopy', 30, 70, 30, -3.4, 10),
-    s('palmCanopy', 30, 70, 30, 3.0, -16),
-    s('neonCorridor', 20, 40, 20, 2.0, 20),
-    s('neonCorridor', 20, 40, 20, -2.2, -22),
-    s('midtownStrip', 25, 80, 25, -1.8, 6),
-    s('midtownStrip', 25, 60, 25, 0, -4), // straight lead-in to the fork
+    s('sunsetPromenade', 30, 70, 30, 2.2, 16),
+    s('sunsetPromenade', 30, 70, 30, -2.6, -18),
+    s('sunsetPromenade', 30, 60, 30, 2.0, 12),
+    s('sunsetPromenade', 30, 60, 30, -1.8, -10),
+    s('sunsetPromenade', 30, 80, 30, 0, 4),
+    s('palmCanopy', 30, 70, 30, -2.6, 12),
+    s('palmCanopy', 30, 70, 30, 2.4, -10),
+    s('palmCanopy', 30, 60, 30, -2.8, 10),
+    s('palmCanopy', 30, 70, 30, 2.6, -14),
+    s('palmCanopy', 30, 60, 30, -2.0, 10),
+    s('palmCanopy', 30, 80, 30, 1.8, -8),
+    s('palmCanopy', 25, 80, 25, 0, -4), // straight lead-in to the fork
     { type: 'fork', kind: 'main' }, // FOREST or BEACH
   ],
 
-  // ---- Left: forest, up to its own fork (~2,050 segments) ----
+  // ---- Left: lush spring blossom hills (distinct from Autumn & Cypress later!) ----
   forest: [
     FOREST_APPROACH,
-    s('blossomHills', 35, 90, 35, -3.0, 30),
-    s('blossomHills', 35, 80, 35, 2.6, -16),
-    s('blossomHills', 30, 70, 30, -2.0, 20),
-    s('cypressCanyon', 25, 60, 25, 3.6, -24),
-    s('cypressCanyon', 25, 60, 25, -3.4, -20),
-    s('cypressCanyon', 25, 50, 25, 3.0, -10),
-    s('autumnRoad', 30, 90, 30, -2.4, 10),
-    s('autumnRoad', 30, 80, 30, 2.8, -8),
-    s('cypressCanyon', 25, 60, 25, 0, 4), // straight lead-in to the fork
+    s('blossomHills', 35, 90, 35, -2.8, 26),
+    s('blossomHills', 35, 80, 35, 2.4, -14),
+    s('blossomHills', 30, 75, 30, -2.0, 18),
+    s('blossomHills', 30, 75, 30, 3.0, -20),
+    s('blossomHills', 30, 75, 30, -2.8, -16),
+    s('blossomHills', 30, 70, 30, 2.6, -8),
+    s('blossomHills', 30, 85, 30, -2.2, 10),
+    s('blossomHills', 30, 80, 30, 2.4, -8),
+    s('blossomHills', 25, 60, 25, 0, 4), // straight lead-in to the fork
     { type: 'fork', kind: 'forest' }, // ANCIENT RUINS or DEEP FOREST
   ],
 
@@ -200,14 +196,16 @@ const HAND_COURSE: CourseLayoutSteps = {
     { type: 'fork', kind: 'woods' }, // MISTY HOLLOW or CYPRESS RIDGE
   ],
 
-  // Woods, left: deeper into the mist (~1,000 to the finish)
+  // Woods, left: lakeside valley -> high mountain pass -> snowy alpine summit
   mist: [
-    s('patterdale', 30, 80, 30, -2.8, 8),
-    s('patterdale', 30, 70, 30, 2.6, -10),
-    s('patterdale', 30, 100, 30, 0, 0),
-    s('kirkstonePass', 30, 80, 30, -2.4, 6),
-    s('kirkstonePass', 30, 80, 30, 3.0, -4),
-    { type: 'finish', zone: 'kirkstonePass', lead: 120, runoff: 420 },
+    s('patterdale', 30, 80, 30, -2.6, 8),
+    s('patterdale', 30, 70, 30, 2.4, -6),
+    s('kirkstonePass', 30, 90, 30, -2.2, 16),
+    s('kirkstonePass', 30, 80, 30, 2.6, 12),
+    s('alpinePass', 30, 90, 30, -2.4, 10),
+    s('alpinePass', 30, 90, 30, 2.8, -6),
+    s('alpinePass', 30, 80, 30, -2.0, 4),
+    { type: 'finish', zone: 'alpinePass', lead: 120, runoff: 420 },
   ],
 
   // Woods, right: up onto the cypress ridge (~1,000 to the finish)
@@ -220,40 +218,40 @@ const HAND_COURSE: CourseLayoutSteps = {
     { type: 'finish', zone: 'cypressCanyon', lead: 120, runoff: 420 },
   ],
 
-  // ---- Right: beach, up to its own fork (~2,000 segments) ----
+  // ---- Right: beach -> lively boardwalk ----
   beach: [
     COAST_APPROACH,
     s('miamiBeach', 30, 80, 30, 2.0, 4),
     s('miamiBeach', 30, 80, 30, -2.4, -6),
     s('miamiBeach', 30, 100, 30, 0, 2), // beachfront straight
-    s('boardwalk', 30, 70, 30, 3.0, 6),
-    s('boardwalk', 30, 70, 30, -2.8, -10),
-    s('miamiBeach', 30, 90, 30, 2.6, 4),
-    s('miamiBeach', 30, 90, 30, -2.8, -4),
-    s('miamiBeach', 30, 60, 30, 0, 4), // straight lead-in to the fork
+    s('miamiBeach', 30, 80, 30, 2.6, 4),
+    s('boardwalk', 30, 80, 30, -2.6, -8),
+    s('boardwalk', 30, 85, 30, 2.4, 4),
+    s('boardwalk', 30, 85, 30, -2.6, -4),
+    s('boardwalk', 30, 60, 30, 0, 4), // straight lead-in to the fork
     { type: 'fork', kind: 'beach' }, // NEON CITY or COAST HIGHWAY
   ],
 
-  // Beach, left: into the neon city, up to its own fork (~1,300 segments)
+  // Beach, left: rising waterfront skyline into the neon metropolis
   neon: [
-    s('neonCity', 20, 60, 20, -2.2, 12),
-    s('neonCity', 20, 60, 20, 2.6, -10),
-    s('neonCity', 25, 70, 25, -2.8, 8),
-    s('neonCity', 25, 110, 25, 0, 0), // neon boulevard straight
-    s('neonCity', 20, 60, 20, 2.4, 20), // over the causeway
-    s('neonCity', 20, 60, 20, -2.2, -22),
-    s('neonCity', 25, 60, 25, 0, 2), // straight lead-in to the fork
+    s('midtownStrip', 25, 65, 25, -2.2, 12),
+    s('midtownStrip', 25, 65, 25, 2.4, -10),
+    s('midtownStrip', 25, 75, 25, -2.6, 8),
+    s('midtownStrip', 25, 110, 25, 0, 0), // waterfront boulevard straight
+    s('midtownStrip', 25, 65, 25, 2.4, 16),
+    s('midtownStrip', 25, 65, 25, -2.2, -16),
+    s('midtownStrip', 25, 60, 25, 0, 2), // straight lead-in to the fork
     { type: 'fork', kind: 'neon' }, // DOWNTOWN or NEON CAUSEWAY
   ],
 
-  // Neon city, left: downtown (~1,000 to the finish)
+  // Neon city, left: deep cyberpunk downtown core
   downtown: [
-    s('midtownStrip', 25, 70, 25, 3.0, 6),
-    s('midtownStrip', 25, 70, 25, -2.6, -6),
-    s('midtownStrip', 25, 100, 25, 0, 0),
-    s('midtownStrip', 25, 80, 25, 2.2, 4),
-    s('midtownStrip', 25, 80, 25, -2.0, -2),
-    { type: 'finish', zone: 'midtownStrip', lead: 120, runoff: 420 },
+    s('neonCity', 25, 70, 25, 2.8, 6),
+    s('neonCity', 25, 70, 25, -2.6, -6),
+    s('neonCity', 25, 100, 25, 0, 0),
+    s('neonCity', 25, 80, 25, 2.2, 4),
+    s('neonCity', 25, 80, 25, -2.0, -2),
+    { type: 'finish', zone: 'neonCity', lead: 120, runoff: 420 },
   ],
 
   // Neon city, right: the neon causeway (~1,000 to the finish)
@@ -287,14 +285,15 @@ const HAND_COURSE: CourseLayoutSteps = {
     { type: 'finish', zone: 'desert', lead: 120, runoff: 420 },
   ],
 
-  // Coast highway, right: down to the surf (~1,000 to the finish)
+  // Coast highway, right: surf break evolving into dramatic volcanic surf atoll
   surf: [
     s('surfBeach', 30, 80, 30, -2.4, -6),
     s('surfBeach', 30, 80, 30, 2.6, 4),
-    s('surfBeach', 30, 120, 30, 0, -2), // surfers' straight
-    s('miamiBeach', 30, 80, 30, -2.8, 2),
-    s('surfBeach', 30, 80, 30, 2.2, -2),
-    { type: 'finish', zone: 'surfBeach', lead: 120, runoff: 420 },
+    s('surfBeach', 30, 100, 30, 0, -2), // surfers' straight
+    s('volcanicAtoll', 30, 85, 30, -2.6, 6),
+    s('volcanicAtoll', 30, 85, 30, 2.4, -4),
+    s('volcanicAtoll', 30, 80, 30, -2.2, 2),
+    { type: 'finish', zone: 'volcanicAtoll', lead: 120, runoff: 420 },
   ],
 };
 

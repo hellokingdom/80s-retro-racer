@@ -136,10 +136,12 @@ export function renderFrame(
   nightLevel = nightFromStars(atmosphere.starAlpha)
   parseRgb(atmosphere.skyHorizon, hazeRgb)
   updateWeather(baseSegment.zoneName, state)
-  // Rain: grey, thicker haze (the overcast's colour)
-  hazeMax = lerp(HAZE_MAX, RAIN_HAZE_MAX, weather.wet)
-  hazeNear = lerp(HAZE_NEAR, RAIN_HAZE_NEAR, weather.wet)
-  for (let i = 0; i < 3; i++) hazeRgb[i] = lerp(hazeRgb[i], OVERCAST_LOW[i], weather.wet)
+  // Rain: grey, thicker haze; Alpine snow: crisp pale glacier-white wintry haze
+  hazeMax = lerp(lerp(HAZE_MAX, RAIN_HAZE_MAX, weather.wet), SNOW_HAZE_MAX, weather.snow)
+  hazeNear = lerp(lerp(HAZE_NEAR, RAIN_HAZE_NEAR, weather.wet), SNOW_HAZE_NEAR, weather.snow)
+  for (let i = 0; i < 3; i++) {
+    hazeRgb[i] = lerp(lerp(hazeRgb[i], OVERCAST_LOW[i], weather.wet), SNOW_HAZE_RGB[i], weather.snow)
+  }
   const gpu = ctx as Partial<GpuContext>
   gpu.setScreenFx?.(weather.heat, SCREEN_HEIGHT * 0.5 + horizonShift, state.time)
   // Subtle OutRun 2 horizon camera roll on deep skids + forward zoom punch on turbo exit
@@ -504,8 +506,9 @@ export function renderFrame(
     ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
   }
 
-  // Rain over everything in the scene: a gloomier light, splashes on the road, then the streaks
+  // Rain & Alpine snowfall over everything in the scene
   renderRain(ctx, state, chosen)
+  renderSnow(ctx, state)
 
   // Day/night colour grade over the whole scene (HUD stays unaffected), lifted where the headlights reach
   renderColourGrade(ctx, atmosphere, chosen)
@@ -888,6 +891,20 @@ const KIND_SCALE: Partial<Record<string, number>> = {
   woodenFence: 0.3,
   herdwick: 0.16,
   bracken: 0.18,
+  // Alpine Snow Pass
+  snowPine: 0.48,
+  alpineChalet: 0.66,
+  glacierSpire: 1.05,
+  skiSign: 0.36,
+  snowDrift: 0.28,
+  snowCrag: 0.48,
+  // Volcanic Surf Atoll
+  tikiTotem: 0.52,
+  volcanicRock: 0.56,
+  lavaCliff: 0.88,
+  tropicalFern: 0.32,
+  outriggerCanoe: 0.38,
+  coralArch: 0.64,
   // Ancient Ruins
   ruinTemple: 0.6,
   ruinPyramid: 0.63,
@@ -924,6 +941,7 @@ const TREE_KINDS: ReadonlySet<string> = new Set([
   'palmLeftOverhang',
   'palmRightOverhang',
   'pine',
+  'snowPine',
   'cypress',
   'jacaranda',
   'banyan',
@@ -1440,23 +1458,28 @@ function renderTrafficDust(ctx: DrawContext, x: number, groundY: number, w: numb
  * - heat: desert by day (heat shimmer in the final pass)
  * - dust: desert, behind traffic
  * - wet: the neon city zones at night (rain, wet road reflections)
+ * - snow: Alpine Snow Pass (3D drifting snowflakes, crisp wintry haze & snowy tyre flurries)
  */
-const weather = { heat: 0, dust: 0, wet: 0 }
+const weather = { heat: 0, dust: 0, wet: 0, snow: 0 }
 /** Zones by the name segments carry (see ZONES in track.ts) */
 const DESERT_ZONES: ReadonlySet<string> = new Set(['DESERT HIGHWAY', 'VALLEY OF KINGS'])
 const RAIN_ZONES: ReadonlySet<string> = new Set(['NEON CITY', 'NEON CAUSEWAY', 'MIDTOWN STRIP', 'NEON FORK'])
+const SNOW_ZONES: ReadonlySet<string> = new Set(['ALPINE SNOW PASS'])
 let weatherTime = 0
 function updateWeather(zone: string, state: GameState): void {
   const dt = Math.min(0.1, Math.max(0, state.time - weatherTime))
   weatherTime = state.time
   const ease = (v: number, target: number): number => v + (target - v) * Math.min(1, dt * 0.8)
   const desert = DESERT_ZONES.has(zone) ? 1 : 0
+  const snow = SNOW_ZONES.has(zone) ? 1 : 0
   weather.heat = ease(weather.heat, desert * (1 - nightLevel))
   weather.dust = ease(weather.dust, desert)
+  weather.snow = ease(weather.snow, snow)
   // Rain zones at night, or anywhere with U (forced rain)
   const zoneRain = RAIN_ZONES.has(zone) ? smoothstep01((nightLevel - 0.2) / 0.5) : 0
   weather.wet = ease(weather.wet, state.forceRain ? 1 : zoneRain)
   if (weather.heat < 0.005) weather.heat = 0
+  if (weather.snow < 0.005) weather.snow = 0
 }
 const smoothstep01 = (t: number): number => {
   const c = Math.min(1, Math.max(0, t))
@@ -1488,6 +1511,10 @@ const HAZE_MAX = 0.3
 /** Rain: the haze turns to grey spray and mist, thicker and starting nearer */
 const RAIN_HAZE_MAX = 0.62
 const RAIN_HAZE_NEAR = DRAW_DISTANCE * SEGMENT_LENGTH * 0.12
+/** Alpine snow: crisp pale glacier-white winter haze */
+const SNOW_HAZE_MAX = 0.44
+const SNOW_HAZE_NEAR = DRAW_DISTANCE * SEGMENT_LENGTH * 0.22
+const SNOW_HAZE_RGB = [225, 240, 255] as const
 /** This frame's haze strength and start (set in renderFrame) */
 let hazeMax = HAZE_MAX
 let hazeNear = HAZE_NEAR
@@ -1614,6 +1641,89 @@ function renderRain(
   }
   gpu.setEmissive?.(true)
   ctx.globalCompositeOperation = 'source-over'
+}
+
+/**
+ * Alpine snowfall you drive through: 3D snowflakes drift lazily across the pass with
+ * sinusoidal mountain wind gusts and rush past the windscreen in true pinhole perspective
+ * as you tear through the snow at speed.
+ */
+const SNOW_FLAKES = 320
+const SNOW_X = 4600
+const SNOW_TOP = 2800
+const SNOW_NEAR = 240
+const SNOW_FAR = 9600
+const SNOW_FALL = 980
+const SNOW_RUSH = 0.36
+interface SnowFlake {
+  x: number
+  y: number
+  z: number
+  v: number
+  phase: number
+  size: number
+}
+const snowFlakes: SnowFlake[] = []
+let snowTime = 0
+function spawnSnowFlake(f: SnowFlake, anywhere: boolean): void {
+  f.x = (Math.random() * 2 - 1) * SNOW_X
+  f.z = anywhere ? SNOW_NEAR + Math.random() * (SNOW_FAR - SNOW_NEAR) : SNOW_FAR * (0.65 + Math.random() * 0.35)
+  f.y = anywhere ? -CAMERA_HEIGHT + Math.random() * (SNOW_TOP + CAMERA_HEIGHT) : SNOW_TOP * (0.3 + Math.random() * 0.7)
+  f.v = 0.7 + Math.random() * 0.6
+  f.phase = Math.random() * Math.PI * 2
+  f.size = 0.75 + Math.random() * 0.85
+}
+function renderSnow(ctx: DrawContext, state: GameState): void {
+  const dt = Math.min(0.1, Math.max(0, state.time - snowTime))
+  snowTime = state.time
+  const snow = weather.snow
+  if (snow < 0.02) return
+  const gpu = ctx as Partial<GpuContext>
+
+  // Subtle crisp arctic sheen across the upper sky & frame
+  setFill(ctx, 215, 236, 255, 0.06 * snow)
+  ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+
+  while (snowFlakes.length < SNOW_FLAKES) {
+    const f: SnowFlake = { x: 0, y: 0, z: 0, v: 1, phase: 0, size: 1 }
+    spawnSnowFlake(f, true)
+    snowFlakes.push(f)
+  }
+
+  const rush = state.speed * SNOW_RUSH
+  const side = state.lateralVelocity * ROAD_HALF_WIDTH
+  const gust = Math.sin(state.time * 0.65) * 420
+  const count = Math.round(SNOW_FLAKES * snow)
+  const half = SCREEN_WIDTH / 2
+  const mid = SCREEN_HEIGHT / 2
+
+  ctx.globalCompositeOperation = 'source-over'
+  gpu.setEmissive?.(false)
+  for (let i = 0; i < count; i++) {
+    const f = snowFlakes[i]
+    const flutter = Math.sin(state.time * (1.8 + f.v) + f.phase) * 320 + gust
+    f.z -= rush * dt
+    f.y -= SNOW_FALL * f.v * dt
+    f.x += (flutter - side) * dt
+    if (f.z < SNOW_NEAR || f.y < -CAMERA_HEIGHT || Math.abs(f.x) > SNOW_X) {
+      spawnSnowFlake(f, f.z >= SNOW_NEAR)
+    }
+    const k = CAMERA_DEPTH / f.z
+    const sx = half + k * f.x * half
+    const sy = mid - k * f.y * mid
+    if (sx < -12 || sx > SCREEN_WIDTH + 12 || sy < -12 || sy > SCREEN_HEIGHT + 12) continue
+    const near = clamp(1 - f.z / SNOW_FAR, 0, 1)
+    const r = (1.1 + 4.4 * near * near) * f.size
+    const alpha = (0.28 + 0.64 * near) * snow
+    // Crisp glacier-white flake with soft icy-blue halo for nearer flakes
+    if (near > 0.45) {
+      setFill(ctx, 190, 228, 255, alpha * 0.35)
+      ctx.fillRect(sx - r * 0.85, sy - r * 0.85, r * 1.7, r * 1.7)
+    }
+    setFill(ctx, 248, 252, 255, alpha)
+    ctx.fillRect(sx - r * 0.5, sy - r * 0.5, r, r)
+  }
+  gpu.setEmissive?.(true)
 }
 
 /** A line of any angle as a filled quad, `width` across */
@@ -3553,6 +3663,27 @@ function renderPlayerCarGroundLayer(
         const puff = ctx.createRadialGradient(px, py, 0, px, py, r)
         puff.addColorStop(0, `rgba(218, 182, 132, ${a.toFixed(3)})`)
         puff.addColorStop(1, 'rgba(218, 182, 132, 0)')
+        ctx.fillStyle = puff
+        ctx.fillRect(px - r, py - r, r * 2, r * 2)
+      }
+    }
+  }
+  // Crisp white powdery snow flurries kicked up behind the tyres on Alpine Snow Pass
+  if (weather.snow > 0.05 && speedRatio > 0.14) {
+    const snowStrength = weather.snow * Math.min(1, speedRatio * 1.1)
+    for (const [pt, side] of [
+      [rearL, -1],
+      [rearR, 1],
+    ] as const) {
+      for (let i = 0; i < 4; i++) {
+        const phase = (state.time * (3.0 + speedRatio * 2.0) + i / 4 + (side > 0 ? 0.42 : 0)) % 1
+        const px = pt.x + side * (5 + phase * 28) - state.visualYaw * phase * 18
+        const py = pt.y + 1 - phase * 16 + phase * phase * 9
+        const r = 6 + phase * 15
+        const a = snowStrength * (1 - phase) * 0.28
+        const puff = ctx.createRadialGradient(px, py, 0, px, py, r)
+        puff.addColorStop(0, `rgba(235, 246, 255, ${a.toFixed(3)})`)
+        puff.addColorStop(1, 'rgba(235, 246, 255, 0)')
         ctx.fillStyle = puff
         ctx.fillRect(px - r, py - r, r * 2, r * 2)
       }

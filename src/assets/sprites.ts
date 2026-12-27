@@ -2000,6 +2000,18 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
     volleyballNet: createVolleyballNetSprite(),
     lighthouse: createLighthouseSprite(),
     seaRock: createSeaRockSprite(),
+    snowPine: worldHd.props.snowPine!,
+    alpineChalet: worldHd.props.alpineChalet!,
+    glacierSpire: worldHd.props.glacierSpire!,
+    skiSign: worldHd.props.skiSign!,
+    snowDrift: worldHd.props.snowDrift!,
+    snowCrag: worldHd.props.snowCrag!,
+    tikiTotem: worldHd.props.tikiTotem!,
+    volcanicRock: worldHd.props.volcanicRock!,
+    lavaCliff: worldHd.props.lavaCliff!,
+    tropicalFern: worldHd.props.tropicalFern!,
+    outriggerCanoe: worldHd.props.outriggerCanoe!,
+    coralArch: worldHd.props.coralArch!,
     ...worldHd.props,
   };
 

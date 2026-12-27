@@ -125,25 +125,28 @@ const HEIGHT_LIMIT = 70;
 /** At full energy, bends only trim a small straight at the end so curves stay long and sweeping */
 const BEND_SQUEEZE = 0.1;
 
-/** Same section shapes as the hand-made course */
+/** Shared Stage 1 stays purely sun-drenched Miami beachfront & palms (skyline/neon reserved for later branches) */
 const TRUNK_ZONES_SUNNY: ZoneId[] = ['oceanDrive', 'sunsetPromenade', 'palmCanopy'];
-const TRUNK_ZONES_NIGHT: ZoneId[] = ['neonCorridor', 'midtownStrip'];
-/** Areas on each route after the shared road */
+const TRUNK_ZONES_NIGHT: ZoneId[] = ['oceanDrive', 'palmCanopy', 'sunsetPromenade'];
+/**
+ * Strictly non-repeating geographic progression for every branch after Stage 1.
+ * Multi-zone lists advance strictly in order from start -> finish (never shuffled).
+ */
 const ROUTE_ZONES: Record<Exclude<RouteId, 'trunk'>, ZoneId[]> = {
-  forest: ['blossomHills', 'autumnRoad', 'cypressCanyon'],
-  beach: ['miamiBeach', 'boardwalk', 'miamiBeach'],
-  ruins: ['ancientRuins', 'ancientRuins', 'ancientRuins'],
+  forest: ['blossomHills'],
+  beach: ['miamiBeach', 'boardwalk'],
+  ruins: ['ancientRuins'],
   woods: ['deepForest'],
-  neon: ['neonCity'],
+  neon: ['midtownStrip'],
   coast: ['coastHighway'],
   desert: ['desert'],
   temple: ['egyptValley'],
   autumn: ['autumnRoad'],
-  mist: ['patterdale', 'kirkstonePass'],
+  mist: ['patterdale', 'kirkstonePass', 'alpinePass'],
   canyon: ['cypressCanyon'],
-  downtown: ['midtownStrip'],
+  downtown: ['neonCity'],
   causeway: ['neonCorridor'],
-  surf: ['surfBeach', 'surfBeach', 'miamiBeach'],
+  surf: ['surfBeach', 'volcanicAtoll'],
 };
 
 /** Which fork (signs and scenery) ends each forking road */
@@ -326,36 +329,72 @@ export function generateCourse(song: SongShape): GeneratedCourse {
   // Generous flat straight lead-in before every fork so intersections are entered level and calm
   const leadIn = Math.max(160, Math.round(barSegs));
   /**
-   * Fills a route with areas from `from` to `to` segments along it. `start` is where the
-   * route begins in the whole run, so areas change on the run's phrase boundaries.
+   * Fills a route sequentially through `zones` from `from` to `to` segments along it.
+   * `progressTo` sets where the final zone should be fully reached (for finish routes,
+   * the expected finish line rather than the furthest runoff, so summit/climax biomes
+   * always have generous airtime before the chequered flag).
    */
-  const fillTo = (w: SectionWriter, start: number, from: number, to: number, zones: ZoneId[]): number => {
+  const fillSequential = (
+    w: SectionWriter,
+    start: number,
+    from: number,
+    to: number,
+    zones: ZoneId[],
+    progressTo = to,
+  ): number => {
+    if (zones.length === 1) {
+      let p = from;
+      while (p < to - barSegs * 0.5) {
+        const boundary = Math.ceil((start + p + 1) / phraseSegs) * phraseSegs - start;
+        const end = Math.min(boundary, to);
+        w.fillArea(zones[0], end - p);
+        p = end;
+      }
+      return p;
+    }
+    const span = Math.max(barSegs, progressTo - from);
+    // Give the final climax zone on finish routes a generous share (~42% on 2-zone, ~42% on 3-zone)
+    const weights =
+      zones.length === 3 ? [0.29, 0.29, 0.42] : zones.length === 2 ? [0.46, 0.54] : zones.map(() => 1 / zones.length);
     let p = from;
-    let i = Math.floor(rand() * zones.length);
-    let last: ZoneId | null = null;
-    while (p < to - barSegs * 0.5) {
-      const boundary = Math.ceil((start + p + 1) / phraseSegs) * phraseSegs - start;
-      const end = Math.min(boundary, to);
-      let zone = zones[i % zones.length];
-      if (zone === last && zones.length > 1) zone = zones[++i % zones.length];
-      w.fillArea(zone, end - p);
-      p = end;
-      last = zone;
-      i++;
+    let accum = 0;
+    for (let idx = 0; idx < zones.length; idx++) {
+      accum += weights[idx];
+      const isLast = idx === zones.length - 1;
+      const rawEnd = isLast ? to : from + span * accum;
+      // Snap interior zone transitions near phrase boundaries while keeping every zone well-sized
+      const snappedEnd = isLast
+        ? to
+        : Math.min(
+            to - barSegs,
+            Math.max(p + barSegs * 2, Math.round((start + rawEnd) / phraseSegs) * phraseSegs - start),
+          );
+      while (p < snappedEnd - barSegs * 0.5) {
+        const boundary = Math.ceil((start + p + 1) / phraseSegs) * phraseSegs - start;
+        const stepEnd = Math.min(boundary, snappedEnd);
+        w.fillArea(zones[idx], stepEnd - p);
+        p = stepEnd;
+      }
     }
     return p;
   };
 
-  // ---- Shared road: start straight, areas by phrase, straight into the first fork ----
+  // ---- Shared road: start straight, sequential Miami zones, straight into the first fork ----
   const trunk = writer();
   trunk.add(COURSE.trunk[0]); // the start straight with the START banner
   const sunny = valence >= 0.45;
-  const trunkZones = sunny
-    ? [...TRUNK_ZONES_SUNNY, ...TRUNK_ZONES_SUNNY, ...TRUNK_ZONES_NIGHT]
-    : [...TRUNK_ZONES_NIGHT, ...TRUNK_ZONES_NIGHT, ...TRUNK_ZONES_SUNNY];
+  const trunkZones = sunny ? TRUNK_ZONES_SUNNY : TRUNK_ZONES_NIGHT;
   const trunkTarget = Math.max(phraseSegs * 2, MIN_TRUNK_PLAY + leadIn, total * FORKING_SHARE[0]);
-  let trunkLen = fillTo(trunk, 0, sectionLength(COURSE.trunk[0]), trunkTarget - leadIn, trunkZones);
-  trunk.add({ type: 'section', zone: 'midtownStrip', enter: 0, hold: leadIn, leave: 0, curve: 0, hill: 0 });
+  let trunkLen = fillSequential(trunk, 0, sectionLength(COURSE.trunk[0]), trunkTarget - leadIn, trunkZones);
+  trunk.add({
+    type: 'section',
+    zone: trunkZones[trunkZones.length - 1],
+    enter: 0,
+    hold: leadIn,
+    leave: 0,
+    curve: 0,
+    hill: 0,
+  });
   trunk.add({ type: 'fork', kind: 'main' });
   trunkLen += leadIn + FORK_SEGMENTS;
 
@@ -389,19 +428,28 @@ export function generateCourse(song: SongShape): GeneratedCourse {
     const forkKind = FORK_KIND[id];
     if (forkKind) {
       const target = Math.max(len + phraseSegs, len + MIN_STAGE_PLAY + leadIn, total * (FORKING_SHARE[depthOf[id]] ?? 0.24));
-      len = fillTo(w, start, len, target - leadIn, zones);
-      w.add({ type: 'section', zone: zones[0], enter: 0, hold: leadIn, leave: 0, curve: 0, hill: 0 });
+      len = fillSequential(w, start, len, target - leadIn, zones);
+      w.add({
+        type: 'section',
+        zone: zones[zones.length - 1],
+        enter: 0,
+        hold: leadIn,
+        leave: 0,
+        curve: 0,
+        hill: 0,
+      });
       w.add({ type: 'fork', kind: forkKind });
       len += leadIn + FORK_SEGMENTS;
     } else {
       const earliest = Math.max(phraseSegs, MIN_FINAL_PLAY, Math.round(total * FINISH_EARLIEST - start));
       const desiredTotal = Math.max(total, start + earliest + 300);
+      const expectedLocal = Math.max(earliest, desiredTotal - start);
       const furthestTarget = Math.max(earliest + phraseSegs, Math.round(desiredTotal * FINISH_LATEST - start));
-      const filled = fillTo(w, start, len, furthestTarget, zones);
-      // A straight lead, the furthest finish line, then the run-off
-      w.add({ type: 'finish', zone: zones[0], lead: 120, runoff: RUNOFF });
+      const filled = fillSequential(w, start, len, furthestTarget, zones, expectedLocal);
+      // A straight lead, the furthest finish line, then the run-off (using the final climax zone!)
+      w.add({ type: 'finish', zone: zones[zones.length - 1], lead: 120, runoff: RUNOFF });
       const furthest = filled + 120;
-      const expected = Math.min(furthest, Math.max(earliest, desiredTotal - start));
+      const expected = Math.min(furthest, expectedLocal);
       finish[id] = { expected, min: Math.min(earliest, furthest), max: furthest };
       maxExpectedTotal = Math.max(maxExpectedTotal, start + expected);
       len = furthest + RUNOFF;

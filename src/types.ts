@@ -121,7 +121,21 @@ export type RoadsideSpriteKind =
   | 'sailboat'
   | 'volleyballNet'
   | 'lighthouse'
-  | 'seaRock';
+  | 'seaRock'
+  // Alpine Snow Pass
+  | 'snowPine'
+  | 'alpineChalet'
+  | 'glacierSpire'
+  | 'skiSign'
+  | 'snowDrift'
+  | 'snowCrag'
+  // Volcanic Surf Atoll
+  | 'tikiTotem'
+  | 'volcanicRock'
+  | 'lavaCliff'
+  | 'tropicalFern'
+  | 'outriggerCanoe'
+  | 'coralArch';
 
 export interface RoadsideSprite {
   kind: RoadsideSpriteKind;

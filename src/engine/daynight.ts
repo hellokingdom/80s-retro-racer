@@ -95,6 +95,12 @@ const BIOME_SKIES: Record<BackdropId, BiomeSkyPalette> = {
     sunset: stop('#0c0433', '#4c0d7d', '#db1d8c', '#ff6e54', '#2cf6ff', '#fff782', '#ff6642', '#ff1c84'),
     night: stop('#02010d', '#0b052b', '#210c54', '#4a1275', '#ff2a85', '#fff275', '#ff7b3b', '#ff2a85'),
   },
+  causeway: {
+    // Panoramic Biscayne Bay twilight: luminous cyan-magenta bay reflections
+    day: stop('#0a3ec4', '#2b88f0', '#9670ff', '#ff9ec8', '#2cf6ff', '#ffffff', '#fff6a6', '#ff82b8'),
+    sunset: stop('#120842', '#52148a', '#d9288f', '#ff8566', '#2cf6ff', '#fff88f', '#ff7847', '#ff2488'),
+    night: stop('#020414', '#08123b', '#172666', '#32357a', '#2cf6ff', '#fff275', '#ff7b3b', '#ff2a85'),
+  },
   blossom: {
     day: stop('#1654e0', '#4eb2ff', '#ffbce6', '#fff0c9', '#ff9cd6', '#ffffff', '#fff7ba', '#ffbf85'),
     sunset: stop('#210e54', '#85248a', '#f24c94', '#ffb86e', '#ff7ab8', '#fff8a6', '#ff8e52', '#ff3d85'),
@@ -109,6 +115,12 @@ const BIOME_SKIES: Record<BackdropId, BiomeSkyPalette> = {
     day: stop('#1445ad', '#4292e8', '#a8b8f5', '#ffe8b8', '#ffd294', '#ffffff', '#fff5ba', '#ffc96e'),
     sunset: stop('#1a1247', '#662875', '#cf4a78', '#ffaa59', '#ff8266', '#fff6a6', '#ff8847', '#e6396e'),
     night: stop('#030617', '#0c1336', '#1c2654', '#343f70', '#8fa8ff', '#fff275', '#ff7b3b', '#ff2a85'),
+  },
+  alpine: {
+    // Crisp glacier cobalt -> sunlit alpenglow rose-pink -> icy aurora night!
+    day: stop('#0b42c4', '#3ba8f5', '#b8ecff', '#fff2f7', '#cceeff', '#ffffff', '#fffbe0', '#ffd4a3'),
+    sunset: stop('#181054', '#69248f', '#eb4b9a', '#ffbe99', '#ff8cc8', '#fff9c4', '#ff9975', '#ff3d85'),
+    night: stop('#02061c', '#091a47', '#133b6e', '#256b85', '#6effd8', '#fff275', '#ff7b3b', '#ff2a85'),
   },
   canyon: {
     day: stop('#0f52cc', '#38aaf2', '#ffd187', '#ffaa66', '#ffbf6e', '#ffffff', '#fff5a8', '#ffad4d'),
@@ -134,6 +146,12 @@ const BIOME_SKIES: Record<BackdropId, BiomeSkyPalette> = {
     day: stop('#0b3dc4', '#2ea4f5', '#ffa673', '#ff7e47', '#ff9c59', '#ffffff', '#fff59c', '#ff9b3d'),
     sunset: stop('#1a0645', '#7d1273', '#ed2e52', '#ffa638', '#ff4d3b', '#fff987', '#ff6e24', '#ff1c57'),
     night: stop('#040214', '#120833', '#2c1152', '#521e63', '#ff6e54', '#fff275', '#ff7b3b', '#ff2a85'),
+  },
+  volcanic: {
+    // Electric Pacific turquoise zenith plunging into blazing volcanic coral-gold & caldera glow!
+    day: stop('#0048d4', '#18b8e8', '#78f2e8', '#ffbe82', '#ff7d59', '#ffffff', '#fff7a8', '#ff9c47'),
+    sunset: stop('#1c0640', '#7a126e', '#f22c5e', '#ff9c3b', '#ff5238', '#fff88a', '#ff7324', '#ff1c52'),
+    night: stop('#050214', '#140836', '#330f4f', '#661c45', '#ff5e38', '#fff275', '#ff7b3b', '#ff2a85'),
   },
 };
 

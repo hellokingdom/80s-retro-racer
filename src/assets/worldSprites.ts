@@ -8,6 +8,8 @@ import desertEgyptSheetUrl from './desertEgyptSheet.webp';
 import lakesSheetUrl from './lakesSheet.webp';
 import ruinsSheetUrl from './ruinsSheet.webp';
 import landmarksSheetUrl from './landmarksSheet.webp';
+import alpineSheetUrl from './alpineSheet.webp';
+import volcanicSheetUrl from './volcanicSheet.webp';
 import { chromeText } from './spriteKit';
 import type { CollectibleKind, RoadsideSpriteKind } from '../types';
 
@@ -114,6 +116,24 @@ const PICKUP_RECTS: Readonly<Record<CollectibleKind, Rect>> = {
   vinyl: [1183, 1072, 96, 96],
 };
 
+const ALPINE_RECTS: Readonly<Record<string, Rect>> = {
+  snowPine: [8, 8, 237, 360],
+  glacierSpire: [253, 8, 313, 360],
+  alpineChalet: [574, 8, 397, 320],
+  skiSign: [979, 8, 156, 240],
+  snowCrag: [8, 376, 311, 240],
+  snowDrift: [327, 376, 321, 160],
+};
+
+const VOLCANIC_RECTS: Readonly<Record<string, Rect>> = {
+  tikiTotem: [8, 8, 275, 340],
+  lavaCliff: [291, 8, 392, 340],
+  coralArch: [691, 8, 444, 300],
+  volcanicRock: [8, 356, 320, 280],
+  outriggerCanoe: [336, 356, 303, 240],
+  tropicalFern: [647, 356, 244, 200],
+};
+
 /** Exact interior signboard rectangles on `src/assets/forkGantryBase.webp` (1280×500) */
 const FORK_LEFT_BOARD: Rect = [22, 33, 611, 140];
 const FORK_RIGHT_BOARD: Rect = [646, 31, 611, 142];
@@ -149,6 +169,9 @@ const GLOW_KINDS: ReadonlySet<RoadsideSpriteKind> = new Set([
   'ruinMonolith',
   'neonJukebox',
   'desertObservatory',
+  'alpineChalet',
+  'tikiTotem',
+  'lavaCliff',
 ]);
 
 function loadImage(url: string): Promise<HTMLImageElement> {
@@ -312,6 +335,8 @@ export async function loadWorldHdSprites(): Promise<WorldHdSprites> {
     lakesImg,
     ruinsImg,
     landmarksImg,
+    alpineImg,
+    volcanicImg,
   ] = await Promise.all([
     loadImage(finishBannerUrl),
     loadImage(forkGantryBaseUrl),
@@ -323,6 +348,8 @@ export async function loadWorldHdSprites(): Promise<WorldHdSprites> {
     loadImage(lakesSheetUrl),
     loadImage(ruinsSheetUrl),
     loadImage(landmarksSheetUrl),
+    loadImage(alpineSheetUrl),
+    loadImage(volcanicSheetUrl),
   ]);
 
   const props: Partial<Record<RoadsideSpriteKind, HTMLCanvasElement>> = {};
@@ -350,6 +377,8 @@ export async function loadWorldHdSprites(): Promise<WorldHdSprites> {
   addSheet(lakesImg, LAKES_RECTS);
   addSheet(ruinsImg, RUINS_RECTS);
   addSheet(landmarksImg, LANDMARK_RECTS);
+  addSheet(alpineImg, ALPINE_RECTS);
+  addSheet(volcanicImg, VOLCANIC_RECTS);
 
   // Neon City towers (multiple distinct skyscraper designs) & signs
   const pink0 = sliceRect(neonImg, NEON_RECTS.neonTowerPink0);
@@ -373,6 +402,11 @@ export async function loadWorldHdSprites(): Promise<WorldHdSprites> {
     'volleyballNet',
     'neonSignArcade',
     'neonSignDisco',
+    'alpineChalet',
+    'skiSign',
+    'tikiTotem',
+    'lavaCliff',
+    'outriggerCanoe',
   ] as const) {
     const base = props[kind];
     if (base) variants[kind] = [base];
