@@ -298,30 +298,27 @@ const HAND_COURSE: CourseLayoutSteps = {
   ],
 };
 
-/** Bends at least this sharp become hairpins */
-const HAIRPIN_FROM = 3.0;
-/** How much sharper they get. The turn angle stays the same, so the bend gets shorter. */
-const HAIRPIN_TIGHTEN = 1.8;
+/** Stretch curved sections into long, sweeping high-speed bends and soften their sharpness */
+const SWEEP_LENGTH_MULT = 1.55;
+const SWEEP_CURVE_SCALE = 0.65;
 
 /**
- * Turns the sharpest bends into hairpins: the same turn in a shorter, tighter curve, then a
- * straight for the rest of the section, so every road keeps its length and direction.
+ * Turns hand-authored bends into long, flowing high-speed sweepers suited to the faster
+ * arcade pace: gentler curve sharpness over longer ease-in, hold, and ease-out arcs.
  */
-function tightenSharpBends(steps: CourseStep[]): CourseStep[] {
-  return steps.flatMap((step): CourseStep[] => {
-    if (step.type !== 'section' || Math.abs(step.curve) < HAIRPIN_FROM) return [step];
-    const length = step.enter + step.hold + step.leave;
-    const enter = Math.round(step.enter / HAIRPIN_TIGHTEN);
-    const leave = Math.round(step.leave / HAIRPIN_TIGHTEN);
-    const hold = Math.round(step.hold / HAIRPIN_TIGHTEN);
-    const rest = length - enter - hold - leave;
-    return [
-      { ...step, enter, hold, leave, curve: step.curve * HAIRPIN_TIGHTEN },
-      ...(rest > 0 ? [s(step.zone, 0, rest, 0, 0, 0)] : []),
-    ];
+function sweepBends(steps: CourseStep[]): CourseStep[] {
+  return steps.map((step): CourseStep => {
+    if (step.type !== 'section' || step.curve === 0) return step;
+    return {
+      ...step,
+      enter: Math.round(step.enter * SWEEP_LENGTH_MULT * 1.1),
+      hold: Math.round(step.hold * SWEEP_LENGTH_MULT),
+      leave: Math.round(step.leave * SWEEP_LENGTH_MULT * 1.1),
+      curve: step.curve * SWEEP_CURVE_SCALE,
+    };
   });
 }
 
 export const COURSE: CourseLayoutSteps = Object.fromEntries(
-  Object.entries(HAND_COURSE).map(([id, steps]) => [id, tightenSharpBends(steps)]),
+  Object.entries(HAND_COURSE).map(([id, steps]) => [id, sweepBends(steps)]),
 ) as CourseLayoutSteps;

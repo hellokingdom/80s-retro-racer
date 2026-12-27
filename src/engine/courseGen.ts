@@ -86,33 +86,33 @@ const FINISH_LATEST = 1.35;
 const RUNOFF = 420;
 /** Fork length in segments (matches FORK_LENGTH in track.ts) */
 const FORK_SEGMENTS = 640;
-const MAX_CURVE = 4.8;
+const MAX_CURVE = 2.6;
 /**
  * Easy (left) and hard (right) roads, by roadDifficulty: hairpin chance and bend
  * sharpness scale by (1 + difficulty x these). Easy roads also get more straights.
  */
-const DIFFICULTY_HAIRPINS = 0.55;
+const DIFFICULTY_HAIRPINS = 0.5;
 const DIFFICULTY_SHARPNESS = 0.08;
 const EASY_EXTRA_STRAIGHTS = 0.08;
 /**
- * Hairpins: some bends turn further in a much shorter stretch, too sharp to take flat out on
- * grip alone (see CENTRIFUGAL_FORCE), so you drift or brake. More of them in energetic songs.
+ * Tight drift sweepers (hairpins): rarer bends that curve harder than grip can hold flat out
+ * (see CENTRIFUGAL_FORCE), rewarding a clean drift without snapping abruptly.
  */
-const HAIRPIN_CHANCE = 0.18;
-const HAIRPIN_CHANCE_ENERGY = 0.17;
-/** Hairpin sharpness range (curve units; the straight out of it fills the rest of the section) */
-const HAIRPIN_MIN_CURVE = 5.2;
-const HAIRPIN_MAX_CURVE = 7;
-/** How far a hairpin tries to turn; the heading limit usually caps it at 90-105° */
-const HAIRPIN_DEGREES_MIN = 120;
-const HAIRPIN_DEGREES_RANGE = 40;
+const HAIRPIN_CHANCE = 0.07;
+const HAIRPIN_CHANCE_ENERGY = 0.08;
+/** Sweeping hairpin sharpness range (curve units) */
+const HAIRPIN_MIN_CURVE = 2.9;
+const HAIRPIN_MAX_CURVE = 3.8;
+/** How far a sweeping hairpin turns */
+const HAIRPIN_DEGREES_MIN = 85;
+const HAIRPIN_DEGREES_RANGE = 30;
 const MIN_CURVE = 0.3;
 /**
- * How far each bend turns, in degrees: gentle songs about 45°, high-energy songs up to
- * 120°. Bends alternate left and right, so the road snakes rather than loops.
+ * How far each bend turns, in degrees: long, flowing OutRun-style sweepers that alternate
+ * left and right so the road snakes gracefully at high speed.
  */
-const BEND_DEGREES_MIN = 60;
-const BEND_DEGREES_RANGE = 80;
+const BEND_DEGREES_MIN = 50;
+const BEND_DEGREES_RANGE = 60;
 /** Heading change per unit of curve per segment (matches the minimap) */
 const TURN_PER_CURVE = 0.0045;
 /** The road never points more than this far off straight ahead (in curve units: ~60°) */
@@ -122,8 +122,8 @@ const HILL_MIN = 16;
 const HILL_RANGE = 22;
 /** The road stays within this height of where it started */
 const HEIGHT_LIMIT = 70;
-/** At full energy, bends take only this much less of their section (the rest is straight) */
-const BEND_SQUEEZE = 0.35;
+/** At full energy, bends only trim a small straight at the end so curves stay long and sweeping */
+const BEND_SQUEEZE = 0.1;
 
 /** Same section shapes as the hand-made course */
 const TRUNK_ZONES_SUNNY: ZoneId[] = ['oceanDrive', 'sunsetPromenade', 'palmCanopy'];
@@ -160,12 +160,12 @@ const FORK_KIND: Partial<Record<RouteId, ForkKind>> = {
 const APPROACH: Partial<Record<RouteId, CourseStep>> = { forest: COURSE.forest[0], beach: COURSE.beach[0] };
 
 /**
- * Rough real-world length of a song's course in km (the HUD shows top speed as 290 km/h,
- * which makes one segment about 0.65 m). For the music select screen.
+ * Rough real-world length of a song's course in km (the HUD shows top speed as 320 km/h,
+ * which makes one segment about 0.56 m). For the music select screen.
  */
 export function courseKm(durationMs: number): number {
   const seconds = Math.min(MAX_RACE_SECONDS, Math.max(MIN_RACE_SECONDS, durationMs / 1000 - PRE_RACE_SECONDS));
-  const metresPerSegment = 290 / 3.6 / 124;
+  const metresPerSegment = 320 / 3.6 / 158;
   return (seconds * EXPECTED_SEGMENTS_PER_SECOND * metresPerSegment) / 1000;
 }
 
@@ -232,10 +232,10 @@ class SectionWriter {
   fillArea(zone: ZoneId, length: number): void {
     let left = Math.round(length);
     while (left > 0) {
-      const bars = Math.max(1, Math.round(this.barsPerBend * (0.75 + this.rand() * 0.5)));
+      const bars = Math.max(1.5, Math.round(this.barsPerBend * (0.8 + this.rand() * 0.45) * 2) / 2);
       let len = Math.round(bars * this.barSegs);
       // Don't leave a sliver at the end of the area
-      if (left - len < this.barSegs * 0.75) len = left;
+      if (left - len < this.barSegs * 0.9) len = left;
       len = Math.min(len, left);
 
       // Calmer songs have more straights
@@ -245,16 +245,15 @@ class SectionWriter {
         !straight &&
         this.rand() < (HAIRPIN_CHANCE + HAIRPIN_CHANCE_ENERGY * this.energy) * (1 + d * DIFFICULTY_HAIRPINS);
       const sharper = 1 + d * DIFFICULTY_SHARPNESS;
-      // Energetic songs pack each bend into a shorter, sharper curve followed by a straight;
-      // calm songs sweep gently through the whole section
-      let bendLen = straight ? len : Math.max(Math.round(len * (1 - BEND_SQUEEZE * this.energy)), 40);
+      // Keep bends long and sweeping across the section with generous minimum length
+      let bendLen = straight ? len : Math.max(Math.round(len * (1 - BEND_SQUEEZE * this.energy)), Math.min(len, 100));
 
       // Size the curve so the bend turns its target angle over its length
       const degrees = hairpin
         ? HAIRPIN_DEGREES_MIN + HAIRPIN_DEGREES_RANGE * this.rand()
         : (BEND_DEGREES_MIN + BEND_DEGREES_RANGE * this.energy) * (0.8 + this.rand() * 0.4) * sharper;
       const units = (degrees * Math.PI) / 180 / TURN_PER_CURVE;
-      let span = bendLen * (2 / 3); // curve units turned = curve x this (ease in/out count a third)
+      let span = bendLen * 0.6; // curve units turned = curve x this (30% ease-in/out each count a third, 40% hold)
       const maxCurve = MAX_CURVE * sharper;
       let turn = hairpin ? units : Math.min(maxCurve, Math.max(MIN_CURVE, units / span)) * span;
       // Alternate left/right, but never let the road point more than HEADING_LIMIT away from
@@ -274,10 +273,10 @@ class SectionWriter {
       }
       let sharpness: number;
       if (hairpin) {
-        // Hairpins are set by how sharp they are: the bend is as short as that needs
+        // Tighter drift sweepers: still long enough to flow smoothly at high speed
         sharpness = (HAIRPIN_MIN_CURVE + (HAIRPIN_MAX_CURVE - HAIRPIN_MIN_CURVE) * this.rand()) * sharper;
-        bendLen = Math.min(len, Math.max(40, Math.round((turn / sharpness) * 1.5)));
-        span = bendLen * (2 / 3);
+        bendLen = Math.min(len, Math.max(100, Math.round(turn / (sharpness * 0.6))));
+        span = bendLen * 0.6;
         sharpness = Math.min(HAIRPIN_MAX_CURVE * sharper, turn / span);
       } else {
         sharpness = Math.min(maxCurve, turn / span);
@@ -292,8 +291,8 @@ class SectionWriter {
       if (Math.abs(this.height + hill) > HEIGHT_LIMIT) hill = -Math.sign(this.height) * Math.abs(hill);
       hill = Math.round(hill);
 
-      const enter = Math.round(bendLen * 0.25);
-      const leave = Math.round(bendLen * 0.25);
+      const enter = Math.round(bendLen * 0.3);
+      const leave = Math.round(bendLen * 0.3);
       this.add({ type: 'section', zone, enter, hold: bendLen - enter - leave, leave, curve, hill });
       if (straightLen > 0) {
         this.add({ type: 'section', zone, enter: 0, hold: straightLen, leave: 0, curve: 0, hill: 0 });
@@ -319,8 +318,8 @@ export function generateCourse(song: SongShape): GeneratedCourse {
   const phraseSegs = barSegs * PHRASE_BARS;
 
   const hillScale = 0.8 + 0.8 * energy;
-  // Danceable songs bend every bar or two; others hold long sweepers
-  const barsPerBend = dance > 0.7 ? 1 : dance > 0.45 ? 1.5 : 2;
+  // Long sweeping OutRun arcs: even danceable tracks hold generous sweeping bends
+  const barsPerBend = dance > 0.7 ? 1.8 : dance > 0.45 ? 2.4 : 3;
 
   const writer = (difficulty: RoadDifficulty = 0): SectionWriter =>
     new SectionWriter(rand, barSegs, energy, hillScale, barsPerBend, difficulty);

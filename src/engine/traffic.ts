@@ -5,28 +5,28 @@ import { choicesTo, forkOffset, isOnPathTo, nextRouteId, roadDifficulty, sideOf 
 /** Cars kept on the road around the player at once */
 const TRAFFIC_COUNT = 12;
 /**
- * Traffic speed range, as a share of the player's top speed. Close to your pace, so you
- * reel cars in slowly and have time to pick a way past.
+ * Traffic speed range, as a share of the player's top speed. Brisk highway pace matching
+ * the faster arcade speed so cars cruise smoothly down the road as you reel them in.
  */
-const MIN_SPEED = 0.7;
-const MAX_SPEED_SHARE = 0.86;
-/** Vintage camper bus speed range: slow cruisers (48-58%) and brisk highway vans (66-78%) */
-export const CAMPER_MIN_SPEED = 0.48;
-export const CAMPER_MAX_SPEED = 0.78;
-const CAMPER_SLOW_MAX = 0.58;
-const CAMPER_FAST_MIN = 0.66;
+const MIN_SPEED = 0.8;
+const MAX_SPEED_SHARE = 0.93;
+/** Vintage camper bus speed range: steady cruisers (62-72%) and brisk highway vans (76-86%) */
+export const CAMPER_MIN_SPEED = 0.62;
+export const CAMPER_MAX_SPEED = 0.86;
+const CAMPER_SLOW_MAX = 0.72;
+const CAMPER_FAST_MIN = 0.76;
 /** Chance each spawned/recycled vehicle is a camper bus (capped by MAX_CAMPERS active) */
 const CAMPER_SPAWN_CHANCE = 0.32;
 const MAX_CAMPERS = 4;
-/** Rare slow 80s Turbo Cola cab-over box truck (sightline blocker that holds its lane) */
-export const TRUCK_MIN_SPEED = 0.42;
-export const TRUCK_MAX_SPEED = 0.5;
+/** Rare 80s Turbo Cola cab-over box truck (sightline blocker that holds its lane) */
+export const TRUCK_MIN_SPEED = 0.56;
+export const TRUCK_MAX_SPEED = 0.66;
 const TRUCK_SPAWN_CHANCE = 0.14;
 const MAX_TRUCKS = 2;
 /** Distance ahead a faster sports car checks for a slower vehicle in its lane before overtaking */
-const OVERTAKE_LOOK_AHEAD = 26 * SEGMENT_LENGTH;
+const OVERTAKE_LOOK_AHEAD = 34 * SEGMENT_LENGTH;
 /** Lateral speed (road half-widths/sec) when a faster sports car shifts lanes around a camper */
-const LANE_CHANGE_SPEED = 0.9;
+const LANE_CHANGE_SPEED = 1.2;
 /** The three lane centres (the road has two dashed dividers) */
 const LANES = [-2 / 3, 0, 2 / 3];
 /** Campers favour the outer slow lanes (75%) and stay locked in whichever lane they pick */

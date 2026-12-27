@@ -19,12 +19,12 @@ export const CAR_HALF_WIDTH = 0.105;
 /** Car length in world units (about 1.4 segments) */
 export const CAR_LENGTH = 280;
 /**
- * Closing speed at which a hit becomes a rollover (~58 km/h difference). Traffic runs at
- * 70-86% of top speed, so flat out into a slower car rolls you; a faster one is a bounce.
+ * Closing speed at which a hit becomes a rollover (~51 km/h difference). Traffic runs at
+ * 80-93% of top speed, so flat out into a slower car rolls you; a faster one is a bounce.
  */
-export const CRASH_SPEED = MAX_SPEED * 0.2;
-/** Closing speed for a double roll (e.g. boosting into a slow car) */
-const BIG_CRASH_SPEED = MAX_SPEED * 0.36;
+export const CRASH_SPEED = MAX_SPEED * 0.16;
+/** Closing speed for a double roll / OutRun forward flip (e.g. boosting or hitting a truck) */
+const BIG_CRASH_SPEED = MAX_SPEED * 0.29;
 
 /** Seconds per 3D barrel-roll / forward-flip turn in the air, plus launch/landing arc time */
 const ROLL_TIME = 0.46;
@@ -230,7 +230,7 @@ function hit(state: GameState, car: TrafficCar, gap: number, dx: number, carLeng
       ? MAX_SPEED * (TRUCK_MAX_SPEED + 0.04)
       : car.kind === 'camper'
         ? MAX_SPEED * (CAMPER_MAX_SPEED + 0.06)
-        : MAX_SPEED * 0.85;
+        : MAX_SPEED * 0.96;
   state.bumpCooldown = BUMP_COOLDOWN;
   state.driftDir = 0;
   state.driftCharge = 0;
