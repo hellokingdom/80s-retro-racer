@@ -118,19 +118,22 @@ export function drawLoadingScreen(ctx: Screen, progress: number, time: number, f
   ctx.save();
   ctx.imageSmoothingEnabled = false;
   ctx.globalAlpha = 1;
-  ctx.fillStyle = '#0c0424';
+  ctx.fillStyle = '#0e1137';
   ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
   ctx.globalAlpha = Math.max(0, Math.min(1, fade));
   canvasChanged(fc);
-  // Fill ultrawide side wings seamlessly with cover-scaled splash art behind the centered 960x540 artwork
-  if (SCREEN_WIDTH > W && bgImage.complete && bgImage.naturalWidth > 0) {
-    const coverScale = Math.max(SCREEN_WIDTH / bgImage.naturalWidth, SCREEN_HEIGHT / bgImage.naturalHeight);
-    const dw = bgImage.naturalWidth * coverScale;
-    const dh = bgImage.naturalHeight * coverScale;
-    ctx.drawImage(bgImage, (SCREEN_WIDTH - dw) / 2, (SCREEN_HEIGHT - dh) / 2, dw, dh);
-    ctx.fillStyle = 'rgba(8, 4, 22, 0.56)';
+  // Fill any ultrawide overflow with a clean matching synthwave gradient behind the 16:9 splash graphic
+  if (SCREEN_WIDTH > W) {
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, SCREEN_HEIGHT);
+    bgGrad.addColorStop(0, '#0e1137');
+    bgGrad.addColorStop(0.28, '#5f2586');
+    bgGrad.addColorStop(0.54, '#8b4768');
+    bgGrad.addColorStop(0.8, '#5b3c58');
+    bgGrad.addColorStop(1, '#1a112c');
+    ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
   }
+  // Keep the entire 16:9 intro graphic uncropped and centered
   ctx.drawImage(fc, Math.round((SCREEN_WIDTH - W) / 2), 0, W, H);
   ctx.restore();
 }

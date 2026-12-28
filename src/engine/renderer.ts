@@ -82,15 +82,22 @@ import { clamp, lerp, projectPoint } from './projection'
 const hudLeft = (): number => Math.round((SCREEN_WIDTH - BASE_SCREEN_WIDTH) / 2)
 const hudRight = (): number => hudLeft() + BASE_SCREEN_WIDTH
 
-/** Draws an image covering the full dynamic viewport (Hor+ ultrawide friendly, zero distortion) */
-function drawImageCover(ctx: DrawContext, img: HTMLImageElement, w: number, h: number): void {
+/** Draws a 16:9 menu graphic fully visible (uncropped) centered inside the viewport, with a matching vertical gradient behind any ultrawide overflow */
+function drawContained16x9Bg(
+  ctx: DrawContext,
+  img: HTMLImageElement,
+  stops: readonly (readonly [number, string])[],
+): void {
   const nw = img.naturalWidth
   const nh = img.naturalHeight
   if (!nw || !nh) return
-  const scale = Math.max(w / nw, h / nh)
-  const dw = nw * scale
-  const dh = nh * scale
-  ctx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh)
+  if (SCREEN_WIDTH > BASE_SCREEN_WIDTH) {
+    const grad = ctx.createLinearGradient(0, 0, 0, SCREEN_HEIGHT)
+    for (const [offset, color] of stops) grad.addColorStop(offset, color)
+    ctx.fillStyle = grad
+    ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+  }
+  ctx.drawImage(img, hudLeft(), 0, BASE_SCREEN_WIDTH, SCREEN_HEIGHT)
 }
 
 /**
@@ -707,7 +714,12 @@ function renderStartScreen(ctx: DrawContext, state: GameState, track: Track, spr
   if (bgAlpha > 0.01 && (SCREEN_WIDTH > SATNAV.w || inT < 0.99 || launching)) {
     ctx.globalAlpha = bgAlpha
     if (routePreviewBgImg.complete && routePreviewBgImg.naturalWidth > 0) {
-      drawImageCover(ctx, routePreviewBgImg, SCREEN_WIDTH, SCREEN_HEIGHT)
+      drawContained16x9Bg(ctx, routePreviewBgImg, [
+        [0, '#3e3372'],
+        [0.28, '#5f3d68'],
+        [0.6, '#293645'],
+        [1, '#1d263f'],
+      ])
       ctx.fillStyle = 'rgba(6, 3, 16, 0.28)'
       ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
     } else {
@@ -4569,7 +4581,12 @@ function renderMusicSelect(
 
   // Bespoke 16-bit Miami twilight neon-bay background framing the 80s car-stereo head unit
   if (musicSelectBgImg.complete && musicSelectBgImg.naturalWidth > 0) {
-    drawImageCover(ctx, musicSelectBgImg, SCREEN_WIDTH, SCREEN_HEIGHT)
+    drawContained16x9Bg(ctx, musicSelectBgImg, [
+      [0, '#13113a'],
+      [0.3, '#5f1c7e'],
+      [0.64, '#2c2243'],
+      [1, '#161528'],
+    ])
     const glow = ctx.createRadialGradient(cx, py + ph * 0.5, 110, cx, py + ph * 0.5, 520)
     glow.addColorStop(0, `rgba(44, 246, 255, ${(0.08 + state.beatPulse * 0.08).toFixed(3)})`)
     glow.addColorStop(0.55, 'rgba(10, 4, 24, 0.25)')
