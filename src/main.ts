@@ -13,6 +13,7 @@ import { buildSpriteAtlas } from './assets/sprites';
 import { startLoadingScreen } from './assets/loadingScreen';
 import { createCarSelectScreen, type CarSelectScreen } from './carSelectScreen';
 import { createGuide } from './guide';
+import { createMainMenuScreen, type MainMenuScreen } from './menuScreen';
 import { createOptionsScreen, type OptionsScreen } from './optionsScreen';
 import {
   BASE_SCREEN_WIDTH,
@@ -194,7 +195,9 @@ async function bootstrap(): Promise<void> {
     sprites.carCrash = assets.crashRoll;
     sprites.carCrashFlip = assets.crashFlip;
     localStorage.setItem('beatRacer.carPaint', paint.id);
+    menuScreen?.setActivePaint(paint);
   };
+  let menuScreen: MainMenuScreen | null = null;
   applyCarPaint(initialPaint);
 
   // Most sprites onto a few shared GPU pages so they draw in long batches (backdrop layers
@@ -299,6 +302,8 @@ async function bootstrap(): Promise<void> {
     launchAge: 99,
     runCount: 0,
     showMap: false,
+    hudDrawerHidden: false,
+    hudDrawerHideT: 0,
     sceneryBounce: false,
     forceNight: false,
     forceRain: false,
@@ -499,10 +504,19 @@ async function bootstrap(): Promise<void> {
     showStartScreen(localMusic.title, localMusic.artist);
   };
 
-  // Tap or click anywhere on the start screen (not on a button) to start
+  // Tap or click anywhere on the start screen (or VIEW MAP preview) to start / return to menu
   window.addEventListener('pointerdown', (event) => {
     if (!state.startScreen) return;
-    if ((event.target as Element | null)?.closest('button, a, input, .options-screen, .guide')) return;
+    if (
+      (event.target as Element | null)?.closest(
+        'button, a, input, .menu-overlay, .options-overlay, .car-select-overlay, .guide',
+      )
+    )
+      return;
+    if (state.startScreen.mode === 'map') {
+      openMainMenu();
+      return;
+    }
     void startRace();
   });
 
@@ -510,7 +524,6 @@ async function bootstrap(): Promise<void> {
   let optionsScreen: OptionsScreen | null = null;
   let carSelectScreen: CarSelectScreen | null = null;
   let carSelectReturnPhase: GameState['phase'] | null = null;
-  let carSelectFromBoot = false;
   const controlsToggle = setUpControlsToggle(
     touchRoot,
     document.getElementById('touch-toggle'),
@@ -579,29 +592,65 @@ async function bootstrap(): Promise<void> {
     else raceWithoutSong();
   };
 
-  const closeOptions = (proceed: boolean): void => {
+  const openMainMenu = (): void => {
+    if (!menuScreen) {
+      proceedAfterPreRaceMenus(true);
+      return;
+    }
+    optionsScreen?.hide();
+    carSelectScreen?.hide();
+    connectScreen?.hide();
+    guide?.hide();
+    localMusic.stop();
+    silenceCarAudio();
+    resetToGrid(state);
+    state.startScreen = null;
+    state.launchAge = 99;
+    state.phase = 'menu';
+    menuScreen.show();
+  };
+
+  const openMapPreview = (): void => {
+    menuScreen?.hide();
+    optionsScreen?.hide();
+    carSelectScreen?.hide();
+    connectScreen?.hide();
+    guide?.hide();
+    resetToGrid(state);
+    routeMapFor(track, sprites);
+    const par = track.par
+      ? Math.min(...Object.values(track.par.seconds).filter((v): v is number => v !== undefined))
+      : null;
+    state.phase = 'mapPreview';
+    state.startScreen = {
+      age: 0,
+      title: 'COAST TO COAST COURSE MAP',
+      artist: '15 ROUTES · 8 FINISHES',
+      par: par !== null && Number.isFinite(par) ? par : null,
+      mode: 'map',
+    };
+  };
+
+  const closeOptions = (): void => {
     optionsScreen?.hide();
     const backTo = optionsReturnPhase;
     optionsReturnPhase = null;
-    if (backTo) {
+    if (backTo && backTo !== 'menu') {
       state.phase = backTo;
       return;
     }
-    if (proceed && carSelectScreen) {
-      openCarSelect(false);
-      return;
-    }
-    proceedAfterPreRaceMenus(proceed);
+    openMainMenu();
   };
 
   const guide = bezel ? createGuide(bezel) : null;
 
   const openOptions = (fromRace: boolean): void => {
     if (!optionsScreen) return;
+    menuScreen?.hide();
     carSelectScreen?.hide();
     connectScreen?.hide();
     guide?.hide();
-    optionsReturnPhase = fromRace && state.phase !== 'options' ? state.phase : null;
+    optionsReturnPhase = fromRace && state.phase !== 'options' ? state.phase : 'menu';
     if (!fromRace) resetToGrid(state);
     state.phase = 'options';
     optionsScreen.show();
@@ -609,32 +658,44 @@ async function bootstrap(): Promise<void> {
 
   const openCarSelect = (fromRace: boolean): void => {
     if (!carSelectScreen) return;
+    menuScreen?.hide();
     optionsScreen?.hide();
     connectScreen?.hide();
     guide?.hide();
-    carSelectFromBoot = !fromRace;
-    carSelectReturnPhase = fromRace && state.phase !== 'carSelect' ? state.phase : null;
+    carSelectReturnPhase = fromRace && state.phase !== 'carSelect' ? state.phase : 'menu';
     if (!fromRace) resetToGrid(state);
     state.phase = 'carSelect';
     carSelectScreen.show();
   };
 
-  const closeCarSelect = (confirm: boolean): void => {
+  const closeCarSelect = (): void => {
     carSelectScreen?.hide();
     const backTo = carSelectReturnPhase;
-    const fromBoot = carSelectFromBoot;
     carSelectReturnPhase = null;
-    carSelectFromBoot = false;
-    if (backTo) {
+    if (backTo && backTo !== 'menu') {
       state.phase = backTo;
       return;
     }
-    if (!confirm && fromBoot && optionsScreen) {
-      openOptions(false);
-      return;
-    }
-    proceedAfterPreRaceMenus(true);
+    openMainMenu();
   };
+
+  menuScreen = bezel
+    ? createMainMenuScreen(bezel, initialPaint, {
+        onSelect: (action) => {
+          menuScreen?.hide();
+          if (action === 'start') {
+            proceedAfterPreRaceMenus(true);
+          } else if (action === 'map') {
+            openMapPreview();
+          } else if (action === 'options') {
+            openOptions(false);
+          } else if (action === 'carSelect') {
+            openCarSelect(false);
+          }
+        },
+        isSfxEnabled: () => sfxEnabled,
+      })
+    : null;
 
   carSelectScreen = bezel
     ? createCarSelectScreen(bezel, initialPaint.id, {
@@ -642,9 +703,9 @@ async function bootstrap(): Promise<void> {
         onSelectPaint: (paint) => applyCarPaint(paint),
         onConfirm: (paint) => {
           applyCarPaint(paint);
-          closeCarSelect(true);
+          closeCarSelect();
         },
-        onBack: () => closeCarSelect(false),
+        onBack: () => closeCarSelect(),
         isSfxEnabled: () => sfxEnabled,
       })
     : null;
@@ -702,20 +763,20 @@ async function bootstrap(): Promise<void> {
           },
         ],
         {
-          onConfirm: () => closeOptions(true),
-          onBack: () => closeOptions(false),
+          onConfirm: () => closeOptions(),
+          onBack: () => closeOptions(),
           isSfxEnabled: () => sfxEnabled,
         },
       )
     : null;
 
-  // Coming back from Spotify sign-in, finish token exchange directly; otherwise open OPTIONS before music
+  // Coming back from Spotify sign-in, finish token exchange directly; otherwise open the Main Menu after splash
   if (new URLSearchParams(location.search).has('code')) {
     state.phase = 'connect';
     connectScreen?.setNote('SIGNING IN…');
     connectScreen?.show();
-  } else if (optionsScreen) {
-    openOptions(false);
+  } else if (menuScreen) {
+    openMainMenu();
   } else {
     openStartScreen(false);
   }
@@ -727,13 +788,17 @@ async function bootstrap(): Promise<void> {
     openStartScreen(true);
   }).catch(() => {});
 
+  document.getElementById('menu-button')?.addEventListener('click', (e) => {
+    openMainMenu();
+    (e.currentTarget as HTMLElement).blur();
+  });
   document.getElementById('options-button')?.addEventListener('click', (e) => {
-    if (state.phase === 'options') closeOptions(false);
+    if (state.phase === 'options') closeOptions();
     else openOptions(true);
     (e.currentTarget as HTMLElement).blur();
   });
   document.getElementById('car-select-button')?.addEventListener('click', (e) => {
-    if (state.phase === 'carSelect') closeCarSelect(false);
+    if (state.phase === 'carSelect') closeCarSelect();
     else openCarSelect(true);
     (e.currentTarget as HTMLElement).blur();
   });
@@ -762,6 +827,7 @@ async function bootstrap(): Promise<void> {
       night: state.forceNight,
       rain: state.forceRain,
       aa: ctx.antialiasEnabled,
+      menu: state.phase === 'menu',
       options: state.phase === 'options',
       carSelect: state.phase === 'carSelect',
       guide: guide?.isOpen() ?? false,
@@ -783,12 +849,16 @@ async function bootstrap(): Promise<void> {
       else padUi?.handle(action);
     },
     onToggleGuide: () => guide?.toggle(),
+    onToggleMenu: () => {
+      if (state.phase === 'menu') return;
+      openMainMenu();
+    },
     onToggleOptions: () => {
-      if (state.phase === 'options') closeOptions(false);
+      if (state.phase === 'options') closeOptions();
       else openOptions(true);
     },
     onToggleCarSelect: () => {
-      if (state.phase === 'carSelect') closeCarSelect(false);
+      if (state.phase === 'carSelect') closeCarSelect();
       else openCarSelect(true);
     },
     onToggleAutopilot: () => {
@@ -832,7 +902,7 @@ async function bootstrap(): Promise<void> {
       showHint(state.forceNight ? 'FULL NIGHT ON' : 'FULL NIGHT OFF');
     },
     onToggleMap: () => {
-      state.showMap = !state.showMap;
+      state.hudDrawerHidden = !state.hudDrawerHidden;
     },
     onToggleBeat: () => {
       void mic.toggle();
@@ -859,6 +929,15 @@ async function bootstrap(): Promise<void> {
       }
     },
     onRestart: () => {
+      if (state.phase === 'menu') {
+        menuScreen?.confirm();
+        return;
+      }
+      if (state.phase === 'mapPreview') {
+        state.startScreen = null;
+        proceedAfterPreRaceMenus(true);
+        return;
+      }
       if (state.startScreen) {
         void startRace();
         return;
@@ -883,6 +962,11 @@ async function bootstrap(): Promise<void> {
       toGrid(musicEnabled);
     },
     onMenu: (direction) => {
+      if (state.phase === 'menu') {
+        if (direction === 'up' || direction === 'left') menuScreen?.move(-1);
+        else menuScreen?.move(1);
+        return;
+      }
       if (state.phase === 'options') {
         if (direction === 'up') optionsScreen?.move(-1);
         else if (direction === 'down') optionsScreen?.move(1);
@@ -900,14 +984,23 @@ async function bootstrap(): Promise<void> {
       else musicSelect.switchSource(direction === 'up' ? -1 : 1);
     },
     onMenuToggle: () => {
-      if (state.phase === 'options') optionsScreen?.toggleSelected();
+      if (state.phase === 'menu') menuScreen?.confirm();
+      else if (state.phase === 'options') optionsScreen?.toggleSelected();
       else if (state.phase === 'carSelect') carSelectScreen?.confirm();
     },
     onBack: () => {
-      // B / Esc on the start screen: back to the music list (Spotify songs)
+      if (state.phase === 'mapPreview') {
+        openMainMenu();
+        return;
+      }
+      // B / Esc on the start screen: back to the music list (Spotify songs), or back to main menu
       if (state.startScreen && pendingSong) {
         pendingSong = null;
         toGrid(true);
+        return;
+      }
+      if (state.startScreen) {
+        openMainMenu();
         return;
       }
       guide?.hide();
@@ -953,6 +1046,8 @@ async function bootstrap(): Promise<void> {
     if (
       q.manual ||
       document.hidden ||
+      state.phase === 'menu' ||
+      state.phase === 'mapPreview' ||
       state.phase === 'connect' ||
       state.phase === 'options' ||
       state.phase === 'carSelect'
@@ -994,11 +1089,19 @@ async function bootstrap(): Promise<void> {
       updateAutoQuality(now);
     }
 
+    // Smoothly animate bottom HUD tray (album card + next 2 splits) sliding down/up when B is toggled
+    const trayTarget = state.hudDrawerHidden ? 1 : 0;
+    const trayDiff = trayTarget - state.hudDrawerHideT;
+    if (Math.abs(trayDiff) < 0.004) state.hudDrawerHideT = trayTarget;
+    else state.hudDrawerHideT += trayDiff * Math.min(1, rawDt * 12);
+
     // Controller: read it once a frame (on the menus its d-pad and A / B drive the menu)
     // The controller cursor is always on over the connect screen's buttons
     padUi?.force(state.phase === 'connect', document.querySelector<HTMLElement>('.connect-primary:not(:disabled)'));
     input.pollGamepads(
-      state.phase === 'select' ||
+      state.phase === 'menu' ||
+        state.phase === 'mapPreview' ||
+        state.phase === 'select' ||
         state.phase === 'options' ||
         state.phase === 'carSelect' ||
         state.startScreen !== null,
@@ -1006,9 +1109,11 @@ async function bootstrap(): Promise<void> {
       padUi?.active ?? false,
     );
 
-    // (Browsing the options, car select or music list with the arrows shouldn't take over from the demo driver)
+    // (Browsing any menu with the arrows shouldn't take over from the demo driver)
     if (
       state.autopilot &&
+      state.phase !== 'menu' &&
+      state.phase !== 'mapPreview' &&
       state.phase !== 'select' &&
       state.phase !== 'connect' &&
       state.phase !== 'options' &&
@@ -1475,6 +1580,8 @@ function resetToGrid(state: GameState, headless = false): void {
  */
 function updateSky(state: GameState, track: Track, dt: number): void {
   if (
+    state.phase === 'menu' ||
+    state.phase === 'mapPreview' ||
     state.phase === 'options' ||
     state.phase === 'carSelect' ||
     state.phase === 'connect' ||
@@ -1785,6 +1892,8 @@ function stepSimulation(
     state.phase === 'countdown' ||
     state.phase === 'select' ||
     state.phase === 'connect' ||
+    state.phase === 'menu' ||
+    state.phase === 'mapPreview' ||
     state.phase === 'options' ||
     state.phase === 'carSelect'
   ) {

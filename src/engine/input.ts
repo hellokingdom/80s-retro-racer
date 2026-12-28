@@ -18,6 +18,8 @@ export interface InputCallbacks {
   onToggleAntialias?: () => void;
   /** G: show / hide the biome and fork guide */
   onToggleGuide?: () => void;
+  /** M: open / close the main menu */
+  onToggleMenu?: () => void;
   /** O: open / close the options dashboard */
   onToggleOptions?: () => void;
   /** F: open / close the Ferrari car color selector */
@@ -123,7 +125,9 @@ export class InputController {
         this.callbacks.onToggleAntialias?.();
       } else if (event.code === 'KeyH') {
         this.callbacks.onToggleNight?.();
-      } else if (event.code === 'KeyM' || (event.code === 'KeyB' && !event.shiftKey)) {
+      } else if (event.code === 'KeyM') {
+        this.callbacks.onToggleMenu?.();
+      } else if (event.code === 'KeyB' && !event.shiftKey) {
         this.callbacks.onToggleMap?.();
       } else if (event.code === 'Enter') {
         this.callbacks.onRestart?.();

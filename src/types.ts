@@ -525,10 +525,10 @@ export interface GameState {
   /** Smoothed frames per second */
   fps: number;
   /**
-   * Race flow: options dashboard, car color showroom, connect Spotify (when not signed in),
-   * music select (when Spotify is connected), grid countdown, racing, then finished
+   * Race flow: main menu, map preview, options dashboard, car color showroom, connect Spotify
+   * (when not signed in), music select (when Spotify is connected), grid countdown, racing, finished
    */
-  phase: 'options' | 'carSelect' | 'connect' | 'select' | 'countdown' | 'racing' | 'finished';
+  phase: 'menu' | 'mapPreview' | 'options' | 'carSelect' | 'connect' | 'select' | 'countdown' | 'racing' | 'finished';
   /** Playing with the on-screen touch controls: on-screen hints name those, not keys */
   touchControls: boolean;
   /** Seconds spent in the current phase */
@@ -541,16 +541,20 @@ export interface GameState {
   parSplit: number | null;
   parSplitAge: number;
   /**
-   * The start screen: after picking a song (or the built-in track) the route map waits on
-   * the grid until you press A / Enter / tap. The countdown and the music start then.
+   * The start screen (or VIEW MAP preview): the route map on the full-screen satnav waits
+   * until you press A / Enter / tap.
    */
-  startScreen: { age: number; title: string; artist: string; par: number | null } | null;
+  startScreen: { age: number; title: string; artist: string; par: number | null; mode?: 'start' | 'map' } | null;
   /** Seconds since the start screen was dismissed (the map flies off), 99 when not */
   launchAge: number;
   /** Completed runs; autopilot alternates forest / beach on this */
   runCount: number;
   /** Full-screen course map toggle */
   showMap: boolean;
+  /** True when the bottom HUD tray (album card + next 2 splits) is slid down out of view (B toggles) */
+  hudDrawerHidden: boolean;
+  /** 0 = bottom HUD tray fully visible, 1 = slid down off-screen */
+  hudDrawerHideT: number;
   /** Roadside scenery bounces on the beat (K toggles; off by default) */
   /** U: rain everywhere, day or night */
   forceRain: boolean;
