@@ -1,5 +1,6 @@
 import type { CollectibleKind, RoadsideSpriteKind, SpriteAtlas } from '../types';
 import { AUTUMN_TREE_KINDS, ROAD_SPRITE_WIDTH_RATIO } from '../engine/constants';
+import { ROUTE_SIGN_COLOURS } from '../engine/route';
 import { buildAllBackdrops } from './backdrops';
 import {
   buildPaintedCarSpriteSets,
@@ -1940,13 +1941,13 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
     chevronLeft: miamiHd.singles.chevronLeft ?? createChevronSprite('left'),
     chevronRight: miamiHd.singles.chevronRight ?? createChevronSprite('right'),
     column: miamiHd.singles.column ?? createColumnSprite(),
-    forkGantry: createForkGantrySprite('FOREST', '#0b6e42', 'BEACH', '#0b6e42'),
-    forkGantryForest: createForkGantrySprite('RUINS', '#0b6e42', 'DEEP FOREST', '#0b6e42'),
-    forkGantryBeach: createForkGantrySprite('NEON CITY', '#0b6e42', 'COAST HWY', '#0b6e42'),
-    forkGantryShore: createForkGantrySprite('CYPRESS', '#0b6e42', 'SURF COAST', '#0b6e42'),
-    forkGantryRuins: createForkGantrySprite('TEMPLE', '#0b6e42', 'DESERT', '#0b6e42'),
-    forkGantryWoods: createForkGantrySprite('ALPINE PASS', '#0b6e42', 'AUTUMN', '#0b6e42'),
-    forkGantryNeon: createForkGantrySprite('DOWNTOWN', '#0b6e42', 'CAUSEWAY', '#0b6e42'),
+    forkGantry: createForkGantrySprite('FOREST', ROUTE_SIGN_COLOURS.forest, 'BEACH', ROUTE_SIGN_COLOURS.beach),
+    forkGantryForest: createForkGantrySprite('RUINS', ROUTE_SIGN_COLOURS.ruins, 'DEEP FOREST', ROUTE_SIGN_COLOURS.woods),
+    forkGantryBeach: createForkGantrySprite('NEON CITY', ROUTE_SIGN_COLOURS.neon, 'COAST HWY', ROUTE_SIGN_COLOURS.coast),
+    forkGantryShore: createForkGantrySprite('CYPRESS', ROUTE_SIGN_COLOURS.canyon, 'SURF COAST', ROUTE_SIGN_COLOURS.surf),
+    forkGantryRuins: createForkGantrySprite('TEMPLE', ROUTE_SIGN_COLOURS.temple, 'DESERT', ROUTE_SIGN_COLOURS.desert),
+    forkGantryWoods: createForkGantrySprite('ALPINE PASS', ROUTE_SIGN_COLOURS.mist, 'AUTUMN', ROUTE_SIGN_COLOURS.autumn),
+    forkGantryNeon: createForkGantrySprite('DOWNTOWN', ROUTE_SIGN_COLOURS.downtown, 'CAUSEWAY', ROUTE_SIGN_COLOURS.causeway),
     startBanner: miamiHd.singles.startBanner ?? createLineBannerSprite('START', '#2cf6ff'),
     finishBanner: createLineBannerSprite('FINISH', '#ff2a85'),
     beachUmbrella: createBeachUmbrellaSprite(),

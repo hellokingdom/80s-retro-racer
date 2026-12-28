@@ -131,6 +131,25 @@ export const ROUTE_COLOURS: Record<RouteId, string> = {
   surf: '#9cf0e8',
 };
 
+/** Baked-enamel overhead gantry signboard colour for each route (high contrast with white highway lettering) */
+export const ROUTE_SIGN_COLOURS: Record<RouteId, string> = {
+  trunk: '#0b6e42',
+  forest: '#0b6e42',
+  beach: '#09708a',
+  ruins: '#825e15',
+  woods: '#0c5c38',
+  neon: '#9e1355',
+  coast: '#135ca3',
+  temple: '#8c6512',
+  autumn: '#b04812',
+  mist: '#166694',
+  canyon: '#367024',
+  downtown: '#a31864',
+  causeway: '#4c2c9e',
+  desert: '#a63d14',
+  surf: '#0a7585',
+};
+
 /** Which route follows `id` given the choice at its fork; null where the course ends. */
 export function nextRouteId(track: Track, id: RouteId, choice: ForkChoice): RouteId | null {
   return track.children[id]?.[choice] ?? null;
