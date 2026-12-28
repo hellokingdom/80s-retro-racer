@@ -1,8 +1,12 @@
 import type { SegmentPoint } from '../types';
+import { BASE_SCREEN_WIDTH } from './constants';
 
 /**
  * Classic pseudo-3D perspective projection (OutRun / Pole Position style).
  * Transforms a segment point from world space -> camera space -> 2D screen space.
+ * Uses Hor+ scaling: horizontal scale stays pinned to BASE_SCREEN_WIDTH while centering
+ * on dynamic `screenWidth / 2`, so ultrawide phones reveal extra peripheral scenery with
+ * zero distortion or cropping.
  */
 export function projectPoint(
   point: SegmentPoint,
@@ -21,11 +25,12 @@ export function projectPoint(
 
   const safeZ = Math.max(1, point.camera.z);
   const scale = cameraDepth / safeZ;
+  const halfBase = BASE_SCREEN_WIDTH / 2;
 
   point.screen.scale = scale;
-  point.screen.x = screenWidth / 2 + scale * point.camera.x * (screenWidth / 2);
+  point.screen.x = screenWidth / 2 + scale * point.camera.x * halfBase;
   point.screen.y = screenHeight / 2 - scale * point.camera.y * (screenHeight / 2);
-  point.screen.w = scale * roadHalfWidth * (screenWidth / 2);
+  point.screen.w = scale * roadHalfWidth * halfBase;
 }
 
 export function lerp(a: number, b: number, t: number): number {

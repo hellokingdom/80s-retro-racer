@@ -1,4 +1,5 @@
 import loadingScreenUrl from './loadingScreen.webp';
+import { SCREEN_HEIGHT, SCREEN_WIDTH } from '../engine/constants';
 import { canvasChanged } from '../engine/pixiContext';
 import type { DrawContext } from '../engine/pixiContext';
 
@@ -117,11 +118,20 @@ export function drawLoadingScreen(ctx: Screen, progress: number, time: number, f
   ctx.save();
   ctx.imageSmoothingEnabled = false;
   ctx.globalAlpha = 1;
-  ctx.fillStyle = '#000';
-  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#0c0424';
+  ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
   ctx.globalAlpha = Math.max(0, Math.min(1, fade));
   canvasChanged(fc);
-  ctx.drawImage(fc, 0, 0, W, H);
+  // Fill ultrawide side wings seamlessly with cover-scaled splash art behind the centered 960x540 artwork
+  if (SCREEN_WIDTH > W && bgImage.complete && bgImage.naturalWidth > 0) {
+    const coverScale = Math.max(SCREEN_WIDTH / bgImage.naturalWidth, SCREEN_HEIGHT / bgImage.naturalHeight);
+    const dw = bgImage.naturalWidth * coverScale;
+    const dh = bgImage.naturalHeight * coverScale;
+    ctx.drawImage(bgImage, (SCREEN_WIDTH - dw) / 2, (SCREEN_HEIGHT - dh) / 2, dw, dh);
+    ctx.fillStyle = 'rgba(8, 4, 22, 0.56)';
+    ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+  }
+  ctx.drawImage(fc, Math.round((SCREEN_WIDTH - W) / 2), 0, W, H);
   ctx.restore();
 }
 

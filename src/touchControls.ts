@@ -142,8 +142,17 @@ export function setUpFullscreen(
 
   const enter = (): void => {
     if (isFull()) return;
-    if (root.requestFullscreen) root.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
-    else root.webkitRequestFullscreen?.();
+    const lockLandscape = (): void => {
+      if (!isTouch()) return;
+      const ori = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+      ori?.lock?.('landscape')?.catch(() => {});
+    };
+    if (root.requestFullscreen) {
+      root.requestFullscreen({ navigationUI: 'hide' }).then(lockLandscape).catch(() => {});
+    } else {
+      root.webkitRequestFullscreen?.();
+      lockLandscape();
+    }
   };
   const exit = (): void => {
     if (!isFull()) return;

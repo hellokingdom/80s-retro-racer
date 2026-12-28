@@ -1,5 +1,5 @@
 import type { RoadSegment, Route, SegmentPoint } from '../types';
-import { DRAW_DISTANCE, SCREEN_HEIGHT, SCREEN_WIDTH } from './constants';
+import { DRAW_DISTANCE, MAX_SCREEN_WIDTH, SCREEN_HEIGHT, SCREEN_WIDTH } from './constants';
 import type { DrawContext, GpuContext } from './pixiContext';
 import { clamp, lerp } from './projection';
 
@@ -84,7 +84,7 @@ const stripOrder = [0, 1, 2, 3, 9, 8, 7, 6, 5, 4];
 
 // The ordinary crest clip is one horizontal line. Here it varies across the road:
 // a pine can disappear behind the bank while a boat remains visible out to sea.
-const CELL = 8, COLS = Math.ceil(SCREEN_WIDTH / CELL) + 1;
+const CELL = 8, COLS = Math.ceil(MAX_SCREEN_WIDTH / CELL) + 1;
 const horizons = new Float32Array(DRAW_DISTANCE * COLS);
 export function recordCoastHorizon(seg: RoadSegment, n: number): void {
   const patch = patches.get(seg), row = n * COLS;

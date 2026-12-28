@@ -203,6 +203,7 @@ out vec2 vScreen;
 uniform mat3 uProjectionMatrix;
 uniform mat3 uWorldTransformMatrix;
 uniform mat3 uTransformMatrix;
+uniform vec2 uScreenSize;
 void main(void) {
   mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
   gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
@@ -211,7 +212,7 @@ void main(void) {
   vTex = aTex;
   vFog = aFog;
   // Vertices are in game-screen units, so this is where on the screen (0..1) the pixel lands
-  vScreen = aPosition / vec2(${SCREEN_WIDTH}.0, ${SCREEN_HEIGHT}.0);
+  vScreen = aPosition / uScreenSize;
 }`;
 
 // GLSL ES 3.0 (textureSize, fwidth), at high precision so texel maths holds on 2048 pages
@@ -688,6 +689,8 @@ class QuadBatch {
     uGrade: { value: 0, type: 'f32' },
     // 1: pixel art is antialiased at texel edges (see sampleTex)
     uPixelAA: { value: 1, type: 'f32' },
+    // Dynamic Hor+ viewport dimensions in logical pixels (960..1400 x 540)
+    uScreenSize: { value: new Float32Array([SCREEN_WIDTH, SCREEN_HEIGHT]), type: 'vec2<f32>' },
   });
   quads = 0;
   private pos: Float32Array;
@@ -724,14 +727,22 @@ class QuadBatch {
 
   reset(blend: BLEND_MODES, emissive: number, pixelAA: boolean): void {
     const aa = pixelAA ? 1 : 0;
+    let dirty = false;
     if (this.gain.uniforms.uPixelAA !== aa) {
       this.gain.uniforms.uPixelAA = aa;
-      this.gain.update();
+      dirty = true;
     }
     if (this.gain.uniforms.uGrade !== 0) {
       this.gain.uniforms.uGrade = 0;
-      this.gain.update();
+      dirty = true;
     }
+    const sz = this.gain.uniforms.uScreenSize;
+    if (sz[0] !== SCREEN_WIDTH || sz[1] !== SCREEN_HEIGHT) {
+      sz[0] = SCREEN_WIDTH;
+      sz[1] = SCREEN_HEIGHT;
+      dirty = true;
+    }
+    if (dirty) this.gain.update();
     // Unbind the grade map: this batch may draw into it this frame, and WebGL skips a draw
     // whose target is also one of its textures
     if (this.shader.resources.uGradeMap !== Texture.WHITE.source) this.shader.resources.uGradeMap = Texture.WHITE.source;
@@ -906,7 +917,9 @@ export class PixiContext implements GpuContext {
   private readonly spritePages: HTMLCanvasElement[] = [];
   private readonly measure = document.createElement('canvas').getContext('2d')!;
   private frameNo = 0;
-  /** Game resolution (1 = 960x540, 0.5 = 480x270): what the game itself is drawn at */
+  /** Logical Hor+ viewport width (960 on 16:9, wider on ultrawide phones) */
+  private viewWidth = SCREEN_WIDTH;
+  /** Game resolution (1 = native logical, 0.5 = half): what the game itself is drawn at */
   private gameRes = 1;
   /** CRT pass on, and the screen's real pixels per game pixel it outputs at */
   /** Off by default; C turns it on */
@@ -1008,31 +1021,44 @@ export class PixiContext implements GpuContext {
     this.sceneRT = null;
   }
 
+  /** Updates the dynamic Hor+ logical viewport width (e.g. 960 on 16:9 -> ~1200 on 20:9 Pixel). */
+  setViewportWidth(width: number): void {
+    if (width === this.viewWidth) return;
+    this.viewWidth = width;
+    this.dropTargets();
+    this.resizeOutput(true);
+  }
+
   /**
    * Size of the canvas on the page (CSS pixels) and the device pixel ratio. With the CRT
    * effect on, the canvas renders at the screen's real pixels (up to 3x the game) so the
    * scanlines and grille are sharp; the game itself still draws at its own resolution.
    */
   setDisplaySize(cssWidth: number, dpr: number): void {
-    const scale = Math.min(3, Math.max(1, (cssWidth * dpr) / SCREEN_WIDTH));
+    const scale = Math.min(3, Math.max(1, (cssWidth * dpr) / Math.max(1, this.viewWidth)));
     if (Math.abs(scale - this.outScale) < 0.01) return;
     this.outScale = scale;
     this.resizeOutput();
   }
 
-  private resizeOutput(): void {
+  private resizeOutput(force = false): void {
     const res = this.crtOn ? this.outScale : this.gameRes;
-    if (Math.abs(this.renderer.resolution - res) > 1e-6) this.renderer.resize(SCREEN_WIDTH, SCREEN_HEIGHT, res);
+    if (force || Math.abs(this.renderer.resolution - res) > 1e-6 || this.renderer.width !== this.viewWidth) {
+      this.renderer.resize(this.viewWidth, SCREEN_HEIGHT, res);
+    }
   }
 
-  /** Render textures are sized for the game resolution: make new ones after it changes */
+  /** Render textures are sized for the game resolution & viewport width: make new ones after either changes */
   private dropTargets(): void {
     for (const rt of this.screenCopies) rt.destroy(true);
     this.screenCopies = [];
     this.sceneRT?.destroy(true);
     this.sceneRT = null;
+    this.gradeRT?.destroy(true);
+    this.gradeRT = null;
     this.bloom?.destroy();
     this.bloom = null;
+    this.crt = null;
   }
 
   // --- State -----------------------------------------------------------------------------

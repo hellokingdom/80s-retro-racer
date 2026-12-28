@@ -9,6 +9,7 @@ import { startLoadingScreen } from './assets/loadingScreen';
 import { createGuide } from './guide';
 import { createOptionsScreen, type OptionsScreen } from './optionsScreen';
 import {
+  BASE_SCREEN_WIDTH,
   ACCEL,
   BAR_PULSE_DECAY,
   BEAT_PULSE_DECAY,
@@ -53,6 +54,7 @@ import {
   SCREEN_HEIGHT,
   SCREEN_WIDTH,
   SEGMENT_LENGTH,
+  setViewportMetrics,
   STEER_SPEED,
   STREAK_VP_ABOVE,
 } from './engine/constants';
@@ -113,14 +115,39 @@ async function bootstrap(): Promise<void> {
   // Drawn on the GPU with PixiJS, through a Canvas-2D-style context (see pixiContext.ts)
   const ctx = await PixiContext.create(canvas, RESOLUTION_SCALES[resolution]);
 
-  /** Resize the backing store; the game keeps drawing in 960x540 logical units. */
+  /** Resize the backing store; the game keeps drawing at 540px vertical with dynamic Hor+ ultrawide width. */
   const applyResolution = (): void => {
     ctx.setResolution(RESOLUTION_SCALES[resolution]);
   };
-  // With the CRT effect on, the canvas renders at the screen's own pixels: keep it told
-  const syncDisplaySize = (): void => ctx.setDisplaySize(canvas.clientWidth, window.devicePixelRatio || 1);
+  // Hidden CSS probe to read real OS safe-area insets (Pixel camera hole-punch & gesture bar) in px
+  const safeProbe = document.createElement('div');
+  safeProbe.style.cssText =
+    'position:fixed;inset:0;pointer-events:none;visibility:hidden;z-index:-1;' +
+    'padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);';
+  document.body.appendChild(safeProbe);
+
+  const syncDisplaySize = (): void => {
+    const cssW = canvas.clientWidth || BASE_SCREEN_WIDTH;
+    const cssH = canvas.clientHeight || SCREEN_HEIGHT;
+    const aspect = cssW / Math.max(1, cssH);
+    // Expand Hor+ logical width cleanly on ultrawide displays (>16:9), keeping height fixed at 540px
+    const targetW = aspect > 16 / 9 + 0.02
+      ? Math.round((SCREEN_HEIGHT * aspect) / 2) * 2
+      : BASE_SCREEN_WIDTH;
+    const cs = getComputedStyle(safeProbe);
+    const toLogical = SCREEN_HEIGHT / Math.max(1, cssH);
+    const safeL = parseFloat(cs.paddingLeft || '0') * toLogical;
+    const safeR = parseFloat(cs.paddingRight || '0') * toLogical;
+    const safeT = parseFloat(cs.paddingTop || '0') * toLogical;
+    const safeB = parseFloat(cs.paddingBottom || '0') * toLogical;
+    setViewportMetrics(targetW, safeL, safeR, safeT, safeB);
+    ctx.setViewportWidth(SCREEN_WIDTH);
+    ctx.setDisplaySize(cssW, window.devicePixelRatio || 1);
+  };
   syncDisplaySize();
   new ResizeObserver(syncDisplaySize).observe(canvas);
+  window.addEventListener('orientationchange', () => setTimeout(syncDisplaySize, 120));
+  window.visualViewport?.addEventListener('resize', syncDisplaySize);
   matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener('change', syncDisplaySize);
 
   // Loading screen while the sprites and course are built (each step gets a frame to paint first)

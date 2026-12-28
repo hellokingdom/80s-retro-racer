@@ -33,6 +33,7 @@ import type {
   TrafficCar,
 } from '../types'
 import {
+  BASE_SCREEN_WIDTH,
   CAMERA_DEPTH,
   CAMERA_HEIGHT,
   CAR_HEIGHT_SCALE,
@@ -42,6 +43,9 @@ import {
   DRIFT_LEVELS,
   driftLevel,
   FORK_SEPARATION,
+  HUD_SAFE_BOTTOM,
+  HUD_SAFE_LEFT,
+  HUD_SAFE_RIGHT,
   introBurnoutPose,
   MAX_SPEED,
   playerCarPlacement,
@@ -77,8 +81,19 @@ import {
 import type { Atmosphere } from './daynight'
 import { clamp, lerp, projectPoint } from './projection'
 
+/** Draws an image covering the full dynamic viewport (Hor+ ultrawide friendly, zero distortion) */
+function drawImageCover(ctx: DrawContext, img: HTMLImageElement, w: number, h: number): void {
+  const nw = img.naturalWidth
+  const nh = img.naturalHeight
+  if (!nw || !nh) return
+  const scale = Math.max(w / nw, h / nh)
+  const dw = nw * scale
+  const dh = nh * scale
+  ctx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh)
+}
+
 /**
- * Renders the 80s pseudo-3D scene at crisp 960x540 resolution:
+ * Renders the 80s pseudo-3D scene at dynamic Hor+ resolution (960x540 on 16:9, wider on ultrawide phones):
  * 1. Synthwave sunset sky & glowing sliced sun
  * 2. Parallax background sprite layers (mountains + coastal hills)
  * 3. Undulating road rendered by slicing horizontal strips from the road sprite
@@ -598,7 +613,7 @@ function renderStartFlagGirl(
   const groundWorldY = seg ? lerp(seg.p1.world.y, seg.p2.world.y, segPct) : 0
 
   const worldX = FLAG_GIRL_OFFSET * ROAD_HALF_WIDTH
-  const screenX = SCREEN_WIDTH / 2 + scale * (worldX - camX) * (SCREEN_WIDTH / 2)
+  const screenX = SCREEN_WIDTH / 2 + scale * (worldX - camX) * (BASE_SCREEN_WIDTH / 2)
   const screenY = SCREEN_HEIGHT / 2 - scale * (groundWorldY - camY) * (SCREEN_HEIGHT / 2)
 
   // Choose animation frame synced to burnout, 3-2-1 countdown, GO! flag whip, and goodbye wave
@@ -686,16 +701,16 @@ function renderStartScreen(ctx: DrawContext, state: GameState, track: Track, spr
   const my = sy + barH + Math.round((sc.h - barH - mh) / 2)
 
   ctx.save()
-  // Fade backdrop only while the unit is sliding in or dropping away on launch
+  // Fill full edge-to-edge backdrop behind the satnav on ultrawide screens or while sliding in/out
   const bgAlpha = screen ? inT : Math.max(0, 1 - outT * 1.9)
-  if (bgAlpha > 0.01 && (inT < 0.99 || launching)) {
+  if (bgAlpha > 0.01 && (SCREEN_WIDTH > SATNAV.w || inT < 0.99 || launching)) {
     ctx.globalAlpha = bgAlpha
     if (routePreviewBgImg.complete && routePreviewBgImg.naturalWidth > 0) {
-      ctx.drawImage(routePreviewBgImg, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
-      ctx.fillStyle = 'rgba(6, 3, 16, 0.22)'
+      drawImageCover(ctx, routePreviewBgImg, SCREEN_WIDTH, SCREEN_HEIGHT)
+      ctx.fillStyle = 'rgba(6, 3, 16, 0.28)'
       ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
     } else {
-      ctx.fillStyle = 'rgba(6, 3, 16, 0.45)'
+      ctx.fillStyle = 'rgba(6, 3, 16, 0.55)'
       ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
     }
   }
@@ -1643,6 +1658,7 @@ function renderRain(
   const side = state.lateralVelocity * ROAD_HALF_WIDTH
   const n = Math.round(RAIN_DROPS * wet)
   const half = SCREEN_WIDTH / 2
+  const halfBase = BASE_SCREEN_WIDTH / 2
   const mid = SCREEN_HEIGHT / 2
   // Added light barely shows on a bright day scene, so the drops are stronger by day
   const daylightBoost = 1 + 1.4 * (1 - nightLevel)
@@ -1659,9 +1675,9 @@ function renderRain(
     const x0 = d.x + side * RAIN_TRAIL
     const k1 = CAMERA_DEPTH / d.z
     const k0 = CAMERA_DEPTH / z0
-    const sx1 = half + k1 * d.x * half
+    const sx1 = half + k1 * d.x * halfBase
     const sy1 = mid - k1 * d.y * mid
-    const sx0 = half + k0 * x0 * half
+    const sx0 = half + k0 * x0 * halfBase
     const sy0 = mid - k0 * y0 * mid
     // Nearer drops are thicker and brighter; far ones are faint specks
     const near = clamp(1 - d.z / RAIN_FAR, 0, 1)
@@ -1724,6 +1740,7 @@ function renderSnow(ctx: DrawContext, state: GameState): void {
   const gust = Math.sin(state.time * 0.65) * 420
   const count = Math.round(SNOW_FLAKES * snow)
   const half = SCREEN_WIDTH / 2
+  const halfBase = BASE_SCREEN_WIDTH / 2
   const mid = SCREEN_HEIGHT / 2
 
   ctx.globalCompositeOperation = 'source-over'
@@ -1738,7 +1755,7 @@ function renderSnow(ctx: DrawContext, state: GameState): void {
       spawnSnowFlake(f, f.z >= SNOW_NEAR)
     }
     const k = CAMERA_DEPTH / f.z
-    const sx = half + k * f.x * half
+    const sx = half + k * f.x * halfBase
     const sy = mid - k * f.y * mid
     if (sx < -12 || sx > SCREEN_WIDTH + 12 || sy < -12 || sy > SCREEN_HEIGHT + 12) continue
     const near = clamp(1 - f.z / SNOW_FAR, 0, 1)
@@ -1812,6 +1829,7 @@ function renderLeaves(ctx: DrawContext, state: GameState): void {
   const gust = Math.sin(state.time * 0.52) * 520 + Math.cos(state.time * 1.15) * 180
   const count = Math.round(AUTUMN_LEAVES * leaves)
   const half = SCREEN_WIDTH / 2
+  const halfBase = BASE_SCREEN_WIDTH / 2
   const mid = SCREEN_HEIGHT / 2
 
   ctx.globalCompositeOperation = 'source-over'
@@ -1827,7 +1845,7 @@ function renderLeaves(ctx: DrawContext, state: GameState): void {
       spawnAutumnLeaf(l, l.z >= LEAF_NEAR)
     }
     const k = CAMERA_DEPTH / l.z
-    const sx = half + k * l.x * half
+    const sx = half + k * l.x * halfBase
     const sy = mid - k * l.y * mid
     if (sx < -16 || sx > SCREEN_WIDTH + 16 || sy < -16 || sy > SCREEN_HEIGHT + 16) continue
 
@@ -3094,7 +3112,7 @@ const buildStars = (): Star[] =>
     const h = (n: number): number => hash01(i * 17.3 + n)
     const roll = h(4)
     return {
-      x: h(1) * SCREEN_WIDTH,
+      x: h(1),
       depth: Math.pow(h(2), 1.4), // more stars high up
       size: roll > 0.8 ? 2 : 1,
       colour:
@@ -3127,7 +3145,7 @@ function renderStars(
   // Stars are lights: added on top, so the night grade (solid things only) leaves them bright
   ctx.globalCompositeOperation = 'lighter'
   for (const s of starfield) {
-    const x = (((s.x + drift) % SCREEN_WIDTH) + SCREEN_WIDTH) % SCREEN_WIDTH
+    const x = (((s.x * SCREEN_WIDTH + drift) % SCREEN_WIDTH) + SCREEN_WIDTH) % SCREEN_WIDTH
     const y = 8 + s.depth * skyH
     const twinkle =
       0.55 + 0.45 * Math.sin(state.time * s.twinkleSpeed + s.phase)
@@ -3259,8 +3277,9 @@ function drawWrappedLayer(
   const h = layer.height * stretch
   const top = baseY - h
   const scrollX = ((Math.round(offset) % w) + w) % w
-  // Three tiles so a sideways shift never opens a gap at either screen edge
-  const tiles = [-w - scrollX, -scrollX, w - scrollX]
+  // Tile across the full dynamic Hor+ viewport (960..1400px) plus 1 spare tile on each side for glitch shifts
+  const tiles: number[] = []
+  for (let tx = -w - scrollX; tx < SCREEN_WIDTH + w; tx += w) tiles.push(tx)
 
   const split = fx && fx.split > 0.5 ? fx.split : 0
   const glitch = fx && fx.glitch > 0.5 ? fx.glitch : 0
@@ -4426,7 +4445,7 @@ function renderScore(
   zoneName: string,
   stageNumber: number,
 ): void {
-  const x = 20
+  const x = 20 + HUD_SAFE_LEFT
   const tier = Math.min(state.boostTier, HYPER_TIER)
   const flash = Math.floor(state.time * 10) % 2 === 0
 
@@ -4549,7 +4568,7 @@ function renderMusicSelect(
 
   // Bespoke 16-bit Miami twilight neon-bay background framing the 80s car-stereo head unit
   if (musicSelectBgImg.complete && musicSelectBgImg.naturalWidth > 0) {
-    ctx.drawImage(musicSelectBgImg, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+    drawImageCover(ctx, musicSelectBgImg, SCREEN_WIDTH, SCREEN_HEIGHT)
     const glow = ctx.createRadialGradient(cx, py + ph * 0.5, 110, cx, py + ph * 0.5, 520)
     glow.addColorStop(0, `rgba(44, 246, 255, ${(0.08 + state.beatPulse * 0.08).toFixed(3)})`)
     glow.addColorStop(0.55, 'rgba(10, 4, 24, 0.25)')
@@ -4932,7 +4951,7 @@ function renderCockpitPip(
   const drawH = Math.max(4, Math.round(fullH * (0.15 + 0.85 * open)))
   const slideX = Math.round((1 - open) * 28)
 
-  const x = SCREEN_WIDTH - 20 - fullW + slideX
+  const x = SCREEN_WIDTH - 20 - HUD_SAFE_RIGHT - fullW + slideX
   const baseY = 88
   const y = baseY + Math.round((fullH - drawH) / 2)
 
@@ -5023,7 +5042,7 @@ function renderBeatBadge(
           ? 'green'
           : 'cyan'
   }
-  const bx = 576
+  const bx = Math.round(SCREEN_WIDTH / 2 + 96)
   drawArcadeText(ctx, text, bx, 15, palette, 0.78)
   if (state.micStatus === 'on') {
     // Meter: cyan = bass the mic hears right now, white tick = loudness a beat must reach,
@@ -5144,7 +5163,7 @@ const PAR_SPLIT_SHOW = 3
  */
 function renderParLine(ctx: DrawContext, state: GameState, track: Track, par: number | null): void {
   if (par === null) return
-  const rightX = 404
+  const rightX = Math.round(SCREEN_WIDTH / 2 - 76)
   const showSplit = state.parSplit !== null && state.parSplitAge < PAR_SPLIT_SHOW
   const delta = showSplit ? state.parSplit : parDelta(track, state)
   const parText = `PAR ${formatRaceTime(par).slice(0, 5)}`
@@ -5326,7 +5345,7 @@ function renderHud(
   // Top-centre-right: Beat sync badge + Drift/Turbo gauge (appears while drifting or boosting)
   renderBeatBadge(ctx, state)
   if (state.boostTimer > 0 || state.driftCharge > 0.01) {
-    const gx = 576
+    const gx = Math.round(SCREEN_WIDTH / 2 + 96)
     const gy = 42
     const gw = 128
     if (state.boostTimer > 0) {
@@ -5354,7 +5373,7 @@ function renderHud(
   }
 
   // Top-right: SPEED 000 KM/H -> chrome-beveled segmented tachometer -> GEAR N / MANUAL (or DEMO)
-  const rightEdge = SCREEN_WIDTH - 20
+  const rightEdge = SCREEN_WIDTH - 20 - HUD_SAFE_RIGHT
   const speedText = `${String(kmh).padStart(3, '0')} KM/H`
   const speedW = measureArcadeText(speedText, 1)
   const speedValPal: HudPalette =
@@ -5445,10 +5464,10 @@ function renderNextSplitsHud(ctx: DrawContext, state: GameState, track: Track): 
   const flash = flashAge >= 0 && flashAge < 2.2 ? 1 - flashAge / 2.2 : 0
   const pulse = flash > 0 ? Math.sin(flashAge * 18) * 0.5 + 0.5 : 0
 
-  const x = 14
+  const x = 14 + HUD_SAFE_LEFT
   const w = 286
   const h = 92
-  const y = SCREEN_HEIGHT - h - 12
+  const y = SCREEN_HEIGHT - h - 12 - Math.round(HUD_SAFE_BOTTOM * 0.5)
 
   const curId = state.routeId
   const curCol = ROUTE_COLOURS[curId] ?? '#2cf6ff'

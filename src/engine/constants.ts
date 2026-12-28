@@ -1,6 +1,30 @@
-/** Internal retro canvas resolution (crisp 960x540 16:9 arcade Super Scaler) */
-export const SCREEN_WIDTH = 960;
+/** Base 16:9 design resolution (960x540); SCREEN_WIDTH expands dynamically on ultrawide displays (Hor+) */
+export const BASE_SCREEN_WIDTH = 960;
+export const MAX_SCREEN_WIDTH = 1400;
+export let SCREEN_WIDTH = BASE_SCREEN_WIDTH;
 export const SCREEN_HEIGHT = 540;
+
+/** Safe-area insets in logical canvas pixels (clears Pixel camera hole-punch & rounded corners) */
+export let HUD_SAFE_LEFT = 0;
+export let HUD_SAFE_RIGHT = 0;
+export let HUD_SAFE_TOP = 0;
+export let HUD_SAFE_BOTTOM = 0;
+
+/** Updates the live Hor+ logical viewport width and safe-area insets on resize / orientation change. */
+export function setViewportMetrics(
+  width: number,
+  safeLeft = 0,
+  safeRight = 0,
+  safeTop = 0,
+  safeBottom = 0,
+): void {
+  const clamped = Math.max(BASE_SCREEN_WIDTH, Math.min(MAX_SCREEN_WIDTH, Math.round(width / 2) * 2));
+  SCREEN_WIDTH = clamped;
+  HUD_SAFE_LEFT = Math.max(0, Math.round(safeLeft));
+  HUD_SAFE_RIGHT = Math.max(0, Math.round(safeRight));
+  HUD_SAFE_TOP = Math.max(0, Math.round(safeTop));
+  HUD_SAFE_BOTTOM = Math.max(0, Math.round(safeBottom));
+}
 
 /** Fixed simulation step (60 Hz) */
 export const FIXED_DT = 1 / 60;

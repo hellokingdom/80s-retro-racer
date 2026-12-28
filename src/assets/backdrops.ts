@@ -1,4 +1,4 @@
-import { SCREEN_WIDTH } from '../engine/constants';
+import { BASE_SCREEN_WIDTH } from '../engine/constants';
 import { createCanvas, hash2, shadeHex } from './spriteKit';
 
 /**
@@ -118,7 +118,7 @@ export function backdropForZoneName(zoneName: string): BackdropId {
 // Shared seamless procedural helpers for classic arcade vistas
 // ============================================================================
 
-const W = SCREEN_WIDTH;
+const W = BASE_SCREEN_WIDTH;
 const MTN_H = 184;
 const HILL_H = 98;
 const CLOUD_H = 128;

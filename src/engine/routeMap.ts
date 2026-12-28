@@ -1,5 +1,5 @@
 import { drawArcadeText, type HudPalette } from './arcadeHud';
-import { SCREEN_HEIGHT, SCREEN_WIDTH } from './constants';
+import { BASE_SCREEN_WIDTH, SCREEN_HEIGHT } from './constants';
 import { ALL_ROUTES, ROUTE_NAMES, ROUTE_TREE, choicesTo, roadDifficulty } from './route';
 import { allZoneIds, zoneInfo } from './track';
 import type { RoadsideSpriteKind, RouteId, SpriteAtlas, Track } from '../types';
@@ -211,7 +211,7 @@ function backdrop(ctx: CanvasRenderingContext2D): void {
   sky.addColorStop(0.55, '#1d0a3e');
   sky.addColorStop(1, '#3a0d4f');
   ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+  ctx.fillRect(0, 0, BASE_SCREEN_WIDTH, SCREEN_HEIGHT);
   // A neon iso grid on the floor
   ctx.lineWidth = 1;
   for (let k = -12; k <= 16; k++) {
@@ -231,7 +231,7 @@ function backdrop(ctx: CanvasRenderingContext2D): void {
 /** Draws the route map onto a new canvas the size of the game screen */
 export function createRouteMap(track: Track, sprites: SpriteAtlas, highlight?: RouteId): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
-  canvas.width = SCREEN_WIDTH;
+  canvas.width = BASE_SCREEN_WIDTH;
   canvas.height = SCREEN_HEIGHT;
   const ctx = canvas.getContext('2d')!;
   ctx.imageSmoothingEnabled = false;
@@ -342,7 +342,7 @@ export function createRouteMap(track: Track, sprites: SpriteAtlas, highlight?: R
   // The chosen route's forks (EASY / HARD are marked on the junctions)
   if (highlight) {
     const choices = choicesTo(track, highlight).map((c) => c.toUpperCase()).join(' · ');
-    drawArcadeText(ctx, `${ROUTE_NAMES[highlight]}: ${choices}`, SCREEN_WIDTH / 2, SCREEN_HEIGHT - 26, 'cyan', 0.75, 'center');
+    drawArcadeText(ctx, `${ROUTE_NAMES[highlight]}: ${choices}`, BASE_SCREEN_WIDTH / 2, SCREEN_HEIGHT - 26, 'cyan', 0.75, 'center');
   }
   return canvas;
 }
