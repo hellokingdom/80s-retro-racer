@@ -13,7 +13,11 @@ import { buildSpriteAtlas } from './assets/sprites';
 import { startLoadingScreen } from './assets/loadingScreen';
 import { createCarSelectScreen, type CarSelectScreen } from './carSelectScreen';
 import { createGuide } from './guide';
-import { createMainMenuScreen, type MainMenuScreen } from './menuScreen';
+import {
+  createMainMenuController,
+  hitTestMainMenu,
+  type MainMenuController,
+} from './menuScreen';
 import { createOptionsScreen, type OptionsScreen } from './optionsScreen';
 import {
   BASE_SCREEN_WIDTH,
@@ -195,9 +199,7 @@ async function bootstrap(): Promise<void> {
     sprites.carCrash = assets.crashRoll;
     sprites.carCrashFlip = assets.crashFlip;
     localStorage.setItem('beatRacer.carPaint', paint.id);
-    menuScreen?.setActivePaint(paint);
   };
-  let menuScreen: MainMenuScreen | null = null;
   applyCarPaint(initialPaint);
 
   // Most sprites onto a few shared GPU pages so they draw in long batches (backdrop layers
@@ -302,6 +304,7 @@ async function bootstrap(): Promise<void> {
     launchAge: 99,
     runCount: 0,
     showMap: false,
+    menuIndex: 0,
     hudDrawerHidden: false,
     hudDrawerHideT: 0,
     sceneryBounce: false,
@@ -504,19 +507,40 @@ async function bootstrap(): Promise<void> {
     showStartScreen(localMusic.title, localMusic.artist);
   };
 
-  // Tap or click anywhere on the start screen (or VIEW MAP preview) to start / return to menu
+  // Direct PixiJS canvas pointer interaction for the dashboard Main Menu (hover + click/tap)
+  canvas.addEventListener('pointermove', (event) => {
+    if (state.phase !== 'menu') {
+      if (canvas.style.cursor) canvas.style.cursor = '';
+      return;
+    }
+    const idx = hitTestMainMenu(canvas, event.clientX, event.clientY);
+    canvas.style.cursor = idx >= 0 ? 'pointer' : '';
+    if (idx >= 0) {
+      menuController.setIndex(idx, false);
+      state.menuIndex = menuController.index;
+    }
+  });
+  canvas.addEventListener('pointerdown', (event) => {
+    if (state.phase !== 'menu') return;
+    const idx = hitTestMainMenu(canvas, event.clientX, event.clientY);
+    if (idx >= 0) {
+      event.preventDefault();
+      event.stopPropagation();
+      menuController.setIndex(idx, false);
+      state.menuIndex = menuController.index;
+      menuController.confirm();
+    }
+  });
+
+  // Tap or click anywhere on the start screen (not on a button) to start
   window.addEventListener('pointerdown', (event) => {
-    if (!state.startScreen) return;
+    if (!state.startScreen || state.startScreen.age < 0.15) return;
     if (
       (event.target as Element | null)?.closest(
-        'button, a, input, .menu-overlay, .options-overlay, .car-select-overlay, .guide',
+        'button, a, input, .options-overlay, .car-select-overlay, .guide',
       )
     )
       return;
-    if (state.startScreen.mode === 'map') {
-      openMainMenu();
-      return;
-    }
     void startRace();
   });
 
@@ -593,10 +617,6 @@ async function bootstrap(): Promise<void> {
   };
 
   const openMainMenu = (): void => {
-    if (!menuScreen) {
-      proceedAfterPreRaceMenus(true);
-      return;
-    }
     optionsScreen?.hide();
     carSelectScreen?.hide();
     connectScreen?.hide();
@@ -606,29 +626,8 @@ async function bootstrap(): Promise<void> {
     resetToGrid(state);
     state.startScreen = null;
     state.launchAge = 99;
+    state.menuIndex = menuController.index;
     state.phase = 'menu';
-    menuScreen.show();
-  };
-
-  const openMapPreview = (): void => {
-    menuScreen?.hide();
-    optionsScreen?.hide();
-    carSelectScreen?.hide();
-    connectScreen?.hide();
-    guide?.hide();
-    resetToGrid(state);
-    routeMapFor(track, sprites);
-    const par = track.par
-      ? Math.min(...Object.values(track.par.seconds).filter((v): v is number => v !== undefined))
-      : null;
-    state.phase = 'mapPreview';
-    state.startScreen = {
-      age: 0,
-      title: 'COAST TO COAST COURSE MAP',
-      artist: '15 ROUTES · 8 FINISHES',
-      par: par !== null && Number.isFinite(par) ? par : null,
-      mode: 'map',
-    };
   };
 
   const closeOptions = (): void => {
@@ -646,7 +645,7 @@ async function bootstrap(): Promise<void> {
 
   const openOptions = (fromRace: boolean): void => {
     if (!optionsScreen) return;
-    menuScreen?.hide();
+    canvas.style.cursor = '';
     carSelectScreen?.hide();
     connectScreen?.hide();
     guide?.hide();
@@ -658,7 +657,7 @@ async function bootstrap(): Promise<void> {
 
   const openCarSelect = (fromRace: boolean): void => {
     if (!carSelectScreen) return;
-    menuScreen?.hide();
+    canvas.style.cursor = '';
     optionsScreen?.hide();
     connectScreen?.hide();
     guide?.hide();
@@ -679,23 +678,19 @@ async function bootstrap(): Promise<void> {
     openMainMenu();
   };
 
-  menuScreen = bezel
-    ? createMainMenuScreen(bezel, initialPaint, {
-        onSelect: (action) => {
-          menuScreen?.hide();
-          if (action === 'start') {
-            proceedAfterPreRaceMenus(true);
-          } else if (action === 'map') {
-            openMapPreview();
-          } else if (action === 'options') {
-            openOptions(false);
-          } else if (action === 'carSelect') {
-            openCarSelect(false);
-          }
-        },
-        isSfxEnabled: () => sfxEnabled,
-      })
-    : null;
+  const menuController: MainMenuController = createMainMenuController({
+    onSelect: (action) => {
+      canvas.style.cursor = '';
+      if (action === 'start') {
+        proceedAfterPreRaceMenus(true);
+      } else if (action === 'options') {
+        openOptions(false);
+      } else if (action === 'carSelect') {
+        openCarSelect(false);
+      }
+    },
+    isSfxEnabled: () => sfxEnabled,
+  });
 
   carSelectScreen = bezel
     ? createCarSelectScreen(bezel, initialPaint.id, {
@@ -770,15 +765,13 @@ async function bootstrap(): Promise<void> {
       )
     : null;
 
-  // Coming back from Spotify sign-in, finish token exchange directly; otherwise open the Main Menu after splash
+  // Coming back from Spotify sign-in, finish token exchange directly; otherwise open the PixiJS dashboard Main Menu
   if (new URLSearchParams(location.search).has('code')) {
     state.phase = 'connect';
     connectScreen?.setNote('SIGNING IN…');
     connectScreen?.show();
-  } else if (menuScreen) {
-    openMainMenu();
   } else {
-    openStartScreen(false);
+    openMainMenu();
   }
   void spotifyReady.then(() => {
     if (sfxEnabled && spotifyReadyToPick() && localStorage.getItem('beatRacer.music') === null) {
@@ -930,12 +923,7 @@ async function bootstrap(): Promise<void> {
     },
     onRestart: () => {
       if (state.phase === 'menu') {
-        menuScreen?.confirm();
-        return;
-      }
-      if (state.phase === 'mapPreview') {
-        state.startScreen = null;
-        proceedAfterPreRaceMenus(true);
+        menuController.confirm();
         return;
       }
       if (state.startScreen) {
@@ -963,8 +951,9 @@ async function bootstrap(): Promise<void> {
     },
     onMenu: (direction) => {
       if (state.phase === 'menu') {
-        if (direction === 'up' || direction === 'left') menuScreen?.move(-1);
-        else menuScreen?.move(1);
+        if (direction === 'up' || direction === 'left') menuController.move(-1);
+        else menuController.move(1);
+        state.menuIndex = menuController.index;
         return;
       }
       if (state.phase === 'options') {
@@ -984,15 +973,11 @@ async function bootstrap(): Promise<void> {
       else musicSelect.switchSource(direction === 'up' ? -1 : 1);
     },
     onMenuToggle: () => {
-      if (state.phase === 'menu') menuScreen?.confirm();
+      if (state.phase === 'menu') menuController.confirm();
       else if (state.phase === 'options') optionsScreen?.toggleSelected();
       else if (state.phase === 'carSelect') carSelectScreen?.confirm();
     },
     onBack: () => {
-      if (state.phase === 'mapPreview') {
-        openMainMenu();
-        return;
-      }
       // B / Esc on the start screen: back to the music list (Spotify songs), or back to main menu
       if (state.startScreen && pendingSong) {
         pendingSong = null;
@@ -1047,7 +1032,6 @@ async function bootstrap(): Promise<void> {
       q.manual ||
       document.hidden ||
       state.phase === 'menu' ||
-      state.phase === 'mapPreview' ||
       state.phase === 'connect' ||
       state.phase === 'options' ||
       state.phase === 'carSelect'
@@ -1100,7 +1084,6 @@ async function bootstrap(): Promise<void> {
     padUi?.force(state.phase === 'connect', document.querySelector<HTMLElement>('.connect-primary:not(:disabled)'));
     input.pollGamepads(
       state.phase === 'menu' ||
-        state.phase === 'mapPreview' ||
         state.phase === 'select' ||
         state.phase === 'options' ||
         state.phase === 'carSelect' ||
@@ -1113,7 +1096,6 @@ async function bootstrap(): Promise<void> {
     if (
       state.autopilot &&
       state.phase !== 'menu' &&
-      state.phase !== 'mapPreview' &&
       state.phase !== 'select' &&
       state.phase !== 'connect' &&
       state.phase !== 'options' &&
@@ -1581,7 +1563,6 @@ function resetToGrid(state: GameState, headless = false): void {
 function updateSky(state: GameState, track: Track, dt: number): void {
   if (
     state.phase === 'menu' ||
-    state.phase === 'mapPreview' ||
     state.phase === 'options' ||
     state.phase === 'carSelect' ||
     state.phase === 'connect' ||
@@ -1893,7 +1874,6 @@ function stepSimulation(
     state.phase === 'select' ||
     state.phase === 'connect' ||
     state.phase === 'menu' ||
-    state.phase === 'mapPreview' ||
     state.phase === 'options' ||
     state.phase === 'carSelect'
   ) {

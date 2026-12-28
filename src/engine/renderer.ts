@@ -16,10 +16,17 @@ import { progressOf } from './traffic'
 import { formatParDelta, parDelta, parFor } from './par'
 import { MAP_CROP, SATNAV, createSatnavFrame, routeMapFor } from './routeMap'
 import musicSelectDeckUrl from '../assets/musicSelectDeck.webp'
-import musicSelectBgUrl from '../assets/musicSelectBg.webp'
-import routePreviewBgUrl from '../assets/routePreviewBg.webp'
+import optionsBgUrl from '../assets/optionsBg.webp'
+import mainMenuDashUrl from '../assets/mainMenuDash.webp'
 import flagGirlSheetUrl from '../assets/flagGirlSheet.webp'
 import cockpitPipSheetUrl from '../assets/cockpitPipSheet.webp'
+import {
+  MAIN_MENU_ITEMS,
+  MENU_DASH_H,
+  MENU_DASH_W,
+  MENU_DASH_Y,
+  mainMenuItemRect,
+} from '../menuScreen'
 import { backdropForZoneName, type BackdropId } from '../assets/backdrops'
 import { CAR_CANVAS_HEIGHT, CAR_CANVAS_WIDTH, PLAYER_MAX_YAW_RAD, yawToFrameIndex } from '../assets/carSprite'
 import { sampleCrashFrames } from '../assets/ferrariCrashSprite'
@@ -115,6 +122,23 @@ export function renderFrame(
   state: GameState,
   sprites: SpriteAtlas,
 ): void {
+  // Single locked cockpit backdrop shared identically across every menu & pre-race screen
+  if (
+    state.phase === 'menu' ||
+    state.phase === 'options' ||
+    state.phase === 'carSelect' ||
+    state.phase === 'connect' ||
+    (state.phase === 'select' && state.select)
+  ) {
+    ctx.setScreenFx(0, SCREEN_HEIGHT * 0.5, 0)
+    drawCommonMenuBg(ctx)
+    if (state.phase === 'menu') {
+      renderMainMenu(ctx, state)
+    } else if (state.phase === 'select' && state.select) {
+      renderMusicSelect(ctx, state.select, state)
+    }
+    return
+  }
   const route = track.routes[state.routeId]
   const segments = route.segments
   const baseIndex =
@@ -544,17 +568,7 @@ export function renderFrame(
   renderDriftCallout(ctx, state)
 
   // 6. Retro Arcade HUD (hidden on full-screen menus & route preview), minimap, race overlays
-  if (state.phase === 'select' && state.select) {
-    renderMusicSelect(ctx, state.select, state)
-    return
-  }
-  const hideRaceHud =
-    state.phase === 'menu' ||
-    state.phase === 'mapPreview' ||
-    state.phase === 'options' ||
-    state.phase === 'carSelect' ||
-    state.phase === 'connect' ||
-    Boolean(state.startScreen)
+  const hideRaceHud = Boolean(state.startScreen)
   if (!hideRaceHud) {
     renderHud(ctx, state, track, baseSegment.zoneName, (track.depth[state.routeId] ?? 0) + 1)
     renderMusicCard(ctx, state)
@@ -575,14 +589,215 @@ export function renderFrame(
   renderStartScreen(ctx, state, track, sprites)
 }
 
-// Eagerly preload bespoke screen backgrounds & animated starting-grid bikini flag girl
-const musicSelectBgImg = new Image()
-musicSelectBgImg.decoding = 'async'
-musicSelectBgImg.src = musicSelectBgUrl
+// Eagerly preload the single shared cockpit menu background & PS2 dashboard hardware frame
+const commonMenuBgImg = new Image()
+commonMenuBgImg.decoding = 'async'
+commonMenuBgImg.src = optionsBgUrl
 
-const routePreviewBgImg = new Image()
-routePreviewBgImg.decoding = 'async'
-routePreviewBgImg.src = routePreviewBgUrl
+const mainMenuDashImg = new Image()
+mainMenuDashImg.decoding = 'async'
+mainMenuDashImg.src = mainMenuDashUrl
+
+const COMMON_MENU_BG_STOPS: ReadonlyArray<readonly [number, string]> = [
+  [0, '#0f121e'],
+  [0.32, '#4d3056'],
+  [0.68, '#232036'],
+  [1, '#101119'],
+]
+
+/**
+ * Draws the single unified Ferrari cockpit twilight backdrop shared across Main Menu,
+ * Settings, Car Select, Connect Spotify, Track Select, and Route Map (pixel-identical to CSS).
+ */
+function drawCommonMenuBg(ctx: DrawContext): void {
+  if (commonMenuBgImg.complete && commonMenuBgImg.naturalWidth > 0) {
+    drawContained16x9Bg(ctx, commonMenuBgImg, COMMON_MENU_BG_STOPS)
+  } else {
+    const grad = ctx.createLinearGradient(0, 0, 0, SCREEN_HEIGHT)
+    for (const [offset, color] of COMMON_MENU_BG_STOPS) grad.addColorStop(offset, color)
+    ctx.fillStyle = grad
+    ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+  }
+  const cx = SCREEN_WIDTH * 0.5
+  const cy = SCREEN_HEIGHT * 0.52
+  const vig = ctx.createRadialGradient(cx, cy, 90, cx, cy, Math.max(SCREEN_WIDTH, SCREEN_HEIGHT) * 0.62)
+  vig.addColorStop(0, 'rgba(8, 5, 18, 0.25)')
+  vig.addColorStop(1, 'rgba(6, 4, 14, 0.62)')
+  ctx.fillStyle = vig
+  ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+}
+
+let menuRowsCanvas: HTMLCanvasElement | null = null
+let menuRowsCtx: CanvasRenderingContext2D | null = null
+let menuRowsLastSel = -1
+
+/**
+ * Main Menu rendered natively in PixiJS in the exact same brushed-gunmetal / carbon-fiber
+ * Ferrari dashboard hardware style as Settings (optionsDash.webp) & Track Select (musicSelectDeck.webp):
+ * - Same 16:9 twilight Miami cockpit backdrop (optionsBg.webp) over a matching dusk gradient
+ * - Brushed gunmetal & stitched leather console (mainMenuDash.webp) with the exact chrome
+ *   BEAT RACER logo from the loading screen recessed inside the cyan-bracketed VFD header
+ * - 4 tactile machined dashboard rows (START, VIEW MAP, OPTIONS, CAR SELECT) with warm
+ *   amber-gold selection bracket & teal-cyan LED indicator matching optionsScreen.ts
+ */
+function renderMainMenu(ctx: GpuContext, state: GameState): void {
+  const t = state.time
+  const dashX = Math.round((SCREEN_WIDTH - MENU_DASH_W) / 2)
+  const dashY = MENU_DASH_Y
+
+  // 1. Grounded drop shadow + brushed gunmetal / carbon-fiber main menu dashboard console
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.48)'
+  ctx.fillRect(dashX + 26, dashY + 26, MENU_DASH_W - 52, MENU_DASH_H - 18)
+  if (mainMenuDashImg.complete && mainMenuDashImg.naturalWidth > 0) {
+    ctx.drawImage(mainMenuDashImg, dashX, dashY, MENU_DASH_W, MENU_DASH_H)
+  }
+
+  // Subtle animated shimmer glints on the chrome BEAT RACER logo's B and R (matching loadingScreen.ts)
+  const glintA = 0.25 + 0.5 * Math.max(0, Math.sin(t * 3.2))
+  const glintB = 0.25 + 0.5 * Math.max(0, Math.sin(t * 3.2 + 1.8))
+  for (const [ox, oy, alpha] of [
+    [224, 52, glintA],
+    [535, 52, glintB],
+  ] as const) {
+    ctx.fillStyle = `rgba(255, 255, 255, ${(alpha * 0.72).toFixed(3)})`
+    const r = Math.round(4 + alpha * 6)
+    ctx.fillRect(dashX + ox - 0.5, dashY + oy - r, 1.5, r * 2)
+    ctx.fillRect(dashX + ox - r, dashY + oy - 0.5, r * 2, 1.5)
+  }
+
+  // 3. 4 tactile PS2 dashboard rows inside the recessed carbon-fiber center bay
+  const bayW = 504
+  const bayH = 235
+  const bayX = dashX + 128
+  const bayY = dashY + 119
+
+  if (!menuRowsCanvas) {
+    menuRowsCanvas = document.createElement('canvas')
+    menuRowsCanvas.width = bayW
+    menuRowsCanvas.height = bayH
+    menuRowsCtx = menuRowsCanvas.getContext('2d')
+    menuRowsLastSel = -1
+  }
+
+  if (menuRowsCanvas && menuRowsCtx && menuRowsLastSel !== state.menuIndex) {
+    menuRowsLastSel = state.menuIndex
+    const g = menuRowsCtx
+    g.clearRect(0, 0, bayW, bayH)
+
+    const roundBox = (x: number, y: number, w: number, h: number, rad: number): void => {
+      g.beginPath()
+      g.moveTo(x + rad, y)
+      g.lineTo(x + w - rad, y)
+      g.quadraticCurveTo(x + w, y, x + w, y + rad)
+      g.lineTo(x + w, y + h - rad)
+      g.quadraticCurveTo(x + w, y + h, x + w - rad, y + h)
+      g.lineTo(x + rad, y + h)
+      g.quadraticCurveTo(x, y + h, x, y + h - rad)
+      g.lineTo(x, y + rad)
+      g.quadraticCurveTo(x, y, x + rad, y)
+      g.closePath()
+    }
+
+    for (let i = 0; i < MAIN_MENU_ITEMS.length; i++) {
+      const worldR = mainMenuItemRect(i, SCREEN_WIDTH)
+      const rx = worldR.x - bayX
+      const ry = worldR.y - bayY
+      const rw = worldR.w
+      const rh = worldR.h
+      const sel = i === state.menuIndex
+
+      // Brushed gunmetal plate background (exact palette match to .opt-row in style.css)
+      const plateGrad = g.createLinearGradient(0, ry, 0, ry + rh)
+      if (sel) {
+        plateGrad.addColorStop(0, 'rgba(34, 42, 56, 0.96)')
+        plateGrad.addColorStop(1, 'rgba(18, 22, 30, 0.98)')
+      } else {
+        plateGrad.addColorStop(0, 'rgba(22, 26, 34, 0.90)')
+        plateGrad.addColorStop(1, 'rgba(14, 17, 23, 0.94)')
+      }
+      g.save()
+      if (sel) {
+        g.shadowColor = 'rgba(255, 200, 60, 0.28)'
+        g.shadowBlur = 10
+      }
+      roundBox(rx, ry, rw, rh, 6)
+      g.fillStyle = plateGrad
+      g.fill()
+      g.shadowBlur = 0
+
+      // Top metallic specular edge + border
+      g.lineWidth = sel ? 1.6 : 1
+      g.strokeStyle = sel ? 'rgba(255, 214, 72, 0.72)' : 'rgba(110, 124, 144, 0.28)'
+      g.stroke()
+
+      g.fillStyle = 'rgba(255, 255, 255, 0.06)'
+      g.fillRect(rx + 6, ry + 1, rw - 12, 1)
+
+      // Selected amber-gold left arrow ▶ + C-bracket [ (identical to optionsScreen.ts)
+      if (sel) {
+        g.fillStyle = '#ffd84a'
+        g.shadowColor = 'rgba(255, 210, 60, 0.85)'
+        g.shadowBlur = 8
+        g.font = 'bold 16px ui-monospace, Menlo, Consolas, monospace'
+        g.textAlign = 'left'
+        g.textBaseline = 'middle'
+        g.fillText('▶', rx + 12, ry + rh / 2 + 1)
+
+        // Left amber bracket
+        const bx = rx + 31
+        const by0 = ry + 7
+        const by1 = ry + rh - 7
+        g.strokeStyle = '#ffd84a'
+        g.lineWidth = 2.6
+        g.beginPath()
+        g.moveTo(bx + 7, by0)
+        g.lineTo(bx, by0)
+        g.lineTo(bx, by1)
+        g.lineTo(bx + 7, by1)
+        g.stroke()
+        g.shadowBlur = 0
+      }
+
+      // Crisp automotive uppercase title
+      g.font = '800 20px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace'
+      g.textAlign = 'left'
+      g.textBaseline = 'middle'
+      g.fillStyle = sel ? '#ffffff' : '#d8e3f2'
+      g.shadowColor = sel ? 'rgba(68, 246, 232, 0.45)' : 'rgba(0, 0, 0, 0.85)'
+      g.shadowBlur = sel ? 8 : 3
+      g.fillText(MAIN_MENU_ITEMS[i].label, rx + 48, ry + rh / 2 + 1)
+      g.shadowBlur = 0
+
+      // Right-hand tactile illuminated status LED (cyan/emerald when selected, dim amber when idle)
+      const ledW = 42
+      const ledH = 16
+      const lx = rx + rw - ledW - 14
+      const ly = ry + Math.round((rh - ledH) / 2)
+      roundBox(lx, ly, ledW, ledH, 3)
+      g.fillStyle = '#0c1016'
+      g.fill()
+      g.lineWidth = 1.2
+      g.strokeStyle = sel ? 'rgba(100, 255, 224, 0.55)' : '#485260'
+      g.stroke()
+
+      const barW = sel ? 26 : 10
+      g.fillStyle = sel ? '#54f6e8' : '#7a5426'
+      if (sel) {
+        g.shadowColor = '#34f5c5'
+        g.shadowBlur = 9
+      }
+      g.fillRect(lx + 4, ly + 4, barW, ledH - 8)
+      g.shadowBlur = 0
+
+      g.restore()
+    }
+    canvasChanged(menuRowsCanvas)
+  }
+
+  if (menuRowsCanvas) {
+    ctx.drawImage(menuRowsCanvas, bayX, bayY, bayW, bayH)
+  }
+}
 
 const flagGirlImg = new Image()
 flagGirlImg.decoding = 'async'
@@ -714,23 +929,11 @@ function renderStartScreen(ctx: DrawContext, state: GameState, track: Track, spr
   const my = sy + barH + Math.round((sc.h - barH - mh) / 2)
 
   ctx.save()
-  // Fill full edge-to-edge backdrop behind the satnav on ultrawide screens or while sliding in/out
+  // Fade the common cockpit backdrop behind the satnav on ultrawide or slide-in/out
   const bgAlpha = screen ? inT : Math.max(0, 1 - outT * 1.9)
   if (bgAlpha > 0.01 && (SCREEN_WIDTH > SATNAV.w || inT < 0.99 || launching)) {
     ctx.globalAlpha = bgAlpha
-    if (routePreviewBgImg.complete && routePreviewBgImg.naturalWidth > 0) {
-      drawContained16x9Bg(ctx, routePreviewBgImg, [
-        [0, '#3e3372'],
-        [0.28, '#5f3d68'],
-        [0.6, '#293645'],
-        [1, '#1d263f'],
-      ])
-      ctx.fillStyle = 'rgba(6, 3, 16, 0.28)'
-      ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
-    } else {
-      ctx.fillStyle = 'rgba(6, 3, 16, 0.55)'
-      ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
-    }
+    drawCommonMenuBg(ctx)
   }
   ctx.globalAlpha = alpha
   // The satnav screen: the map's own night sky, then the full-size course
@@ -790,26 +993,18 @@ function renderStartScreen(ctx: DrawContext, state: GameState, track: Track, spr
   ctx.restore()
 
   if (screen) {
-    // Bottom CTA pill tucked cleanly at the lower edge inside the full-screen GPS LCD
+    // PRESS START pill tucked cleanly at the lower edge inside the full-screen GPS LCD
     const y = sy + sc.h - 36
-    const isMapMode = screen.mode === 'map'
-    const label = isMapMode
-      ? state.touchControls
-        ? 'TAP TO RETURN TO MENU'
-        : 'ESC / B MENU  ·  ENTER / A START'
-      : state.touchControls
-        ? 'TAP TO START'
-        : 'PRESS A OR ENTER TO START'
-    const scale = isMapMode && !state.touchControls ? 0.88 : 1.05
+    const label = state.touchControls ? 'TAP TO START' : 'PRESS A OR ENTER TO START'
     const on = Math.floor(t * 3.2) % 2 === 0
-    const w = measureArcadeText(label, scale)
+    const w = measureArcadeText(label, 1.05)
     ctx.globalAlpha = inT
     ctx.fillStyle = 'rgba(8, 4, 22, 0.86)'
     ctx.fillRect(SCREEN_WIDTH / 2 - w / 2 - 62, y - 9, w + 124, 34)
     ctx.fillStyle = 'rgba(44, 246, 255, 0.55)'
     ctx.fillRect(SCREEN_WIDTH / 2 - w / 2 - 62, y - 9, w + 124, 1)
     ctx.fillRect(SCREEN_WIDTH / 2 - w / 2 - 62, y + 24, w + 124, 1)
-    if (on || t < START_IN) drawArcadeText(ctx, label, SCREEN_WIDTH / 2, y, Math.floor(t * 1.6) % 2 === 0 ? 'gold' : 'pink', scale, 'center')
+    if (on || t < START_IN) drawArcadeText(ctx, label, SCREEN_WIDTH / 2, y, Math.floor(t * 1.6) % 2 === 0 ? 'gold' : 'pink', 1.05, 'center')
     const slide = (t * 40) % 24
     drawArcadeText(ctx, '▶▶', SCREEN_WIDTH / 2 - w / 2 - 48 + slide * 0.5, y, 'cyan', 0.85, 'left')
     drawArcadeText(ctx, '◀◀', SCREEN_WIDTH / 2 + w / 2 + 48 - slide * 0.5, y, 'cyan', 0.85, 'right')
@@ -2093,7 +2288,6 @@ function renderHeadlights(
     night < 0.02 ||
     state.phase === 'select' ||
     state.phase === 'menu' ||
-    state.phase === 'mapPreview' ||
     state.phase === 'options' ||
     state.phase === 'carSelect'
   )
@@ -4600,26 +4794,7 @@ function renderMusicSelect(
   const mono = (size: number): string =>
     `bold ${size}px ui-monospace, Menlo, Consolas, monospace`
 
-  // Bespoke 16-bit Miami twilight neon-bay background framing the 80s car-stereo head unit
-  if (musicSelectBgImg.complete && musicSelectBgImg.naturalWidth > 0) {
-    drawContained16x9Bg(ctx, musicSelectBgImg, [
-      [0, '#13113a'],
-      [0.3, '#5f1c7e'],
-      [0.64, '#2c2243'],
-      [1, '#161528'],
-    ])
-    const glow = ctx.createRadialGradient(cx, py + ph * 0.5, 110, cx, py + ph * 0.5, 520)
-    glow.addColorStop(0, `rgba(44, 246, 255, ${(0.08 + state.beatPulse * 0.08).toFixed(3)})`)
-    glow.addColorStop(0.55, 'rgba(10, 4, 24, 0.25)')
-    glow.addColorStop(1, 'rgba(4, 2, 14, 0.58)')
-    ctx.fillStyle = glow
-    ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
-  } else {
-    ctx.fillStyle = 'rgba(8, 4, 20, 0.72)'
-    ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
-  }
-
-  // Drop shadow + car-stereo dashboard head unit
+  // Common cockpit backdrop is already drawn by renderFrame; draw drop shadow + head unit directly
   ctx.fillStyle = 'rgba(0, 0, 0, 0.52)'
   ctx.fillRect(px + 6, py + 8, pw, ph)
   if (musicDeckImg.complete && musicDeckImg.naturalWidth > 0) {

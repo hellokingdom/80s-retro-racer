@@ -1,7 +1,5 @@
-import musicSelectBgUrl from '../assets/musicSelectBg.webp';
-
 /**
- * CONNECT SPOTIFY screen, shown over the game screen before music select when Spotify
+ * CONNECT SPOTIFY screen, shown over the shared cockpit backdrop before music select when Spotify
  * isn't signed in yet (or needs the newer permissions). Connect, or race without music.
  */
 export interface ConnectScreen {
@@ -29,7 +27,6 @@ export function createConnectScreen(
   panel.hidden = true;
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-label', 'Connect Spotify');
-  panel.style.setProperty('--connect-bg', `url("${musicSelectBgUrl}")`);
 
   panel.appendChild(el('h2', 'connect-title', 'BEAT RACER'));
   panel.appendChild(el('p', 'connect-text', 'CONNECT SPOTIFY TO RACE TO YOUR OWN MUSIC'));

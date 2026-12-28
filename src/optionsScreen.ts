@@ -1,5 +1,4 @@
 import optionsDashUrl from './assets/optionsDash.webp';
-import optionsBgUrl from './assets/optionsBg.webp';
 
 export type OptionId = 'fullscreen' | 'touchControls' | 'music' | 'sfx' | 'crt';
 
@@ -67,12 +66,6 @@ export function createOptionsScreen(
   overlay.hidden = true;
   overlay.setAttribute('role', 'dialog');
   overlay.setAttribute('aria-label', 'Game Options');
-
-  const screenBg = el('img', 'options-screen-bg');
-  screenBg.src = optionsBgUrl;
-  screenBg.alt = '';
-  screenBg.draggable = false;
-  overlay.appendChild(screenBg);
 
   const dash = el('div', 'options-dash');
   const bg = el('img', 'options-dash-bg');

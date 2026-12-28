@@ -1,18 +1,59 @@
-import loadingScreenUrl from './assets/loadingScreen.webp';
-import type { PlayerCarPaint } from './assets/carSprite';
+import { SCREEN_HEIGHT, SCREEN_WIDTH } from './engine/constants';
 
-export type MainMenuAction = 'start' | 'map' | 'options' | 'carSelect';
+export type MainMenuAction = 'start' | 'options' | 'carSelect';
 
-export interface MainMenuScreen {
-  show: () => void;
-  hide: () => void;
-  isOpen: () => boolean;
-  move: (delta: -1 | 1) => void;
-  confirm: () => void;
-  setActivePaint: (paint: PlayerCarPaint) => void;
+export const MAIN_MENU_ITEMS: ReadonlyArray<{ id: MainMenuAction; label: string }> = [
+  { id: 'start', label: 'START' },
+  { id: 'options', label: 'OPTIONS' },
+  { id: 'carSelect', label: 'CAR SELECT' },
+];
+
+/** Dimensions & placement of mainMenuDash.webp (760×401) centered in the 540px-tall viewport */
+export const MENU_DASH_W = 760;
+export const MENU_DASH_H = 401;
+export const MENU_DASH_Y = 74;
+
+/** Inner recessed carbon-fiber screen bay of mainMenuDash.webp: 3 tactile dashboard rows */
+export const MENU_BTN_W = 472;
+export const MENU_BTN_H = 54;
+export const MENU_BTN_GAP = 14;
+export const MENU_LIST_TOP = MENU_DASH_Y + 141;
+
+export interface MenuRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
-/** Tiny WebAudio retro arcade menu chime (respects SFX toggle) */
+/** Exact logical PixiJS rect for menu row `index` inside the dashboard's carbon-fiber bay */
+export function mainMenuItemRect(index: number, screenWidth = SCREEN_WIDTH): MenuRect {
+  return {
+    x: Math.round((screenWidth - MENU_BTN_W) / 2),
+    y: MENU_LIST_TOP + index * (MENU_BTN_H + MENU_BTN_GAP),
+    w: MENU_BTN_W,
+    h: MENU_BTN_H,
+  };
+}
+
+/** Hit-tests a client pointer event against the 4 dashboard rows inside mainMenuDash */
+export function hitTestMainMenu(
+  canvas: HTMLCanvasElement,
+  clientX: number,
+  clientY: number,
+): number {
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return -1;
+  const gx = ((clientX - rect.left) / rect.width) * SCREEN_WIDTH;
+  const gy = ((clientY - rect.top) / rect.height) * SCREEN_HEIGHT;
+  for (let i = 0; i < MAIN_MENU_ITEMS.length; i++) {
+    const r = mainMenuItemRect(i, SCREEN_WIDTH);
+    if (gx >= r.x && gx <= r.x + r.w && gy >= r.y && gy <= r.y + r.h) return i;
+  }
+  return -1;
+}
+
+/** Tiny WebAudio retro dashboard click / confirm sound (matches optionsScreen.ts) */
 let menuAudio: AudioContext | null = null;
 function playMenuTone(freq: number, endFreq: number, duration: number, gain = 0.075): void {
   try {
@@ -39,164 +80,46 @@ function playMenuTone(freq: number, endFreq: number, duration: number, gain = 0.
   }
 }
 
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
+export interface MainMenuController {
+  readonly index: number;
+  setIndex: (idx: number, playSound?: boolean) => void;
+  move: (delta: -1 | 1) => void;
+  confirm: () => void;
 }
-
-function rgbStr(rgb: readonly [number, number, number]): string {
-  return `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
-}
-
-interface MenuItemSpec {
-  id: MainMenuAction;
-  label: string;
-  hint: string;
-  primary?: boolean;
-}
-
-const MENU_ITEMS: readonly MenuItemSpec[] = [
-  { id: 'start', label: 'START', hint: 'HIT THE COASTLINE', primary: true },
-  { id: 'map', label: 'VIEW MAP', hint: '15 ROUTES · 8 FINISHES' },
-  { id: 'options', label: 'OPTIONS', hint: 'DISPLAY · AUDIO · CRT' },
-  { id: 'carSelect', label: 'CAR SELECT', hint: 'MIAMI GARAGE' },
-];
 
 /**
- * 80s arcade title menu shown right after the splash screen:
- * START, VIEW MAP, OPTIONS, and CAR SELECT. Scales cleanly in 16:9 (`var(--u)`)
- * with a matching synthwave gradient behind any ultrawide overflow.
+ * Pure PixiJS Main Menu controller (no DOM overlay): tracks selected dashboard row,
+ * plays tactile click/confirm tones, and dispatches START / OPTIONS / CAR SELECT.
  */
-export function createMainMenuScreen(
-  parent: Element,
-  initialPaint: PlayerCarPaint,
-  actions: {
-    onSelect: (action: MainMenuAction) => void;
-    isSfxEnabled: () => boolean;
-  },
-): MainMenuScreen {
-  const overlay = el('div', 'menu-overlay');
-  overlay.hidden = true;
-  overlay.setAttribute('role', 'dialog');
-  overlay.setAttribute('aria-label', 'Main Menu');
-
-  const bgImg = el('img', 'menu-screen-bg');
-  bgImg.src = loadingScreenUrl;
-  bgImg.alt = '';
-  bgImg.draggable = false;
-  overlay.appendChild(bgImg);
-
-  const frame = el('div', 'menu-frame');
-
-  const header = el('header', 'menu-header');
-  header.append(
-    el('div', 'menu-kicker', '80s ARCADE OUTRUN  ·  MIAMI EDITION'),
-    el('h1', 'menu-logo', 'BEAT RACER'),
-  );
-  frame.appendChild(header);
-
-  const nav = el('nav', 'menu-list');
-  nav.setAttribute('aria-label', 'Main Menu Choices');
-
+export function createMainMenuController(actions: {
+  onSelect: (action: MainMenuAction) => void;
+  isSfxEnabled: () => boolean;
+}): MainMenuController {
   let selected = 0;
-  let carChip: HTMLElement | null = null;
-  let carLabel: HTMLElement | null = null;
-
   const sound = (kind: 'move' | 'confirm'): void => {
     if (!actions.isSfxEnabled()) return;
-    if (kind === 'move') playMenuTone(500, 660, 0.048, 0.055);
-    else playMenuTone(523, 1046, 0.13, 0.085);
+    if (kind === 'move') playMenuTone(520, 620, 0.045, 0.05);
+    else playMenuTone(523, 1046, 0.12, 0.08);
   };
-
-  const buttons: HTMLButtonElement[] = MENU_ITEMS.map((item, idx) => {
-    const btn = el('button', `menu-item${item.primary ? ' is-primary' : ''}`);
-    btn.type = 'button';
-
-    const arrow = el('span', 'menu-arrow', '▶');
-    const textCol = el('span', 'menu-item-label', item.label);
-    const meta = el('span', 'menu-item-meta');
-
-    if (item.id === 'carSelect') {
-      carChip = el('span', 'menu-car-chip');
-      carLabel = el('span', 'menu-item-hint', initialPaint.name);
-      meta.append(carChip, carLabel);
-    } else {
-      meta.append(el('span', 'menu-item-hint', item.hint));
-    }
-
-    btn.append(arrow, textCol, meta);
-
-    btn.addEventListener('pointerenter', () => {
-      if (selected !== idx) {
-        selected = idx;
-        sync();
-      }
-    });
-    btn.addEventListener('click', (e) => {
-      e.preventDefault();
-      selected = idx;
-      sync();
-      sound('confirm');
-      btn.blur();
-      actions.onSelect(item.id);
-    });
-
-    nav.appendChild(btn);
-    return btn;
-  });
-
-  frame.appendChild(nav);
-
-  const footer = el(
-    'p',
-    'menu-footer-hint',
-    '↑ ↓ SELECT   ·   ENTER / A CONFIRM   ·   TAP ANY ITEM',
-  );
-  frame.appendChild(footer);
-
-  overlay.appendChild(frame);
-  parent.appendChild(overlay);
-
-  const applyPaintBadge = (paint: PlayerCarPaint): void => {
-    if (carChip) {
-      carChip.style.background = `linear-gradient(145deg, ${rgbStr(paint.highlight)} 0%, ${rgbStr(paint.mid)} 50%, ${rgbStr(paint.shadow)} 100%)`;
-      carChip.style.boxShadow = `0 0 8px ${rgbStr(paint.mid)}`;
-    }
-    if (carLabel) carLabel.textContent = paint.name;
-  };
-  applyPaintBadge(initialPaint);
-
-  const sync = (): void => {
-    buttons.forEach((btn, idx) => {
-      btn.classList.toggle('is-selected', idx === selected);
-    });
-  };
-  sync();
 
   return {
-    show: () => {
-      sync();
-      overlay.hidden = false;
+    get index(): number {
+      return selected;
     },
-    hide: () => {
-      overlay.hidden = true;
+    setIndex: (idx, playSound = false) => {
+      const next = ((idx % MAIN_MENU_ITEMS.length) + MAIN_MENU_ITEMS.length) % MAIN_MENU_ITEMS.length;
+      if (next !== selected) {
+        selected = next;
+        if (playSound) sound('move');
+      }
     },
-    isOpen: () => !overlay.hidden,
     move: (delta) => {
-      selected = (selected + delta + buttons.length) % buttons.length;
-      sync();
+      selected = (selected + delta + MAIN_MENU_ITEMS.length) % MAIN_MENU_ITEMS.length;
       sound('move');
     },
     confirm: () => {
       sound('confirm');
-      actions.onSelect(MENU_ITEMS[selected].id);
+      actions.onSelect(MAIN_MENU_ITEMS[selected].id);
     },
-    setActivePaint: applyPaintBadge,
   };
 }
