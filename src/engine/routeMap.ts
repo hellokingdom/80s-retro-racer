@@ -1,4 +1,5 @@
-import { drawArcadeText, type HudPalette } from './arcadeHud';
+import { drawArcadeText, measureArcadeText, type HudPalette } from './arcadeHud';
+import { PAL, TRIM_PINK, drawPanel, tinyText, tinyTextWidth } from '../pixelUi';
 import { BASE_SCREEN_WIDTH, SCREEN_HEIGHT } from './constants';
 import { ALL_ROUTES, ROUTE_NAMES, ROUTE_TREE, choicesTo, roadDifficulty } from './route';
 import { allZoneIds, zoneInfo } from './track';
@@ -184,12 +185,20 @@ function icon(ctx: CanvasRenderingContext2D, sprites: SpriteAtlas, kind: Roadsid
 
 /** A label plate: dark backing, arcade text */
 function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, palette: HudPalette, scale: number, dim = false): void {
-  const w = Math.round(text.length * 12.5 * scale) + 10;
-  const h = Math.round(20 * scale) + 6;
+  // Snapped to the 2px art-pixel grid the map is drawn on; small labels use the tiny font
+  const tiny = scale < 1;
+  const textW = tiny ? tinyTextWidth(text) * 2 : measureArcadeText(text, scale);
+  const w = Math.round((textW + (tiny ? 8 : 10)) / 2) * 2;
+  const h = tiny ? 18 : Math.round((18 * scale + 6) / 2) * 2;
+  const left = Math.round((x - w / 2) / 2) * 2;
+  const top = Math.round((y - 4) / 2) * 2;
   ctx.globalAlpha = dim ? 0.45 : 1;
-  ctx.fillStyle = 'rgba(10, 6, 24, 0.78)';
-  ctx.fillRect(Math.round(x - w / 2), Math.round(y - 3), w, h);
-  drawArcadeText(ctx, text, x, y, palette, scale, 'center');
+  ctx.fillStyle = PAL.ink;
+  ctx.fillRect(left, top, w, h);
+  ctx.fillStyle = 'rgba(43, 23, 87, 0.9)';
+  ctx.fillRect(left + 2, top + 2, w - 4, h - 4);
+  if (tiny) tinyText(ctx, text, left + w / 2, top + 4, palette, 'center');
+  else drawArcadeText(ctx, text, left + w / 2, top + 4, palette, scale, 'center');
   ctx.globalAlpha = 1;
 }
 
@@ -233,7 +242,14 @@ export function createRouteMap(track: Track, sprites: SpriteAtlas, highlight?: R
   const canvas = document.createElement('canvas');
   canvas.width = BASE_SCREEN_WIDTH;
   canvas.height = SCREEN_HEIGHT;
-  const ctx = canvas.getContext('2d')!;
+  const out = canvas.getContext('2d')!;
+  // The roads and scenery are drawn at half size and blown back up, so the map has the same
+  // chunky 2px pixels as the other menu screens; the labels go on top at full size
+  const lo = document.createElement('canvas');
+  lo.width = BASE_SCREEN_WIDTH / 2;
+  lo.height = SCREEN_HEIGHT / 2;
+  const ctx = lo.getContext('2d')!;
+  ctx.scale(0.5, 0.5);
   ctx.imageSmoothingEnabled = false;
   backdrop(ctx);
 
@@ -312,37 +328,40 @@ export function createRouteMap(track: Track, sprites: SpriteAtlas, highlight?: R
     ctx.globalAlpha = 1;
   }
 
+  out.imageSmoothingEnabled = false;
+  out.drawImage(lo, 0, 0, BASE_SCREEN_WIDTH, SCREEN_HEIGHT);
+
   // Labels on top: road names, EASY / HARD on each junction, GOAL at the finishes
   for (const id of order) {
     const d = depth(id);
     const v = lane[id];
     const lit = onPath(id);
     const mid = iso(d * STAGE + STAGE * (d === 0 ? 0.5 : 0.62), v);
-    label(ctx, ROUTE_NAMES[id], mid[0], mid[1] + 14, lit ? 'white' : 'dim', 0.6, !lit);
+    label(out, ROUTE_NAMES[id], mid[0], mid[1] + 14, lit ? 'white' : 'dim', 0.5, !lit);
     if (d > 0) {
       const easy = roadDifficulty(id) < 0;
       const j = iso(d * STAGE + STAGE * JUNCTION * 0.55, (lane[parentOf(id)!] + v) / 2);
-      label(ctx, easy ? 'EASY' : 'HARD', j[0], j[1] - 6, easy ? 'green' : 'red', 0.5, !lit);
+      label(out, easy ? 'EASY' : 'HARD', j[0], j[1] - 6, easy ? 'green' : 'red', 0.5, !lit);
     }
     if (isFinish(id)) {
       const g = iso((d + 1) * STAGE + 12, v);
-      label(ctx, 'GOAL', g[0] + 8, g[1] - 12, 'gold', 0.6, !lit);
+      label(out, 'GOAL', g[0] + 8, g[1] - 12, 'gold', 0.5, !lit);
     }
   }
   const s = iso(0, lane.trunk);
-  label(ctx, 'START', s[0] + 4, s[1] + 22, 'cyan', 0.65);
+  label(out, 'START', s[0] + 4, s[1] + 22, 'cyan', 1);
 
   // Stage numbers along the front edge
   for (let d = 0; d < 4; d++) {
     const nearest = Math.max(...ALL_ROUTES.filter((id) => depth(id) === d).map((id) => lane[id]));
     const p = iso(d * STAGE + STAGE * 0.62, nearest + SLAB / 2 + 30);
-    drawArcadeText(ctx, `STAGE ${d + 1}`, p[0], p[1], 'purple', 0.7, 'center');
+    drawArcadeText(out, `STAGE ${d + 1}`, Math.round(p[0] / 2) * 2, Math.round(p[1] / 2) * 2, 'purple', 1, 'center');
   }
 
   // The chosen route's forks (EASY / HARD are marked on the junctions)
   if (highlight) {
     const choices = choicesTo(track, highlight).map((c) => c.toUpperCase()).join(' · ');
-    drawArcadeText(ctx, `${ROUTE_NAMES[highlight]}: ${choices}`, BASE_SCREEN_WIDTH / 2, SCREEN_HEIGHT - 26, 'cyan', 0.75, 'center');
+    drawArcadeText(out, `${ROUTE_NAMES[highlight]}: ${choices}`, BASE_SCREEN_WIDTH / 2, SCREEN_HEIGHT - 28, 'cyan', 1, 'center');
   }
   return canvas;
 }
@@ -398,187 +417,41 @@ export function routeMapFor(
  */
 export const MAP_CROP = { x: 28, y: 40, w: 912, h: 436 };
 
-/** The satnav unit: fills the full 960x540 viewport with just a sleek retro GPS hardware border */
-export const SATNAV = { w: 960, h: 540, screen: { x: 42, y: 18, w: 876, h: 478 } };
-
-const roundRect = (g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void => {
-  g.beginPath();
-  g.moveTo(x + r, y);
-  g.arcTo(x + w, y, x + w, y + h, r);
-  g.arcTo(x + w, y + h, x, y + h, r);
-  g.arcTo(x, y + h, x, y, r);
-  g.arcTo(x, y, x + w, y, r);
-  g.closePath();
-};
+/** The course map's frame: fills the 960x540 viewport, with the map's window cut out of it */
+export const SATNAV = { w: 960, h: 540, screen: { x: 24, y: 40, w: 912, h: 472 } };
 
 let satnavFrame: HTMLCanvasElement | null = null;
 
 /**
- * An 80s satnav head unit, like the fake dashboards: a charcoal moulded case with a lit rim,
- * the screen sunk in a black bezel (left see-through for the map to show behind), MENU and
- * zoom buttons, a rotary knob, a GPS lamp, speaker grilles and a chrome NAVI 86 badge.
- * Drawn once.
+ * The course map's frame, pixel-art arcade style at art resolution (half size): a neon
+ * window with the map's screen cut out of it, chevron stripes either side of the COURSE MAP
+ * title along the top and a strip along the bottom for PRESS START. Drawn once; draw it 2x.
  */
 export function createSatnavFrame(): HTMLCanvasElement {
   if (satnavFrame) return satnavFrame;
-  const { w, h, screen: sc } = SATNAV;
+  const w = SATNAV.w / 2;
+  const h = SATNAV.h / 2;
+  const sc = { x: SATNAV.screen.x / 2, y: SATNAV.screen.y / 2, w: SATNAV.screen.w / 2, h: SATNAV.screen.h / 2 };
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const g = canvas.getContext('2d')!;
-
-  // Case: moulded charcoal plastic, lit along the top, darker underneath
-  roundRect(g, 1, 1, w - 2, h - 2, 26);
-  const body = g.createLinearGradient(0, 0, 0, h);
-  body.addColorStop(0, '#3a3d48');
-  body.addColorStop(0.12, '#2a2c35');
-  body.addColorStop(0.85, '#1c1d24');
-  body.addColorStop(1, '#121318');
-  g.fillStyle = body;
-  g.fill();
-  g.lineWidth = 2;
-  g.strokeStyle = '#08080c';
-  g.stroke();
-  roundRect(g, 4, 4, w - 8, h - 8, 23);
-  g.lineWidth = 1;
-  g.strokeStyle = 'rgba(150, 156, 180, 0.35)';
-  g.stroke();
-  // Fine moulding texture
-  for (let i = 0; i < 1400; i++) {
-    const x = (i * 73.13) % w;
-    const y = (i * 29.71) % h;
-    g.fillStyle = i % 2 ? 'rgba(255, 255, 255, 0.025)' : 'rgba(0, 0, 0, 0.05)';
-    g.fillRect(Math.round(x), Math.round(y), 1, 1);
-  }
-
-  // Screen bezel: a sunk black frame, its lower lip catching the light
-  const bz = 9;
-  roundRect(g, sc.x - bz, sc.y - bz, sc.w + bz * 2, sc.h + bz * 2, 8);
-  const bezel = g.createLinearGradient(0, sc.y - bz, 0, sc.y + sc.h + bz);
-  bezel.addColorStop(0, '#020203');
-  bezel.addColorStop(0.9, '#0b0b10');
-  bezel.addColorStop(1, '#2c2e38');
-  g.fillStyle = bezel;
-  g.fill();
-  g.strokeStyle = 'rgba(0, 0, 0, 0.9)';
-  g.lineWidth = 2;
-  g.stroke();
-  // Cut the screen out so the map shows through, then a faint glass glare over it
-  g.save();
-  g.globalCompositeOperation = 'destination-out';
-  g.fillRect(sc.x, sc.y, sc.w, sc.h);
-  g.restore();
-  g.save();
-  g.beginPath();
-  g.rect(sc.x, sc.y, sc.w, sc.h);
-  g.clip();
-  const glare = g.createLinearGradient(sc.x, sc.y, sc.x + sc.w * 0.6, sc.y + sc.h);
-  glare.addColorStop(0, 'rgba(255, 255, 255, 0.09)');
-  glare.addColorStop(0.35, 'rgba(255, 255, 255, 0.03)');
-  glare.addColorStop(0.36, 'rgba(255, 255, 255, 0)');
-  g.fillStyle = glare;
-  g.fillRect(sc.x, sc.y, sc.w, sc.h);
-  // Scanlines, as on an LCD of the day
-  for (let y = sc.y; y < sc.y + sc.h; y += 3) {
-    g.fillStyle = 'rgba(0, 0, 0, 0.07)';
-    g.fillRect(sc.x, y, sc.w, 1);
-  }
-  g.restore();
-
-  const mono = (size: number): string => `bold ${size}px ui-monospace, Menlo, Consolas, monospace`;
-  // Left: MENU and zoom buttons
-  const button = (x: number, y: number, bw: number, bh: number, text: string): void => {
-    roundRect(g, x, y + 2, bw, bh, 6);
-    g.fillStyle = '#07070a';
-    g.fill();
-    roundRect(g, x, y, bw, bh, 6);
-    const face = g.createLinearGradient(0, y, 0, y + bh);
-    face.addColorStop(0, '#4a4d5a');
-    face.addColorStop(1, '#262830');
-    g.fillStyle = face;
-    g.fill();
-    g.strokeStyle = 'rgba(190, 196, 220, 0.3)';
-    g.lineWidth = 1;
-    g.stroke();
-    g.fillStyle = '#cfd3e6';
-    g.font = mono(text.length > 2 ? 8 : 15);
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText(text, x + bw / 2, y + bh / 2 + 1);
-  };
-  button(8, 134, 24, 42, 'MENU');
-  button(8, 196, 24, 42, '+');
-  button(8, 258, 24, 42, '−');
-  button(8, 320, 24, 42, 'DEST');
-
-  // Right: GPS lamp (lit), a rotary knob with a grip and a pointer, and a VOL label
-  const lampX = w - 21;
-  const lampGlow = g.createRadialGradient(lampX, 118, 0, lampX, 118, 14);
-  lampGlow.addColorStop(0, 'rgba(92, 255, 157, 0.7)');
-  lampGlow.addColorStop(1, 'rgba(92, 255, 157, 0)');
-  g.fillStyle = lampGlow;
-  g.fillRect(lampX - 14, 104, 28, 28);
-  g.fillStyle = '#5cff9d';
-  g.beginPath();
-  g.arc(lampX, 118, 3.5, 0, Math.PI * 2);
-  g.fill();
-  g.fillStyle = '#e8fff0';
-  g.fillRect(lampX - 1, 117, 1, 1);
-  g.fillStyle = '#9aa0b8';
-  g.font = mono(8);
-  g.textAlign = 'center';
-  g.fillText('GPS', lampX, 134);
-  const kx = w - 21;
-  const ky = 264;
-  g.fillStyle = '#07070a';
-  g.beginPath();
-  g.arc(kx, ky + 2, 16, 0, Math.PI * 2);
-  g.fill();
-  const knob = g.createRadialGradient(kx - 5, ky - 6, 2, kx, ky, 16);
-  knob.addColorStop(0, '#6a6e7e');
-  knob.addColorStop(1, '#22242c');
-  g.fillStyle = knob;
-  g.beginPath();
-  g.arc(kx, ky, 15, 0, Math.PI * 2);
-  g.fill();
-  for (let i = 0; i < 24; i++) {
-    const a = (i / 24) * Math.PI * 2;
-    g.fillStyle = i % 2 ? 'rgba(0, 0, 0, 0.45)' : 'rgba(255, 255, 255, 0.12)';
-    g.fillRect(Math.round(kx + Math.cos(a) * 13.5), Math.round(ky + Math.sin(a) * 13.5), 2, 2);
-  }
-  g.fillStyle = '#ff9a2e';
-  g.fillRect(kx - 1, ky - 12, 2, 6);
-  g.fillStyle = '#9aa0b8';
-  g.fillText('VOL', kx, ky + 26);
-
-  // Bottom: speaker grilles either side of the chrome NAVI 86 badge
-  for (const gx of [76, w - 236]) {
-    for (let i = 0; i < 16; i++) {
-      roundRect(g, gx + i * 10, h - 28, 5, 14, 2.5);
-      g.fillStyle = '#07070a';
-      g.fill();
-    }
-  }
-  const badgeY = h - 20;
-  g.font = 'bold italic 20px ui-monospace, Menlo, Consolas, monospace';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  const chrome = g.createLinearGradient(0, badgeY - 10, 0, badgeY + 10);
-  chrome.addColorStop(0, '#ffffff');
-  chrome.addColorStop(0.45, '#aeb4c8');
-  chrome.addColorStop(0.55, '#5a5f72');
-  chrome.addColorStop(1, '#d8dcea');
-  g.fillStyle = '#07070a';
-  g.fillText('NAVI 86', w / 2 + 1, badgeY + 2);
-  g.fillStyle = chrome;
-  g.fillText('NAVI 86', w / 2, badgeY);
-  g.font = mono(7);
-  g.fillStyle = '#ff2a85';
-  g.fillText('SATELLITE NAVIGATION', w / 2, badgeY - 15);
-  // Top: a thin red stripe in the moulding, like the dash trim
-  g.fillStyle = 'rgba(255, 42, 133, 0.55)';
-  g.fillRect(60, 9, w - 120, 1);
-
+  drawPanel(g, 0, 0, w, h, { trim: TRIM_PINK, fill: '#1a1430' });
+  // Black bezel round the screen, lit along its lower lip
+  g.fillStyle = PAL.ink;
+  g.fillRect(sc.x - 2, sc.y - 2, sc.w + 4, sc.h + 4);
+  g.fillStyle = '#4a4466';
+  g.fillRect(sc.x - 2, sc.y + sc.h + 1, sc.w + 4, 1);
+  g.clearRect(sc.x, sc.y, sc.w, sc.h);
+  // Title, with racing stripes running off either side of it
+  drawArcadeText(g, 'COURSE MAP', w / 2, 6, 'gold', 0.5, 'center');
+  const titleHalf = measureArcadeText('COURSE MAP', 0.5) / 2 + 6;
+  const stripes = [PAL.pink, PAL.orange, PAL.gold];
+  stripes.forEach((col, i) => {
+    g.fillStyle = col;
+    g.fillRect(8, 6 + i * 3, w / 2 - titleHalf - 8, 2);
+    g.fillRect(w / 2 + titleHalf, 6 + i * 3, w / 2 - titleHalf - 8, 2);
+  });
   satnavFrame = canvas;
   return canvas;
 }

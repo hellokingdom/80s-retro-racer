@@ -278,7 +278,6 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding-top: calc(2.4 * var(--u));
   pointer-events: auto;
   overflow: hidden;
   background: transparent;
@@ -291,223 +290,42 @@ body {
 .options-dash {
   position: relative;
   z-index: 1;
-  width: calc(79.2 * var(--u));
-  aspect-ratio: 760 / 396;
-  filter: drop-shadow(0 calc(1.4 * var(--u)) calc(2.4 * var(--u)) rgba(0, 0, 0, 0.82));
+  width: calc(64 * var(--u));
+  aspect-ratio: 320 / 200;
   user-select: none;
   -webkit-user-select: none;
 }
 
-.options-dash-bg {
+/* Pixel-art menu windows (pixelUi.ts): drawn at art resolution, scaled up with hard pixels */
+.pixel-window {
   display: block;
   width: 100%;
   height: 100%;
   pointer-events: none;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  filter: drop-shadow(calc(0.8 * var(--u)) calc(0.8 * var(--u)) 0 rgba(6, 2, 16, 0.7));
 }
 
-.options-list {
+/* Invisible buttons over the rows and keys drawn on a pixel window */
+.pixel-hit {
   position: absolute;
-  left: 25.1%;
-  width: 49.8%;
-  top: 39.2%;
-  height: 46.2%;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: calc(0.55 * var(--u));
-  padding: calc(0.4 * var(--u)) calc(0.45 * var(--u));
-}
-
-.opt-row {
-  position: relative;
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: calc(0.45 * var(--u));
-  width: 100%;
-  padding: 0 calc(0.9 * var(--u)) 0 calc(0.65 * var(--u));
-  font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
-  font-size: calc(1.48 * var(--u));
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  text-align: left;
-  color: #edf4ff;
-  background: linear-gradient(to bottom, rgba(22, 26, 34, 0.9), rgba(14, 17, 23, 0.94));
-  border: 1px solid rgba(110, 124, 144, 0.25);
-  border-radius: calc(0.45 * var(--u));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.55);
+  padding: 0;
+  background: transparent;
+  border: 0;
   cursor: pointer;
   touch-action: manipulation;
-  transition: border-color 100ms ease, background 100ms ease;
 }
 
-.opt-row.is-selected {
-  background: linear-gradient(to bottom, rgba(32, 38, 50, 0.96), rgba(18, 22, 30, 0.98));
-  border-color: rgba(255, 214, 72, 0.55);
-  box-shadow:
-    inset 0 0 calc(0.8 * var(--u)) rgba(255, 214, 72, 0.14),
-    0 0 calc(0.9 * var(--u)) rgba(255, 200, 60, 0.22);
+.pixel-hit:focus-visible {
+  outline: 2px solid var(--neon-cyan);
 }
 
-.opt-row.is-disabled {
-  opacity: 0.5;
+.pixel-hit:disabled {
   cursor: not-allowed;
 }
 
-.opt-arrow {
-  width: calc(1.1 * var(--u));
-  font-size: calc(1.25 * var(--u));
-  color: #ffd84a;
-  text-shadow: 0 0 calc(0.6 * var(--u)) rgba(255, 210, 60, 0.85);
-  opacity: 0;
-  flex-shrink: 0;
-}
-
-.opt-row.is-selected .opt-arrow {
-  opacity: 1;
-}
-
-.opt-bracket {
-  position: absolute;
-  left: calc(1.75 * var(--u));
-  top: 12%;
-  bottom: 12%;
-  width: calc(0.55 * var(--u));
-  border-left: calc(0.22 * var(--u)) solid #ffd84a;
-  border-top: calc(0.22 * var(--u)) solid #ffd84a;
-  border-bottom: calc(0.22 * var(--u)) solid #ffd84a;
-  border-radius: calc(0.2 * var(--u)) 0 0 calc(0.2 * var(--u));
-  box-shadow: calc(-0.15 * var(--u)) 0 calc(0.6 * var(--u)) rgba(255, 216, 74, 0.6);
-  opacity: 0;
-  pointer-events: none;
-}
-
-.opt-row.is-selected .opt-bracket {
-  opacity: 1;
-}
-
-.opt-text {
-  flex: 1;
-  min-width: 0;
-  padding-left: calc(0.55 * var(--u));
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
-}
-
-.opt-state {
-  color: #ff9c38;
-  text-shadow: 0 0 calc(0.7 * var(--u)) rgba(255, 144, 42, 0.7);
-}
-
-.opt-row.is-on .opt-state {
-  color: #54f6e8;
-  text-shadow: 0 0 calc(0.7 * var(--u)) rgba(68, 246, 232, 0.75);
-}
-
-.opt-switch-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: calc(0.45 * var(--u));
-  flex-shrink: 0;
-}
-
-.opt-sw-label {
-  font-size: calc(1.05 * var(--u));
-  font-weight: 700;
-  color: rgba(168, 178, 196, 0.48);
-  transition: color 120ms ease, text-shadow 120ms ease;
-}
-
-.opt-sw-on.lit {
-  color: #5cffcf;
-  text-shadow: 0 0 calc(0.5 * var(--u)) rgba(92, 255, 207, 0.7);
-}
-
-.opt-sw-off.lit {
-  color: #d6dde8;
-}
-
-.opt-track {
-  position: relative;
-  width: calc(4.5 * var(--u));
-  height: calc(1.95 * var(--u));
-  border-radius: calc(0.35 * var(--u));
-  background: linear-gradient(to bottom, #0b0e14, #1b202b);
-  border: calc(0.14 * var(--u)) solid #566070;
-  box-shadow:
-    inset 0 calc(0.18 * var(--u)) calc(0.35 * var(--u)) rgba(0, 0, 0, 0.9),
-    0 1px 0 rgba(255, 255, 255, 0.12);
-}
-
-.opt-thumb {
-  position: absolute;
-  top: calc(0.14 * var(--u));
-  left: calc(0.16 * var(--u));
-  width: calc(2.35 * var(--u));
-  height: calc(100% - 0.28 * var(--u));
-  border-radius: calc(0.24 * var(--u));
-  background: linear-gradient(to bottom, #636e7e, #363d49 48%, #242a34);
-  border: calc(0.1 * var(--u)) solid rgba(255, 255, 255, 0.22);
-  box-shadow: 0 calc(0.12 * var(--u)) calc(0.3 * var(--u)) rgba(0, 0, 0, 0.8);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transform: translateX(calc(1.66 * var(--u)));
-  transition: transform 130ms cubic-bezier(0.22, 1, 0.36, 1), background 130ms ease;
-}
-
-.opt-row.is-on .opt-thumb {
-  transform: translateX(0);
-  background: linear-gradient(to bottom, #3a6868, #24484b 50%, #173035);
-  border-color: rgba(100, 255, 224, 0.45);
-}
-
-.opt-led {
-  width: calc(0.36 * var(--u));
-  height: 68%;
-  border-radius: calc(0.15 * var(--u));
-  background: #ff8c2c;
-  box-shadow: 0 0 calc(0.55 * var(--u)) #ff7818, 0 0 calc(0.2 * var(--u)) #fff0c8;
-  transition: background 120ms ease, box-shadow 120ms ease;
-}
-
-.opt-row.is-on .opt-led {
-  background: #62ffcf;
-  box-shadow: 0 0 calc(0.6 * var(--u)) #34f5c5, 0 0 calc(0.22 * var(--u)) #e6fff8;
-}
-
-/* Tappable footer buttons overlaid on ENTER CONFIRM and ESC / BACKSPACE BACK */
-.opt-footer-hit {
-  position: absolute;
-  bottom: 1.5%;
-  height: 7.4%;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 0.4cqw;
-  cursor: pointer;
-  touch-action: manipulation;
-  transition: background 100ms ease, border-color 100ms ease;
-}
-
-.opt-confirm-hit {
-  left: 45.2%;
-  width: 14.8%;
-}
-
-.opt-back-hit {
-  left: 60.8%;
-  width: 19.2%;
-}
-
-.opt-footer-hit:hover,
-.opt-footer-hit:active {
-  background: rgba(68, 246, 232, 0.16);
-  border-color: rgba(68, 246, 232, 0.55);
-}
-
-/* CAR SELECT (PS2 automotive hardware console matching optionsDash & musicSelectDeck) */
+/* CAR SELECT: pixel-art showroom window (carSelectScreen.ts) */
 .car-select-overlay {
   position: absolute;
   inset: 0;
@@ -515,7 +333,6 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding-top: calc(1.2 * var(--u));
   pointer-events: auto;
   overflow: hidden;
   background: transparent;
@@ -528,148 +345,15 @@ body {
 .car-dash {
   position: relative;
   z-index: 1;
-  width: calc(78 * var(--u));
-  aspect-ratio: 760 / 451;
-  filter: drop-shadow(0 calc(1.4 * var(--u)) calc(2.4 * var(--u)) rgba(0, 0, 0, 0.84));
+  width: calc(76 * var(--u));
+  aspect-ratio: 380 / 228;
   user-select: none;
   -webkit-user-select: none;
 }
 
-.car-dash-bg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-
-/* Upper dark smoked-glass bay inside carSelectConsole.webp */
-.car-stage-bay {
+.car-stage-hit {
   position: absolute;
-  left: 14.5%;
-  width: 71.0%;
-  top: 22.8%;
-  height: 39.2%;
-  border-radius: calc(0.55 * var(--u));
-  overflow: hidden;
   touch-action: pan-y;
-}
-
-.car-select-canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
-}
-
-/* Lower recessed slot inside carSelectConsole.webp holding the 8 factory paint chips */
-.car-swatch-bay {
-  position: absolute;
-  left: 12.8%;
-  width: 74.4%;
-  top: 68.4%;
-  height: 14.2%;
-  display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
-  align-items: center;
-  gap: calc(0.65 * var(--u));
-  padding: calc(0.45 * var(--u)) calc(0.8 * var(--u));
-}
-
-.car-swatch {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: calc(0.32 * var(--u));
-  padding: calc(0.35 * var(--u)) calc(0.3 * var(--u));
-  background: linear-gradient(to bottom, rgba(24, 28, 36, 0.92), rgba(13, 16, 22, 0.96));
-  border: 1px solid rgba(110, 124, 144, 0.3);
-  border-radius: calc(0.38 * var(--u));
-  cursor: pointer;
-  touch-action: manipulation;
-  transition: transform 90ms ease, border-color 100ms ease, box-shadow 100ms ease;
-}
-
-.car-swatch:hover,
-.car-swatch:focus-visible {
-  border-color: rgba(84, 246, 232, 0.68);
-  outline: none;
-}
-
-.car-swatch.is-selected {
-  transform: translateY(calc(-0.14 * var(--u)));
-  border-color: #ffd84a;
-  box-shadow:
-    inset 0 0 calc(0.6 * var(--u)) rgba(255, 216, 74, 0.22),
-    0 0 calc(0.9 * var(--u)) rgba(255, 200, 60, 0.42);
-}
-
-.car-swatch-chip {
-  width: 100%;
-  flex: 1;
-  border-radius: calc(0.24 * var(--u));
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.42);
-}
-
-.car-swatch-led {
-  width: 58%;
-  height: calc(0.28 * var(--u));
-  border-radius: calc(0.15 * var(--u));
-  background: rgba(110, 124, 144, 0.32);
-  transition: background 110ms ease, box-shadow 110ms ease;
-}
-
-.car-swatch.is-selected .car-swatch-led {
-  background: #54f6e8;
-  box-shadow: 0 0 calc(0.55 * var(--u)) #34f5c5;
-}
-
-/* Invisible tactile hitboxes aligned 1:1 over physical flank arrows & bottom bezel keycaps */
-.car-hw-hit {
-  position: absolute;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: calc(0.4 * var(--u));
-  cursor: pointer;
-  touch-action: manipulation;
-  transition: background 100ms ease, border-color 100ms ease;
-}
-
-.car-hw-hit:hover,
-.car-hw-hit:active {
-  background: rgba(84, 246, 232, 0.16);
-  border-color: rgba(84, 246, 232, 0.55);
-}
-
-.car-prev-hit {
-  left: 3.4%;
-  top: 40.5%;
-  width: 7.4%;
-  height: 15.0%;
-}
-
-.car-next-hit {
-  left: 89.2%;
-  top: 40.5%;
-  width: 7.4%;
-  height: 15.0%;
-}
-
-.car-confirm-hit {
-  left: 42.6%;
-  width: 14.8%;
-  bottom: 2.0%;
-  height: 7.4%;
-}
-
-.car-back-hit {
-  left: 66.8%;
-  width: 11.8%;
-  bottom: 2.0%;
-  height: 7.4%;
 }
 
 /* Touch controls: hidden on desktop, shown on phones and tablets below */

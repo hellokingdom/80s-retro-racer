@@ -1,9 +1,9 @@
-import carSelectConsoleUrl from './assets/carSelectConsole.webp';
 import {
   PLAYER_CAR_PAINTS,
   type CarSpriteSet,
   type PlayerCarPaint,
 } from './assets/carSprite';
+import { PAL, TRIM_CYAN, ditherRect, drawEllipse, drawKey, drawPanel, makeCanvas, pixelText } from './pixelUi';
 
 export interface CarSelectScreen {
   show: () => void;
@@ -59,14 +59,41 @@ function rgbStr(rgb: readonly [number, number, number], alpha = 1): string {
     : `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
 }
 
+/** Layout of the car select window, in art pixels (the canvas is drawn at this size) */
+const W = 380;
+const H = 228;
+const STAGE = { x: 26, y: 36, w: 328, h: 104 };
+const DISC = { cx: 190, cy: 124, rx: 96, ry: 12 };
+const PREV = { x: 6, y: 74, w: 16, h: 28 };
+const NEXT = { x: W - 22, y: 74, w: 16, h: 28 };
+const CHIP_W = 32;
+const CHIP_H = 20;
+const CHIP_GAP = 6;
+const CHIP_Y = 172;
+const KEY_Y = 204;
+const KEY_H = 18;
+const DRIVE_KEY = { x: 94, w: 92 };
+const BACK_KEY = { x: 194, w: 92 };
+
+function place(node: HTMLElement, x: number, y: number, w: number, h: number): void {
+  node.style.left = `${(x / W) * 100}%`;
+  node.style.top = `${(y / H) * 100}%`;
+  node.style.width = `${(w / W) * 100}%`;
+  node.style.height = `${(h / H) * 100}%`;
+}
+
+function hitButton(label: string): HTMLButtonElement {
+  const btn = el('button', 'pixel-hit');
+  btn.type = 'button';
+  btn.setAttribute('aria-label', label);
+  return btn;
+}
+
 /**
- * PS2 retro-automotive Car Select console (matches optionsDash.webp & musicSelectDeck.webp):
- * - Same twilight Ferrari cockpit backdrop (optionsBg.webp) contained to 16:9
- * - Brushed gunmetal & carbon-fiber hardware console (carSelectConsole.webp) with amber
- *   VFD "CAR SELECT" header, flank amber ◄ / ► buttons, and bottom keycaps
- * - Upper smoked-glass bay: live 60fps 17-angle rotating Ferrari turntable on a dark
- *   automotive telemetry bay with crisp amber/cyan VFD paint readout
- * - Lower recessed bay: 8 factory metallic paint chips with amber-gold selection bracket
+ * CAR SELECT as a pixel-art arcade showroom, all drawn on one canvas: the player's
+ * Testarossa swinging side to side on a turntable ringed with chasing marquee lights over a
+ * neon grid floor, ◀ / ▶ keys either side, the paint's name, eight paint chips and DRIVE /
+ * BACK keys. Invisible buttons sit over the keys and chips; swipe the stage to change paint.
  */
 export function createCarSelectScreen(
   parent: Element,
@@ -84,6 +111,7 @@ export function createCarSelectScreen(
   let rafId = 0;
   let shownAt = 0;
   let switchFlash = 0;
+  let switchDir = 0;
   let wheelTick = 0;
   let activeSet: CarSpriteSet = actions.getSpriteForPaint(paints[selectedIdx]);
 
@@ -93,64 +121,39 @@ export function createCarSelectScreen(
   overlay.setAttribute('aria-label', 'Select Car Color');
 
   const dash = el('div', 'car-dash');
-  const dashBg = el('img', 'car-dash-bg');
-  dashBg.src = carSelectConsoleUrl;
-  dashBg.alt = '';
-  dashBg.draggable = false;
-  dash.appendChild(dashBg);
+  const canvas = makeCanvas(W, H);
+  canvas.className = 'pixel-window';
+  const g = canvas.getContext('2d')!;
+  dash.appendChild(canvas);
 
-  // Upper recessed smoked-glass bay: live rotating Ferrari turntable + VFD paint readout
-  const stageBay = el('div', 'car-stage-bay');
-  const stageCanvas = document.createElement('canvas');
-  stageCanvas.className = 'car-select-canvas';
-  stageCanvas.width = 540;
-  stageCanvas.height = 176;
-  const g = stageCanvas.getContext('2d')!;
-  stageBay.appendChild(stageCanvas);
-  dash.appendChild(stageBay);
+  const stageHit = el('div', 'car-stage-hit');
+  place(stageHit, STAGE.x, STAGE.y, STAGE.w, STAGE.h);
+  dash.appendChild(stageHit);
 
-  // Lower recessed slot: 8 factory metallic paint chips
-  const swatchBay = el('div', 'car-swatch-bay');
-  swatchBay.setAttribute('role', 'radiogroup');
-  swatchBay.setAttribute('aria-label', 'Car paint colors');
+  const chipX = (idx: number): number =>
+    Math.round((W - (paints.length * CHIP_W + (paints.length - 1) * CHIP_GAP)) / 2) + idx * (CHIP_W + CHIP_GAP);
 
   const swatchBtns: HTMLButtonElement[] = paints.map((paint, idx) => {
-    const btn = el('button', 'car-swatch');
-    btn.type = 'button';
+    const btn = hitButton(paint.name);
     btn.setAttribute('role', 'radio');
-    btn.setAttribute('aria-label', paint.name);
     btn.title = paint.name;
-
-    const chip = el('span', 'car-swatch-chip');
-    chip.style.background = `linear-gradient(155deg, ${rgbStr(paint.highlight)} 0%, ${rgbStr(paint.mid)} 46%, ${rgbStr(paint.shadow)} 100%)`;
-    const led = el('span', 'car-swatch-led');
-    btn.append(chip, led);
-
+    place(btn, chipX(idx), CHIP_Y, CHIP_W, CHIP_H);
     btn.addEventListener('click', () => {
       selectIndex(idx, true);
       btn.blur();
     });
-    swatchBay.appendChild(btn);
+    dash.appendChild(btn);
     return btn;
   });
-  dash.appendChild(swatchBay);
 
-  // Tappable hitboxes aligned 1:1 over the physical flank ◄ / ► buttons and bottom keycaps
-  const prevHit = el('button', 'car-hw-hit car-prev-hit');
-  prevHit.type = 'button';
-  prevHit.setAttribute('aria-label', 'Previous car color');
-
-  const nextHit = el('button', 'car-hw-hit car-next-hit');
-  nextHit.type = 'button';
-  nextHit.setAttribute('aria-label', 'Next car color');
-
-  const confirmHit = el('button', 'car-hw-hit car-confirm-hit');
-  confirmHit.type = 'button';
-  confirmHit.setAttribute('aria-label', 'Drive this car');
-
-  const backHit = el('button', 'car-hw-hit car-back-hit');
-  backHit.type = 'button';
-  backHit.setAttribute('aria-label', 'Back');
+  const prevHit = hitButton('Previous car color');
+  place(prevHit, PREV.x, PREV.y, PREV.w, PREV.h);
+  const nextHit = hitButton('Next car color');
+  place(nextHit, NEXT.x, NEXT.y, NEXT.w, NEXT.h);
+  const confirmHit = hitButton('Drive this car');
+  place(confirmHit, DRIVE_KEY.x, KEY_Y, DRIVE_KEY.w, KEY_H);
+  const backHit = hitButton('Back');
+  place(backHit, BACK_KEY.x, KEY_Y, BACK_KEY.w, KEY_H);
 
   dash.append(prevHit, nextHit, confirmHit, backHit);
   overlay.appendChild(dash);
@@ -167,17 +170,17 @@ export function createCarSelectScreen(
     const paint = paints[selectedIdx];
     activeSet = actions.getSpriteForPaint(paint);
     swatchBtns.forEach((btn, idx) => {
-      const active = idx === selectedIdx;
-      btn.classList.toggle('is-selected', active);
-      btn.setAttribute('aria-checked', String(active));
+      btn.setAttribute('aria-checked', String(idx === selectedIdx));
     });
   };
 
   const selectIndex = (idx: number, withSound: boolean): void => {
     const next = ((idx % paints.length) + paints.length) % paints.length;
-    const changed = next !== selectedIdx;
+    if (next !== selectedIdx) {
+      switchFlash = 1;
+      switchDir = idx > selectedIdx ? 1 : -1;
+    }
     selectedIdx = next;
-    if (changed) switchFlash = 1;
     syncUi();
     actions.onSelectPaint(paints[selectedIdx]);
     if (withSound) sound('move');
@@ -202,160 +205,161 @@ export function createCarSelectScreen(
     actions.onBack();
   });
 
-  // Touch swipe directly across the recessed showroom glass
+  // Touch swipe across the showroom stage
   let swipeStartX: number | null = null;
-  stageBay.addEventListener('pointerdown', (e) => {
+  stageHit.addEventListener('pointerdown', (e) => {
     swipeStartX = e.clientX;
   });
-  stageBay.addEventListener('pointerup', (e) => {
+  stageHit.addEventListener('pointerup', (e) => {
     if (swipeStartX === null) return;
     const dx = e.clientX - swipeStartX;
     swipeStartX = null;
-    if (Math.abs(dx) > 32) {
-      selectIndex(selectedIdx + (dx < 0 ? 1 : -1), true);
-    }
+    if (Math.abs(dx) > 32) selectIndex(selectedIdx + (dx < 0 ? 1 : -1), true);
   });
-  stageBay.addEventListener('pointercancel', () => {
+  stageHit.addEventListener('pointercancel', () => {
     swipeStartX = null;
   });
 
-  /** Renders the dark smoked-glass PS2 automotive telemetry turntable inside carSelectConsole */
-  const drawStage = (now: number): void => {
-    const t = Math.max(0, (now - shownAt) / 1000);
-    switchFlash = Math.max(0, switchFlash - 0.05);
-    wheelTick += 0.13;
-
-    const w = stageCanvas.width;
-    const h = stageCanvas.height;
-    const cx = w / 2;
+  /** The showroom stage: night sky, neon grid floor, turntable with marquee lights, the car */
+  const drawStage = (t: number): void => {
+    const { x: sx, y: sy, w: sw, h: sh } = STAGE;
     const paint = paints[selectedIdx];
-
-    g.clearRect(0, 0, w, h);
-
-    // Smoked-glass telemetry backdrop
-    const bayGrad = g.createLinearGradient(0, 0, 0, h);
-    bayGrad.addColorStop(0, 'rgba(11, 16, 22, 0.94)');
-    bayGrad.addColorStop(0.58, 'rgba(15, 22, 29, 0.90)');
-    bayGrad.addColorStop(1, 'rgba(8, 11, 16, 0.98)');
-    g.fillStyle = bayGrad;
-    g.fillRect(0, 0, w, h);
-
-    // Subtle cool-teal overhead garage spotlight tinted lightly by selected paint
-    const spot = g.createRadialGradient(cx, 12, 10, cx, 88, 220);
-    spot.addColorStop(0, 'rgba(84, 246, 232, 0.11)');
-    spot.addColorStop(0.5, rgbStr(paint.mid, 0.09 + switchFlash * 0.14));
-    spot.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    g.fillStyle = spot;
-    g.fillRect(0, 0, w, h);
-
-    // Subtle PS2 cyan blueprint telemetry gridlines (matching optionsDash & musicSelectDeck VFD)
-    const horizonY = 104;
-    g.strokeStyle = 'rgba(68, 246, 232, 0.22)';
-    g.lineWidth = 1;
-    g.beginPath();
-    g.moveTo(0, horizonY);
-    g.lineTo(w, horizonY);
-    g.stroke();
-
-    g.strokeStyle = 'rgba(68, 246, 232, 0.09)';
-    for (let i = 1; i <= 4; i++) {
-      const y = horizonY + Math.pow(i / 4, 1.45) * (h - horizonY);
-      g.beginPath();
-      g.moveTo(0, y);
-      g.lineTo(w, y);
-      g.stroke();
+    const horizon = sy + 46;
+    // Back wall: dark bands, a spotlight of the paint colour dithered over it
+    const bands = ['#0d0624', '#120830', '#180a3c', '#1f0d48'];
+    bands.forEach((c, i) => {
+      g.fillStyle = c;
+      g.fillRect(sx, sy + Math.round((i * (horizon - sy)) / bands.length), sw, Math.ceil((horizon - sy) / bands.length));
+    });
+    // Spotlight cone from the ceiling, tinted with the paint
+    const cone = rgbStr(paint.mid, 0.22 + switchFlash * 0.3);
+    for (let y = sy; y < DISC.cy; y++) {
+      const half = Math.round(14 + ((y - sy) / (DISC.cy - sy)) * (DISC.rx - 14));
+      ditherRect(g, DISC.cx - half, y, half * 2, 1, cone);
     }
-    for (let k = -5; k <= 5; k++) {
-      g.beginPath();
-      g.moveTo(cx + k * 28, horizonY);
-      g.lineTo(cx + k * 96, h);
-      g.stroke();
+    // Floor and its neon grid
+    g.fillStyle = '#160a34';
+    g.fillRect(sx, horizon, sw, sy + sh - horizon);
+    g.fillStyle = PAL.pink;
+    g.fillRect(sx, horizon, sw, 1);
+    g.fillStyle = 'rgba(255, 42, 133, 0.55)';
+    for (let i = 1; i <= 6; i++) {
+      const y = horizon + Math.round(Math.pow(i / 6, 1.7) * (sy + sh - horizon));
+      g.fillRect(sx, y, sw, 1);
+    }
+    g.fillStyle = 'rgba(44, 246, 255, 0.4)';
+    for (let k = -8; k <= 8; k++) {
+      for (let y = horizon + 1; y < sy + sh; y++) {
+        const f = (y - horizon) / (sy + sh - horizon);
+        const x = Math.round(DISC.cx + k * (12 + f * 46));
+        if (x >= sx && x < sx + sw) g.fillRect(x, y, 1, 1);
+      }
     }
 
-    // Brushed dark-steel showroom turntable plinth
-    const discY = 144;
-    const discRx = 186;
-    const discRy = 23;
+    // Turntable: side, top, rim and chasing marquee bulbs
+    drawEllipse(g, DISC.cx, DISC.cy + 3, DISC.rx, DISC.ry, PAL.ink);
+    drawEllipse(g, DISC.cx, DISC.cy + 2, DISC.rx, DISC.ry, '#22123f');
+    drawEllipse(g, DISC.cx, DISC.cy, DISC.rx, DISC.ry, '#3a2470');
+    drawEllipse(g, DISC.cx, DISC.cy, DISC.rx - 4, DISC.ry - 2, '#2b1757');
+    const bulbs = 22;
+    const chase = Math.floor(t * 8);
+    for (let i = 0; i < bulbs; i++) {
+      const a = (i / bulbs) * Math.PI * 2;
+      const bx = Math.round(DISC.cx + Math.cos(a) * (DISC.rx - 2));
+      const by = Math.round(DISC.cy + 1 + Math.sin(a) * (DISC.ry - 1));
+      g.fillStyle = (i + chase) % 3 === 0 ? PAL.gold : (i + chase) % 3 === 1 ? PAL.pink : '#5a2a6a';
+      g.fillRect(bx - 1, by, 2, 1);
+    }
 
-    g.save();
-    g.beginPath();
-    g.ellipse(cx, discY, discRx, discRy, 0, 0, Math.PI * 2);
-    const deckGrad = g.createLinearGradient(0, discY - discRy, 0, discY + discRy);
-    deckGrad.addColorStop(0, 'rgba(28, 34, 42, 0.94)');
-    deckGrad.addColorStop(1, 'rgba(11, 14, 20, 0.98)');
-    g.fillStyle = deckGrad;
-    g.fill();
-    g.lineWidth = 1.8;
-    g.strokeStyle = `rgba(68, 246, 232, ${(0.38 + switchFlash * 0.4).toFixed(3)})`;
-    g.stroke();
-
-    g.beginPath();
-    g.ellipse(cx, discY, discRx - 12, discRy - 4, 0, 0, Math.PI * 2);
-    g.lineWidth = 1;
-    g.strokeStyle = rgbStr(paint.mid, 0.45 + switchFlash * 0.35);
-    g.stroke();
-    g.restore();
-
-    // Smooth 17-angle 3D yaw sweep of the player's Testarossa
+    // The car, swinging side to side through its yaw frames
     const yawNorm = Math.sin(t * 0.88) * 0.88;
     const count = activeSet.count;
-    const frameIdx = Math.max(
-      0,
-      Math.min(count - 1, Math.round(((yawNorm + 1) / 2) * (count - 1))),
-    );
-    const wheelFrame = Math.floor(wheelTick) % 2;
-    const carFrame = activeSet.frames[frameIdx][wheelFrame];
-
-    const scale = 0.92;
+    const frameIdx = Math.max(0, Math.min(count - 1, Math.round(((yawNorm + 1) / 2) * (count - 1))));
+    const carFrame = activeSet.frames[frameIdx][Math.floor(wheelTick) % 2];
+    const scale = 0.5;
     const dw = Math.round(carFrame.width * scale);
     const dh = Math.round(carFrame.height * scale);
-    const dx = Math.round(cx - dw / 2);
-    const dy = Math.round(discY - dh * 0.77 + Math.sin(t * 2.2) * 1.1);
-
-    // Grounded soft shadow beneath tires
-    const shGrad = g.createRadialGradient(cx + yawNorm * 8, discY + 1, 14, cx + yawNorm * 8, discY + 1, 128);
-    shGrad.addColorStop(0, 'rgba(0, 0, 0, 0.76)');
-    shGrad.addColorStop(0.62, 'rgba(0, 0, 0, 0.40)');
-    shGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    g.fillStyle = shGrad;
+    const slideIn = Math.round(switchDir * switchFlash * switchFlash * -40);
+    const dx = Math.round(DISC.cx - dw / 2) + slideIn;
+    const dy = Math.round(DISC.cy - dh * 0.78);
+    drawEllipse(g, DISC.cx + slideIn, DISC.cy, 58, 6, 'rgba(6, 2, 16, 0.55)');
+    g.save();
     g.beginPath();
-    g.ellipse(cx + yawNorm * 8, discY + 1, 128, 16, 0, 0, Math.PI * 2);
-    g.fill();
-
-    // Crisp pixel-art Ferrari Testarossa
-    g.imageSmoothingEnabled = false;
+    g.rect(sx, sy, sw, sh);
+    g.clip();
+    g.imageSmoothingEnabled = true;
     g.drawImage(carFrame, dx, dy, dw, dh);
+    g.imageSmoothingEnabled = false;
+    g.restore();
+  };
 
-    // VFD telemetry readouts tucked cleanly into the upper glass corners (amber + cyan)
-    g.font = '800 13px ui-monospace, Menlo, Consolas, monospace';
-    g.textBaseline = 'top';
-    g.textAlign = 'left';
-    g.fillStyle = '#ffbe55';
-    g.fillText(paint.name, 14, 10);
+  const draw = (now: number): void => {
+    const t = Math.max(0, (now - shownAt) / 1000);
+    switchFlash = Math.max(0, switchFlash - 0.06);
+    wheelTick += 0.13;
+    const paint = paints[selectedIdx];
+    const blink = Math.floor(t * 3) % 2 === 0;
 
-    g.font = '700 10px ui-monospace, Menlo, Consolas, monospace';
-    g.fillStyle = 'rgba(84, 246, 232, 0.8)';
-    g.fillText(paint.tagline, 14, 27);
+    g.clearRect(0, 0, W, H);
+    drawPanel(g, 0, 0, W, H, { trim: TRIM_CYAN, fill: 'rgba(16, 8, 40, 0.92)', scanlines: true });
+    pixelText(g, 'CAR SELECT', W / 2, 9, 'gold', 2, 'center');
+    pixelText(g, `${String(selectedIdx + 1).padStart(2, '0')}/${String(paints.length).padStart(2, '0')}`, W - 14, 14, 'cyan', 1, 'right');
+    g.fillStyle = PAL.pink;
+    g.fillRect(14, 31, W - 28, 1);
 
-    g.textAlign = 'right';
-    g.font = '800 12px ui-monospace, Menlo, Consolas, monospace';
-    g.fillStyle = '#54f6e8';
-    g.fillText(`0${selectedIdx + 1} / 0${paints.length}`, w - 14, 11);
+    // Stage, framed in black
+    g.fillStyle = PAL.ink;
+    g.fillRect(STAGE.x - 1, STAGE.y - 1, STAGE.w + 2, STAGE.h + 2);
+    drawStage(t);
 
-    // Subtle glass reflection sheen across top-left corner
-    const sheen = g.createLinearGradient(0, 0, w * 0.45, h * 0.6);
-    sheen.addColorStop(0, 'rgba(255, 255, 255, 0.05)');
-    sheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    g.fillStyle = sheen;
-    g.fillRect(0, 0, w, h);
+    // ◀ / ▶ keys either side of the stage
+    for (const [key, glyph, dir] of [[PREV, '◀', -1], [NEXT, '▶', 1]] as const) {
+      const lit = switchFlash > 0.4 && switchDir === dir;
+      drawKey(g, key.x, key.y, key.w, key.h, lit);
+      pixelText(g, glyph, key.x + key.w / 2, key.y + key.h / 2 - 4, lit ? 'white' : 'gold', 1, 'center');
+    }
 
-    rafId = requestAnimationFrame(drawStage);
+    // Paint name and tagline
+    pixelText(g, paint.name, W / 2, 146, 'gold', 1, 'center');
+    pixelText(g, paint.tagline, W / 2, 158, 'cyan', 1, 'center');
+
+    // Paint chips: shadow, body and highlight rows, the chosen one in a blinking gold frame
+    paints.forEach((p, idx) => {
+      const x = chipX(idx);
+      const y = CHIP_Y;
+      const sel = idx === selectedIdx;
+      g.fillStyle = PAL.ink;
+      g.fillRect(x, y, CHIP_W, CHIP_H);
+      g.fillStyle = rgbStr(p.mid);
+      g.fillRect(x + 1, y + 1, CHIP_W - 2, CHIP_H - 2);
+      g.fillStyle = rgbStr(p.highlight);
+      g.fillRect(x + 1, y + 1, CHIP_W - 2, 4);
+      ditherRect(g, x + 1, y + 5, CHIP_W - 2, 2, rgbStr(p.highlight));
+      g.fillStyle = rgbStr(p.shadow);
+      g.fillRect(x + 1, y + CHIP_H - 5, CHIP_W - 2, 4);
+      ditherRect(g, x + 1, y + CHIP_H - 7, CHIP_W - 2, 2, rgbStr(p.shadow));
+      if (sel) {
+        const c = blink ? PAL.gold : PAL.white;
+        g.fillStyle = c;
+        g.fillRect(x - 2, y - 2, CHIP_W + 4, 1);
+        g.fillRect(x - 2, y + CHIP_H + 1, CHIP_W + 4, 1);
+        g.fillRect(x - 2, y - 2, 1, CHIP_H + 4);
+        g.fillRect(x + CHIP_W + 1, y - 2, 1, CHIP_H + 4);
+      }
+    });
+
+    drawKey(g, DRIVE_KEY.x, KEY_Y, DRIVE_KEY.w, KEY_H, false);
+    drawKey(g, BACK_KEY.x, KEY_Y, BACK_KEY.w, KEY_H, false);
+    pixelText(g, 'ENTER  DRIVE', DRIVE_KEY.x + DRIVE_KEY.w / 2, KEY_Y + 5, 'gold', 1, 'center');
+    pixelText(g, 'ESC  BACK', BACK_KEY.x + BACK_KEY.w / 2, KEY_Y + 5, 'cyan', 1, 'center');
+
+    rafId = requestAnimationFrame(draw);
   };
 
   const startLoop = (): void => {
     if (rafId) cancelAnimationFrame(rafId);
     shownAt = performance.now();
-    rafId = requestAnimationFrame(drawStage);
+    rafId = requestAnimationFrame(draw);
   };
 
   const stopLoop = (): void => {

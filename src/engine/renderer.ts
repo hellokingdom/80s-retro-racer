@@ -15,18 +15,23 @@ import { ROAD_BEAT_AHEAD, STRIPE_BUMP_TIME } from './roadBeats'
 import { progressOf } from './traffic'
 import { formatParDelta, parDelta, parFor } from './par'
 import { MAP_CROP, SATNAV, createSatnavFrame, routeMapFor } from './routeMap'
-import musicSelectDeckUrl from '../assets/musicSelectDeck.webp'
-import optionsBgUrl from '../assets/optionsBg.webp'
-import mainMenuDashUrl from '../assets/mainMenuDash.webp'
 import flagGirlSheetUrl from '../assets/flagGirlSheet.webp'
 import cockpitPipSheetUrl from '../assets/cockpitPipSheet.webp'
+import { MAIN_MENU_ITEMS, mainMenuItemRect } from '../menuScreen'
 import {
-  MAIN_MENU_ITEMS,
-  MENU_DASH_H,
-  MENU_DASH_W,
-  MENU_DASH_Y,
-  mainMenuItemRect,
-} from '../menuScreen'
+  ART_PX,
+  PAL,
+  TRIM_CYAN,
+  TRIM_PINK,
+  ditherRect,
+  drawDisc,
+  drawPanel,
+  fitArcadeText,
+  logoArt,
+  makeCanvas,
+  menuScene,
+  pixelText,
+} from '../pixelUi'
 import { backdropForZoneName, type BackdropId } from '../assets/backdrops'
 import { CAR_CANVAS_HEIGHT, CAR_CANVAS_WIDTH, PLAYER_MAX_YAW_RAD, yawToFrameIndex } from '../assets/carSprite'
 import { sampleCrashFrames } from '../assets/ferrariCrashSprite'
@@ -89,24 +94,6 @@ import { clamp, lerp, projectPoint } from './projection'
 const hudLeft = (): number => Math.round((SCREEN_WIDTH - BASE_SCREEN_WIDTH) / 2)
 const hudRight = (): number => hudLeft() + BASE_SCREEN_WIDTH
 
-/** Draws a 16:9 menu graphic fully visible (uncropped) centered inside the viewport, with a matching vertical gradient behind any ultrawide overflow */
-function drawContained16x9Bg(
-  ctx: DrawContext,
-  img: HTMLImageElement,
-  stops: readonly (readonly [number, string])[],
-): void {
-  const nw = img.naturalWidth
-  const nh = img.naturalHeight
-  if (!nw || !nh) return
-  if (SCREEN_WIDTH > BASE_SCREEN_WIDTH) {
-    const grad = ctx.createLinearGradient(0, 0, 0, SCREEN_HEIGHT)
-    for (const [offset, color] of stops) grad.addColorStop(offset, color)
-    ctx.fillStyle = grad
-    ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
-  }
-  ctx.drawImage(img, hudLeft(), 0, BASE_SCREEN_WIDTH, SCREEN_HEIGHT)
-}
-
 /**
  * Renders the 80s pseudo-3D scene at dynamic Hor+ resolution (960x540 on 16:9, wider on ultrawide phones):
  * 1. Synthwave sunset sky & glowing sliced sun
@@ -131,7 +118,7 @@ export function renderFrame(
     (state.phase === 'select' && state.select)
   ) {
     ctx.setScreenFx(0, SCREEN_HEIGHT * 0.5, 0)
-    drawCommonMenuBg(ctx)
+    drawCommonMenuBg(ctx, state.time)
     if (state.phase === 'menu') {
       renderMainMenu(ctx, state)
     } else if (state.phase === 'select' && state.select) {
@@ -589,214 +576,93 @@ export function renderFrame(
   renderStartScreen(ctx, state, track, sprites)
 }
 
-// Eagerly preload the single shared cockpit menu background & PS2 dashboard hardware frame
-const commonMenuBgImg = new Image()
-commonMenuBgImg.decoding = 'async'
-commonMenuBgImg.src = optionsBgUrl
-
-const mainMenuDashImg = new Image()
-mainMenuDashImg.decoding = 'async'
-mainMenuDashImg.src = mainMenuDashUrl
-
-const COMMON_MENU_BG_STOPS: ReadonlyArray<readonly [number, string]> = [
-  [0, '#0f121e'],
-  [0.32, '#4d3056'],
-  [0.68, '#232036'],
-  [1, '#101119'],
-]
-
 /**
- * Draws the single unified Ferrari cockpit twilight backdrop shared across Main Menu,
- * Settings, Car Select, Connect Spotify, Track Select, and Route Map (pixel-identical to CSS).
+ * The backdrop shared by every menu screen (main menu, options, car select, connect, music
+ * select, course map): the pixel-art OutRun sunset road from pixelUi.ts, drawn at art
+ * resolution and scaled up 2x.
  */
-function drawCommonMenuBg(ctx: DrawContext): void {
-  if (commonMenuBgImg.complete && commonMenuBgImg.naturalWidth > 0) {
-    drawContained16x9Bg(ctx, commonMenuBgImg, COMMON_MENU_BG_STOPS)
-  } else {
-    const grad = ctx.createLinearGradient(0, 0, 0, SCREEN_HEIGHT)
-    for (const [offset, color] of COMMON_MENU_BG_STOPS) grad.addColorStop(offset, color)
-    ctx.fillStyle = grad
-    ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
-  }
-  const cx = SCREEN_WIDTH * 0.5
-  const cy = SCREEN_HEIGHT * 0.52
-  const vig = ctx.createRadialGradient(cx, cy, 90, cx, cy, Math.max(SCREEN_WIDTH, SCREEN_HEIGHT) * 0.62)
-  vig.addColorStop(0, 'rgba(8, 5, 18, 0.25)')
-  vig.addColorStop(1, 'rgba(6, 4, 14, 0.62)')
-  ctx.fillStyle = vig
-  ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+function drawCommonMenuBg(ctx: DrawContext, time: number): void {
+  const w = Math.ceil(SCREEN_WIDTH / ART_PX)
+  const h = Math.ceil(SCREEN_HEIGHT / ART_PX)
+  const { canvas, changed } = menuScene(w, h, time)
+  if (changed) canvasChanged(canvas)
+  ctx.drawImage(canvas, 0, 0, w * ART_PX, h * ART_PX)
 }
 
-let menuRowsCanvas: HTMLCanvasElement | null = null
-let menuRowsCtx: CanvasRenderingContext2D | null = null
-let menuRowsLastSel = -1
-
 /**
- * Main Menu rendered natively in PixiJS in the exact same brushed-gunmetal / carbon-fiber
- * Ferrari dashboard hardware style as Settings (optionsDash.webp) & Track Select (musicSelectDeck.webp):
- * - Same 16:9 twilight Miami cockpit backdrop (optionsBg.webp) over a matching dusk gradient
- * - Brushed gunmetal & stitched leather console (mainMenuDash.webp) with the exact chrome
- *   BEAT RACER logo from the loading screen recessed inside the cyan-bracketed VFD header
- * - 4 tactile machined dashboard rows (START, VIEW MAP, OPTIONS, CAR SELECT) with warm
- *   amber-gold selection bracket & teal-cyan LED indicator matching optionsScreen.ts
+ * Main menu, OutRun title-screen style: the chrome BEAT RACER logo over the sunset, a neon
+ * arcade window holding START / OPTIONS / CAR SELECT (the selected row on a hot-pink bar
+ * with a blinking cursor), key hints and a copyright line along the bottom.
  */
 function renderMainMenu(ctx: GpuContext, state: GameState): void {
   const t = state.time
-  const dashX = Math.round((SCREEN_WIDTH - MENU_DASH_W) / 2)
-  const dashY = MENU_DASH_Y
+  const P = ART_PX
+  const cx = Math.round(SCREEN_WIDTH / 2 / P)
 
-  // 1. Grounded drop shadow + brushed gunmetal / carbon-fiber main menu dashboard console
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.48)'
-  ctx.fillRect(dashX + 26, dashY + 26, MENU_DASH_W - 52, MENU_DASH_H - 18)
-  if (mainMenuDashImg.complete && mainMenuDashImg.naturalWidth > 0) {
-    ctx.drawImage(mainMenuDashImg, dashX, dashY, MENU_DASH_W, MENU_DASH_H)
+  // Logo, bobbing gently, with a glint sweeping across it
+  const logo = logoArt()
+  const lx = cx - Math.floor(logo.width / 2)
+  const ly = 18 + Math.round(Math.sin(t * 1.6) * 1)
+  ctx.drawImage(logo, lx * P, ly * P, logo.width * P, logo.height * P)
+  const glint = ((t * 0.45) % 1.6) / 1.2
+  if (glint <= 1) {
+    const gx = lx + Math.round(glint * logo.width)
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)'
+    ctx.fillRect((gx - 1) * P, (ly + 18) * P, P, 3 * P)
+    ctx.fillRect((gx - 2) * P, (ly + 19) * P, 5 * P, P)
   }
+  drawArcadeText(ctx, 'DRIVE TO THE BEAT', cx * P, (ly + logo.height + 6) * P, 'pink', 1, 'center')
 
-  // Subtle animated shimmer glints on the chrome BEAT RACER logo's B and R (matching loadingScreen.ts)
-  const glintA = 0.25 + 0.5 * Math.max(0, Math.sin(t * 3.2))
-  const glintB = 0.25 + 0.5 * Math.max(0, Math.sin(t * 3.2 + 1.8))
-  for (const [ox, oy, alpha] of [
-    [224, 52, glintA],
-    [535, 52, glintB],
-  ] as const) {
-    ctx.fillStyle = `rgba(255, 255, 255, ${(alpha * 0.72).toFixed(3)})`
-    const r = Math.round(4 + alpha * 6)
-    ctx.fillRect(dashX + ox - 0.5, dashY + oy - r, 1.5, r * 2)
-    ctx.fillRect(dashX + ox - r, dashY + oy - 0.5, r * 2, 1.5)
-  }
+  // Menu window
+  const first = mainMenuItemRect(0, SCREEN_WIDTH)
+  const last = mainMenuItemRect(MAIN_MENU_ITEMS.length - 1, SCREEN_WIDTH)
+  const px0 = first.x / P - 12
+  const py0 = first.y / P - 10
+  const pw = first.w / P + 24
+  const ph = (last.y + last.h - first.y) / P + 20
+  drawPanel(ctx, px0, py0, pw, ph, { trim: TRIM_CYAN, fill: 'rgba(16, 8, 40, 0.86)', scanlines: true }, P)
 
-  // 3. 4 tactile PS2 dashboard rows inside the recessed carbon-fiber center bay
-  const bayW = 504
-  const bayH = 235
-  const bayX = dashX + 128
-  const bayY = dashY + 119
-
-  if (!menuRowsCanvas) {
-    menuRowsCanvas = document.createElement('canvas')
-    menuRowsCanvas.width = bayW
-    menuRowsCanvas.height = bayH
-    menuRowsCtx = menuRowsCanvas.getContext('2d')
-    menuRowsLastSel = -1
-  }
-
-  if (menuRowsCanvas && menuRowsCtx && menuRowsLastSel !== state.menuIndex) {
-    menuRowsLastSel = state.menuIndex
-    const g = menuRowsCtx
-    g.clearRect(0, 0, bayW, bayH)
-
-    const roundBox = (x: number, y: number, w: number, h: number, rad: number): void => {
-      g.beginPath()
-      g.moveTo(x + rad, y)
-      g.lineTo(x + w - rad, y)
-      g.quadraticCurveTo(x + w, y, x + w, y + rad)
-      g.lineTo(x + w, y + h - rad)
-      g.quadraticCurveTo(x + w, y + h, x + w - rad, y + h)
-      g.lineTo(x + rad, y + h)
-      g.quadraticCurveTo(x, y + h, x, y + h - rad)
-      g.lineTo(x, y + rad)
-      g.quadraticCurveTo(x, y, x + rad, y)
-      g.closePath()
+  const blink = Math.floor(t * 3) % 2 === 0
+  for (let i = 0; i < MAIN_MENU_ITEMS.length; i++) {
+    const r = mainMenuItemRect(i, SCREEN_WIDTH)
+    const x = r.x / P
+    const y = r.y / P
+    const w = r.w / P
+    const h = r.h / P
+    const sel = i === state.menuIndex
+    if (sel) {
+      // Hot-pink bar, light along the top, dithered into purple at the bottom
+      ctx.fillStyle = PAL.pinkLo
+      ctx.fillRect(x * P, y * P, w * P, h * P)
+      ctx.fillStyle = PAL.pink
+      ctx.fillRect(x * P, y * P, w * P, Math.round(h * 0.55) * P)
+      ditherRect(ctx, x, y + Math.round(h * 0.55), w, 2, PAL.pink, P)
+      ctx.fillStyle = PAL.pinkHi
+      ctx.fillRect(x * P, y * P, w * P, P)
+      ctx.fillStyle = PAL.ink
+      ctx.fillRect(x * P, (y + h - 1) * P, w * P, P)
+      // Cursor arrows, nudging in and out
+      const nudge = Math.floor(t * 4) % 2
+      drawArcadeText(ctx, '▶', (x + 6 + nudge) * P, (y + h / 2 - 9) * P, 'gold', 2, 'left')
+      drawArcadeText(ctx, '◀', (x + w - 6 - nudge) * P, (y + h / 2 - 9) * P, 'gold', 2, 'right')
     }
-
-    for (let i = 0; i < MAIN_MENU_ITEMS.length; i++) {
-      const worldR = mainMenuItemRect(i, SCREEN_WIDTH)
-      const rx = worldR.x - bayX
-      const ry = worldR.y - bayY
-      const rw = worldR.w
-      const rh = worldR.h
-      const sel = i === state.menuIndex
-
-      // Brushed gunmetal plate background (exact palette match to .opt-row in style.css)
-      const plateGrad = g.createLinearGradient(0, ry, 0, ry + rh)
-      if (sel) {
-        plateGrad.addColorStop(0, 'rgba(34, 42, 56, 0.96)')
-        plateGrad.addColorStop(1, 'rgba(18, 22, 30, 0.98)')
-      } else {
-        plateGrad.addColorStop(0, 'rgba(22, 26, 34, 0.90)')
-        plateGrad.addColorStop(1, 'rgba(14, 17, 23, 0.94)')
-      }
-      g.save()
-      if (sel) {
-        g.shadowColor = 'rgba(255, 200, 60, 0.28)'
-        g.shadowBlur = 10
-      }
-      roundBox(rx, ry, rw, rh, 6)
-      g.fillStyle = plateGrad
-      g.fill()
-      g.shadowBlur = 0
-
-      // Top metallic specular edge + border
-      g.lineWidth = sel ? 1.6 : 1
-      g.strokeStyle = sel ? 'rgba(255, 214, 72, 0.72)' : 'rgba(110, 124, 144, 0.28)'
-      g.stroke()
-
-      g.fillStyle = 'rgba(255, 255, 255, 0.06)'
-      g.fillRect(rx + 6, ry + 1, rw - 12, 1)
-
-      // Selected amber-gold left arrow ▶ + C-bracket [ (identical to optionsScreen.ts)
-      if (sel) {
-        g.fillStyle = '#ffd84a'
-        g.shadowColor = 'rgba(255, 210, 60, 0.85)'
-        g.shadowBlur = 8
-        g.font = 'bold 16px ui-monospace, Menlo, Consolas, monospace'
-        g.textAlign = 'left'
-        g.textBaseline = 'middle'
-        g.fillText('▶', rx + 12, ry + rh / 2 + 1)
-
-        // Left amber bracket
-        const bx = rx + 31
-        const by0 = ry + 7
-        const by1 = ry + rh - 7
-        g.strokeStyle = '#ffd84a'
-        g.lineWidth = 2.6
-        g.beginPath()
-        g.moveTo(bx + 7, by0)
-        g.lineTo(bx, by0)
-        g.lineTo(bx, by1)
-        g.lineTo(bx + 7, by1)
-        g.stroke()
-        g.shadowBlur = 0
-      }
-
-      // Crisp automotive uppercase title
-      g.font = '800 20px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace'
-      g.textAlign = 'left'
-      g.textBaseline = 'middle'
-      g.fillStyle = sel ? '#ffffff' : '#d8e3f2'
-      g.shadowColor = sel ? 'rgba(68, 246, 232, 0.45)' : 'rgba(0, 0, 0, 0.85)'
-      g.shadowBlur = sel ? 8 : 3
-      g.fillText(MAIN_MENU_ITEMS[i].label, rx + 48, ry + rh / 2 + 1)
-      g.shadowBlur = 0
-
-      // Right-hand tactile illuminated status LED (cyan/emerald when selected, dim amber when idle)
-      const ledW = 42
-      const ledH = 16
-      const lx = rx + rw - ledW - 14
-      const ly = ry + Math.round((rh - ledH) / 2)
-      roundBox(lx, ly, ledW, ledH, 3)
-      g.fillStyle = '#0c1016'
-      g.fill()
-      g.lineWidth = 1.2
-      g.strokeStyle = sel ? 'rgba(100, 255, 224, 0.55)' : '#485260'
-      g.stroke()
-
-      const barW = sel ? 26 : 10
-      g.fillStyle = sel ? '#54f6e8' : '#7a5426'
-      if (sel) {
-        g.shadowColor = '#34f5c5'
-        g.shadowBlur = 9
-      }
-      g.fillRect(lx + 4, ly + 4, barW, ledH - 8)
-      g.shadowBlur = 0
-
-      g.restore()
-    }
-    canvasChanged(menuRowsCanvas)
+    drawArcadeText(
+      ctx,
+      MAIN_MENU_ITEMS[i].label,
+      (x + w / 2) * P,
+      (y + h / 2 - 9) * P,
+      sel ? (blink ? 'white' : 'gold') : 'cyan',
+      2,
+      'center',
+    )
   }
 
-  if (menuRowsCanvas) {
-    ctx.drawImage(menuRowsCanvas, bayX, bayY, bayW, bayH)
-  }
+  // Footer: key hints and an arcade copyright line
+  const hintY = (py0 + ph + 7) * P
+  const hint = state.touchControls ? 'TAP TO CHOOSE' : '↑↓ SELECT     ENTER CONFIRM'
+  drawArcadeText(ctx, hint, cx * P, hintY, 'white', 1, 'center')
+  if (blink) drawArcadeText(ctx, 'FREE PLAY', cx * P, hintY + 14 * P, 'gold', 1, 'center')
+  drawArcadeText(ctx, '© 1986 BEAT RACER', cx * P, hintY + 26 * P, 'pink', 1, 'center')
 }
 
 const flagGirlImg = new Image()
@@ -916,12 +782,12 @@ function renderStartScreen(ctx: DrawContext, state: GameState, track: Track, spr
 
   // Full-screen GPS unit: fills the 960x540 viewport with its retro satnav bezel right on the edges
   const ux = Math.round((SCREEN_WIDTH - SATNAV.w) / 2)
-  const uy = Math.round(-(1 - inT) * 28 + outT * outT * 120)
+  const uy = Math.round((-(1 - inT) * 28 + outT * outT * 120) / ART_PX) * ART_PX
   const sc = SATNAV.screen
   const sx = ux + sc.x
   const sy = uy + sc.y
   // Status bar across the top of the satnav screen, the full-size map filling the LCD below it
-  const barH = 30
+  const barH = 32
   const mapScale = Math.min(sc.w / MAP_CROP.w, (sc.h - barH) / MAP_CROP.h)
   const mw = Math.round(MAP_CROP.w * mapScale)
   const mh = Math.round(MAP_CROP.h * mapScale)
@@ -933,7 +799,7 @@ function renderStartScreen(ctx: DrawContext, state: GameState, track: Track, spr
   const bgAlpha = screen ? inT : Math.max(0, 1 - outT * 1.9)
   if (bgAlpha > 0.01 && (SCREEN_WIDTH > SATNAV.w || inT < 0.99 || launching)) {
     ctx.globalAlpha = bgAlpha
-    drawCommonMenuBg(ctx)
+    drawCommonMenuBg(ctx, state.time)
   }
   ctx.globalAlpha = alpha
   // The satnav screen: the map's own night sky, then the full-size course
@@ -975,39 +841,35 @@ function renderStartScreen(ctx: DrawContext, state: GameState, track: Track, spr
 
   // Status bar: the song, its artist and par
   if (screen) {
-    ctx.fillStyle = 'rgba(8, 4, 22, 0.85)'
+    ctx.fillStyle = PAL.ink
     ctx.fillRect(sx, sy, sc.w, barH)
-    ctx.fillStyle = 'rgba(44, 246, 255, 0.55)'
-    ctx.fillRect(sx, sy + barH - 1, sc.w, 1)
-    const song = `♫ ${screen.title}`.toUpperCase()
-    const songText = song.length > 34 ? song.slice(0, 33) + '…' : song
-    drawArcadeText(ctx, songText, sx + 12, sy + 7, 'gold', 0.8, 'left')
+    ctx.fillStyle = 'rgba(43, 23, 87, 0.95)'
+    ctx.fillRect(sx, sy, sc.w, barH - 4)
+    ctx.fillStyle = PAL.cyan
+    ctx.fillRect(sx, sy + barH - 4, sc.w, 2)
     const right = [screen.artist.toUpperCase().slice(0, 22), screen.par !== null ? `PAR ${formatRaceTime(screen.par).slice(0, 5)}` : '']
       .filter(Boolean)
-      .join('  ·  ')
-    drawArcadeText(ctx, right, sx + sc.w - 12, sy + 9, 'cyan', 0.62, 'right')
+      .join(' · ')
+    const rightW = measureArcadeText(right, 1)
+    drawArcadeText(ctx, fitArcadeText(`♫ ${screen.title}`, sc.w - rightW - 60), sx + 12, sy + 6, 'gold', 1, 'left')
+    drawArcadeText(ctx, right, sx + sc.w - 12, sy + 6, 'cyan', 1, 'right')
   }
 
-  // The unit itself on top (its screen window is see-through)
-  ctx.drawImage(frame, ux, uy)
+  // The frame on top (its screen window is see-through), drawn 2x from art resolution
+  ctx.drawImage(frame, ux, uy, SATNAV.w, SATNAV.h)
   ctx.restore()
 
   if (screen) {
-    // PRESS START pill tucked cleanly at the lower edge inside the full-screen GPS LCD
-    const y = sy + sc.h - 36
+    // PRESS START along the frame's bottom strip, clear of the map
     const label = state.touchControls ? 'TAP TO START' : 'PRESS A OR ENTER TO START'
     const on = Math.floor(t * 3.2) % 2 === 0
-    const w = measureArcadeText(label, 1.05)
+    const half = measureArcadeText(label, 1) / 2
+    const ty = sy + sc.h + 2
     ctx.globalAlpha = inT
-    ctx.fillStyle = 'rgba(8, 4, 22, 0.86)'
-    ctx.fillRect(SCREEN_WIDTH / 2 - w / 2 - 62, y - 9, w + 124, 34)
-    ctx.fillStyle = 'rgba(44, 246, 255, 0.55)'
-    ctx.fillRect(SCREEN_WIDTH / 2 - w / 2 - 62, y - 9, w + 124, 1)
-    ctx.fillRect(SCREEN_WIDTH / 2 - w / 2 - 62, y + 24, w + 124, 1)
-    if (on || t < START_IN) drawArcadeText(ctx, label, SCREEN_WIDTH / 2, y, Math.floor(t * 1.6) % 2 === 0 ? 'gold' : 'pink', 1.05, 'center')
-    const slide = (t * 40) % 24
-    drawArcadeText(ctx, '▶▶', SCREEN_WIDTH / 2 - w / 2 - 48 + slide * 0.5, y, 'cyan', 0.85, 'left')
-    drawArcadeText(ctx, '◀◀', SCREEN_WIDTH / 2 + w / 2 + 48 - slide * 0.5, y, 'cyan', 0.85, 'right')
+    if (on || t < START_IN) drawArcadeText(ctx, label, SCREEN_WIDTH / 2, ty, Math.floor(t * 1.6) % 2 === 0 ? 'gold' : 'pink', 1, 'center')
+    const slide = (Math.floor(t * 6) % 3) * ART_PX
+    drawArcadeText(ctx, '▶▶', SCREEN_WIDTH / 2 - half - 48 + slide, ty, 'cyan', 1, 'left')
+    drawArcadeText(ctx, '◀◀', SCREEN_WIDTH / 2 + half + 48 - slide, ty, 'cyan', 1, 'right')
     ctx.globalAlpha = 1
   }
 
@@ -4764,62 +4626,150 @@ function renderScore(
   }
 }
 
-/** Sizes of the 3 visible covers inside the car-stereo carousel display */
+/** Car radio layout, in art pixels from the radio's top-left corner */
+const RADIO_W = 360
+const RADIO_H = 196
+const RADIO_LCD = { x: 82, y: 20, w: 196, h: 166 }
+const RADIO_DIAL = { x: 90, y: 38, w: 180, h: 18 }
+const RADIO_KNOBS = [
+  { x: 42, y: 166, label: 'VOL' },
+  { x: 318, y: 166, label: 'TUNE' },
+] as const
+/** Cover sizes (art pixels) and spacing in the carousel: the chosen song, then its neighbours */
 const SELECT_CARD = [
-  { size: COVER_PIXELS * 3, x: 0, alpha: 1 },
-  { size: COVER_PIXELS * 2, x: 148, alpha: 0.8 },
+  { size: Math.round((COVER_PIXELS * 3) / 2), x: 0, alpha: 1 },
+  { size: COVER_PIXELS, x: 64, alpha: 0.7 },
 ]
 
-// Eagerly preload the 80s car-stereo head unit artwork so it is ready immediately
-const musicDeckImg = new Image()
-musicDeckImg.decoding = 'async'
-musicDeckImg.src = musicSelectDeckUrl
+let radioArt: HTMLCanvasElement | null = null
+/** The car radio's static parts, drawn once at art resolution */
+function radioDeckArt(): HTMLCanvasElement {
+  if (radioArt) return radioArt
+  const c = makeCanvas(RADIO_W, RADIO_H)
+  const g = c.getContext('2d')!
+  drawPanel(g, 0, 0, RADIO_W, RADIO_H, { trim: TRIM_PINK, fill: '#1a1430' })
+  // Chrome strip along the top, with the badge and the band labels
+  const chrome = ['#e8e4f8', '#c8c2e0', '#a49dc4', '#8a83a8', '#6a6390']
+  chrome.forEach((col, i) => {
+    g.fillStyle = col
+    g.fillRect(6, 6 + i * 2, RADIO_W - 12, 2)
+  })
+  ditherRect(g, 6, 16, RADIO_W - 12, 2, '#4a4466')
+  g.fillStyle = PAL.ink
+  g.fillRect(6, 18, RADIO_W - 12, 1)
+  // Badges on black plates set into the chrome
+  const badge = (text: string, x: number, align: 'left' | 'right', palette: 'pink' | 'cyan'): void => {
+    const w = Math.ceil(measureArcadeText(text, 0.5)) + 8
+    const left = align === 'left' ? x : x - w
+    g.fillStyle = PAL.ink
+    g.fillRect(left, 6, w, 12)
+    pixelText(g, text, left + 4, 8, palette)
+  }
+  badge('BEAT FM', 12, 'left', 'pink')
+  badge('AM/FM STEREO', RADIO_W - 28, 'right', 'cyan')
+  // Speaker grilles either side
+  for (const sx of [10, RADIO_W - 74]) {
+    g.fillStyle = PAL.ink
+    g.fillRect(sx, 24, 64, 106)
+    g.fillStyle = '#120a22'
+    g.fillRect(sx + 1, 25, 62, 104)
+    g.fillStyle = '#3a3060'
+    for (let y = 28; y < 128; y += 3) {
+      for (let x = sx + 3 + ((y / 3) % 2 ? 1 : 0); x < sx + 62; x += 3) g.fillRect(x, y, 1, 1)
+    }
+    g.fillStyle = '#4a4466'
+    g.fillRect(sx + 1, 25, 62, 1)
+  }
+  // Knobs, with their labels
+  for (const k of RADIO_KNOBS) {
+    drawDisc(g, k.x, k.y, 14, PAL.ink)
+    drawDisc(g, k.x, k.y, 13, '#3a3352')
+    drawDisc(g, k.x - 1, k.y - 1, 10, '#6a6390')
+    drawDisc(g, k.x, k.y, 9, '#4a4466')
+    pixelText(g, k.label, k.x, 137, 'dim', 1, 'center')
+  }
+  // The LCD: sunk in black, dark teal glass with scanlines
+  const l = RADIO_LCD
+  g.fillStyle = PAL.ink
+  g.fillRect(l.x - 2, l.y - 2, l.w + 4, l.h + 4)
+  g.fillStyle = '#4a4466'
+  g.fillRect(l.x - 2, l.y + l.h + 1, l.w + 4, 1)
+  g.fillStyle = '#071820'
+  g.fillRect(l.x, l.y, l.w, l.h)
+  for (let y = l.y + 1; y < l.y + l.h; y += 2) {
+    g.fillStyle = 'rgba(0, 0, 0, 0.3)'
+    g.fillRect(l.x, y, l.w, 1)
+  }
+  // Tuning dial: amber backlight, ticks and the FM band
+  const d = RADIO_DIAL
+  g.fillStyle = '#2a1206'
+  g.fillRect(d.x, d.y, d.w, d.h)
+  g.fillStyle = '#5a2a08'
+  g.fillRect(d.x, d.y, d.w, 1)
+  for (let i = 0; i <= 40; i++) {
+    const x = d.x + 4 + Math.round((i / 40) * (d.w - 8))
+    g.fillStyle = i % 8 === 0 ? '#ffb040' : '#a05a10'
+    g.fillRect(x, d.y + d.h - (i % 8 === 0 ? 6 : 3), 1, i % 8 === 0 ? 6 : 3)
+  }
+  ;['88', '92', '96', '100', '104', '108'].forEach((n, i) => {
+    pixelText(g, n, d.x + 4 + Math.round((i / 5) * (d.w - 8)), d.y + 2, 'orange', 1, 'center')
+  })
+  radioArt = c
+  return c
+}
 
 /**
- * SELECT MUSIC screen before the race (80s Ferrari car-stereo head unit): a carousel of
- * pixel-art covers inside the recessed glass display, glowing VFD playlist & track readout,
- * and a live mini spectrum equalizer.
+ * SELECT MUSIC as an OutRun-style car radio: chrome strip, speaker grilles and knobs round
+ * a teal LCD with an amber tuning dial (its red needle moves to the chosen song), the album
+ * covers, the song's details and a segmented equaliser bouncing to the beat.
  */
-function renderMusicSelect(
-  ctx: DrawContext,
-  view: SelectView,
-  state: GameState,
-): void {
-  const pw = 720
-  const ph = 398
-  const px = Math.round((SCREEN_WIDTH - pw) / 2)
-  const py = 90
-  const cx = px + pw / 2
-  const coverY = py + 188
-  const mono = (size: number): string =>
-    `bold ${size}px ui-monospace, Menlo, Consolas, monospace`
+function renderMusicSelect(ctx: DrawContext, view: SelectView, state: GameState): void {
+  const P = ART_PX
+  const t = state.time
+  const ox = Math.round((SCREEN_WIDTH / P - RADIO_W) / 2)
+  const oy = 34
+  const at = (x: number): number => (ox + x) * P
+  const aty = (y: number): number => (oy + y) * P
+  const cx = ox + RADIO_W / 2
 
-  // Common cockpit backdrop is already drawn by renderFrame; draw drop shadow + head unit directly
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.52)'
-  ctx.fillRect(px + 6, py + 8, pw, ph)
-  if (musicDeckImg.complete && musicDeckImg.naturalWidth > 0) {
-    ctx.drawImage(musicDeckImg, px, py, pw, ph)
-  } else {
-    ctx.fillStyle = 'rgba(18, 22, 28, 0.94)'
-    ctx.fillRect(px, py, pw, ph)
-  }
+  drawArcadeText(ctx, 'SELECT MUSIC', cx * P, 10 * P, 'gold', 2, 'center')
+  ctx.fillStyle = 'rgba(6, 2, 16, 0.55)'
+  ctx.fillRect(at(4), aty(4), RADIO_W * P, RADIO_H * P)
+  ctx.drawImage(radioDeckArt(), at(0), aty(0), RADIO_W * P, RADIO_H * P)
 
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
+  // Stereo lamp, flashing with the beat
+  ctx.fillStyle = state.beatPulse > 0.4 ? PAL.red : '#5a1020'
+  ctx.fillRect(at(RADIO_W - 20), aty(8), 6 * P, 4 * P)
 
-  // Top VFD display: playlist / source name (amber) + song index (cyan) between >>> and <<<
-  ctx.font = mono(13)
-  ctx.fillStyle = '#ffbe55'
+  const l = RADIO_LCD
+  // Source and song count across the top of the LCD
   const many = view.sourceCount > 1
-  const srcName = fitText(ctx, view.sourceName.toUpperCase(), 176)
-  ctx.fillText(`${many ? '▲  ' : ''}${srcName}${many ? '  ▼' : ''}`, cx, py + 71)
-  if (view.total) {
-    ctx.font = mono(10)
-    ctx.fillStyle = '#72e8ff'
-    ctx.fillText(`SONG ${view.position} OF ${view.total}`, cx, py + 90)
-  }
+  const src = fitArcadeText(`${many ? '▲▼ ' : ''}${view.sourceName}`, 120 * P)
+  drawArcadeText(ctx, src, at(l.x + 6), aty(l.y + 5), 'gold')
+  if (view.total) drawArcadeText(ctx, `${view.position}/${view.total}`, at(l.x + l.w - 6), aty(l.y + 5), 'cyan', 1, 'right')
 
-  // Main cover carousel inside the recessed dark glass display (offset -1, 0, +1)
+  // Dial needle: glides to where the chosen song sits in the list
+  const d = RADIO_DIAL
+  const target = view.total > 1 ? (view.position - 1) / (view.total - 1) : 0.5
+  radioNeedle += (target - radioNeedle) * 0.15
+  const nx = d.x + 4 + Math.round(radioNeedle * (d.w - 8))
+  ctx.fillStyle = PAL.red
+  ctx.fillRect(at(nx), aty(d.y - 2), P, (d.h + 4) * P)
+  ctx.fillStyle = '#ffb0b0'
+  ctx.fillRect(at(nx), aty(d.y - 2), P, P)
+
+  // Knob pointers: VOL wobbles with the beat, TUNE turns with the needle
+  const pointer = (k: (typeof RADIO_KNOBS)[number], angle: number): void => {
+    for (let r = 3; r <= 8; r++) {
+      ctx.fillStyle = r > 6 ? PAL.gold : '#c8c2e0'
+      ctx.fillRect(at(Math.round(k.x + Math.cos(angle) * r)), aty(Math.round(k.y + Math.sin(angle) * r)), P, P)
+    }
+  }
+  pointer(RADIO_KNOBS[0], -Math.PI * 0.75 + state.beatPulse * 0.25)
+  pointer(RADIO_KNOBS[1], Math.PI * (0.75 + radioNeedle * 1.5))
+
+  // Cover carousel
+  const coverY = oy + l.y + 68
   const smoothing = ctx.imageSmoothingEnabled
   ctx.imageSmoothingEnabled = false
   const visibleCards = view.cards
@@ -4829,114 +4779,76 @@ function renderMusicSelect(
     const look = SELECT_CARD[Math.abs(card.offset)]
     const x = Math.round(cx + Math.sign(card.offset) * look.x - look.size / 2)
     const y = Math.round(coverY - look.size / 2)
+    ctx.fillStyle = PAL.ink
+    ctx.fillRect((x - 1) * P, (y - 1) * P, (look.size + 2) * P, (look.size + 2) * P)
     ctx.globalAlpha = look.alpha
     if (card.cover) {
-      ctx.drawImage(card.cover, x, y, look.size, look.size)
+      ctx.drawImage(card.cover, x * P, y * P, look.size * P, look.size * P)
     } else {
-      ctx.fillStyle = '#121828'
-      ctx.fillRect(x, y, look.size, look.size)
-      ctx.fillStyle = '#2cf6ff'
-      ctx.font = mono(Math.round(look.size * 0.4))
-      ctx.fillText('♫', x + look.size / 2, y + look.size / 2)
+      ctx.fillStyle = '#1b0f3a'
+      ctx.fillRect(x * P, y * P, look.size * P, look.size * P)
+      drawArcadeText(ctx, '♫', (x + look.size / 2) * P, (y + look.size / 2 - 4) * P, 'cyan', 1, 'center')
     }
     ctx.globalAlpha = 1
     if (card.offset === 0) {
-      // Glowing cyan VFD frame around the selected album cover
-      const glow = 0.7 + 0.3 * Math.sin(state.time * 4.5)
-      ctx.strokeStyle = `rgba(92, 248, 255, ${glow.toFixed(3)})`
-      ctx.lineWidth = 2.5
-      ctx.strokeRect(x - 2, y - 2, look.size + 4, look.size + 4)
-      ctx.strokeStyle = `rgba(44, 246, 255, ${(glow * 0.32).toFixed(3)})`
-      ctx.lineWidth = 5
-      ctx.strokeRect(x - 4, y - 4, look.size + 8, look.size + 8)
+      // Blinking two-tone frame round the chosen cover
+      const lit = Math.floor(t * 4) % 2 === 0
+      ctx.fillStyle = lit ? PAL.cyan : PAL.pink
+      ctx.fillRect((x - 3) * P, (y - 3) * P, (look.size + 6) * P, P)
+      ctx.fillRect((x - 3) * P, (y + look.size + 2) * P, (look.size + 6) * P, P)
+      ctx.fillRect((x - 3) * P, (y - 3) * P, P, (look.size + 6) * P)
+      ctx.fillRect((x + look.size + 2) * P, (y - 3) * P, P, (look.size + 6) * P)
     }
   }
   ctx.imageSmoothingEnabled = smoothing
-
-  // Amber navigation arrows right beside the centre cover
   if (view.cards.length > 1) {
-    const arrowGlow = 0.72 + 0.28 * Math.sin(state.time * 5)
-    ctx.globalAlpha = arrowGlow
-    ctx.font = mono(18)
-    ctx.fillStyle = '#ffd060'
-    ctx.fillText('◀', cx - 76, coverY)
-    ctx.fillText('▶', cx + 76, coverY)
-    ctx.globalAlpha = 1
+    const nudge = Math.floor(t * 4) % 2
+    drawArcadeText(ctx, '◀', (cx - 36 - nudge) * P, (coverY - 4) * P, 'gold', 1, 'right')
+    drawArcadeText(ctx, '▶', (cx + 36 + nudge) * P, (coverY - 4) * P, 'gold', 1, 'left')
   }
 
-  // Right-side mini square OLED display: animated cyan/pink equalizer spectrum
-  const eqX = px + 609
-  const eqY = py + 178
-  const eqH = 26
-  const bars = 6
-  const barW = 3
-  for (let i = 0; i < bars; i++) {
-    const wave =
-      0.28 +
-      0.32 * Math.sin(state.time * (5.2 + i * 1.1) + i * 1.4) +
-      0.22 * Math.cos(state.time * (3.1 + i * 0.7) - i) +
-      state.beatPulse * 0.35
-    const h = Math.max(3, Math.min(eqH - 2, Math.round(eqH * clamp(wave, 0.12, 1))))
-    const bx = eqX + i * 4 + 1
-    const by = eqY + eqH - h
-    ctx.fillStyle = h > eqH * 0.72 ? '#ff4fa3' : '#3ef2ff'
-    ctx.fillRect(bx, by, barW, h)
-    ctx.fillStyle = '#d4ffff'
-    ctx.fillRect(bx, by, barW, 2)
-  }
-
-  // Bottom VFD display: song title (cyan-white), artist (cyan), BPM / length / course (amber)
+  // Song details
+  const infoW = (l.w - 10) * P
   const chosen = view.cards.find((c) => c.offset === 0)
-  const infoMaxW = 388
+  const lineY = (row: number): number => aty(l.y + 104 + row * 12)
   if (chosen) {
-    ctx.font = mono(17)
-    ctx.fillStyle = '#e4fbff'
-    ctx.fillText(
-      fitText(ctx, chosen.title.toUpperCase(), infoMaxW),
-      cx,
-      py + 279,
-    )
-    ctx.font = mono(12)
-    ctx.fillStyle = '#8ef4ff'
-    ctx.fillText(
-      fitText(ctx, chosen.artist.toUpperCase(), infoMaxW),
-      cx,
-      py + 302,
-    )
+    drawArcadeText(ctx, fitArcadeText(chosen.title, infoW), cx * P, lineY(0), 'white', 1, 'center')
+    drawArcadeText(ctx, fitArcadeText(chosen.artist, infoW), cx * P, lineY(1), 'cyan', 1, 'center')
     if (view.message) {
-      ctx.font = mono(13)
-      ctx.fillStyle = view.busy ? '#5cff9d' : '#ffcb5c'
-      ctx.fillText(fitText(ctx, view.message.toUpperCase(), infoMaxW), cx, py + 324)
+      drawArcadeText(ctx, fitArcadeText(view.message, infoW), cx * P, lineY(2), view.busy ? 'green' : 'gold', 1, 'center')
     } else {
       const secs = Math.round(chosen.durationMs / 1000)
       const length = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`
       const bpm = chosen.bpm ? `${Math.round(chosen.bpm)} BPM` : 'BPM ?'
-      ctx.font = mono(13)
-      ctx.fillStyle = '#ffcb5c'
-      ctx.fillText(
-        `${bpm}   ·   ${length}   ·   ${courseKm(chosen.durationMs).toFixed(1)} KM COURSE`,
-        cx,
-        py + 324,
-      )
+      drawArcadeText(ctx, fitArcadeText(`${bpm} · ${length} · ${courseKm(chosen.durationMs).toFixed(1)} KM`, infoW), cx * P, lineY(2), 'orange', 1, 'center')
     }
   } else {
-    ctx.font = mono(15)
-    ctx.fillStyle = '#72e8ff'
-    ctx.fillText(
-      view.loading ? 'LOADING SONGS…' : 'NO SONGS TO SHOW',
-      cx,
-      coverY,
-    )
-    if (view.message) {
-      ctx.font = mono(13)
-      ctx.fillStyle = view.busy ? '#5cff9d' : '#ffcb5c'
-      ctx.fillText(fitText(ctx, view.message.toUpperCase(), infoMaxW), cx, py + 302)
+    drawArcadeText(ctx, view.loading ? 'LOADING SONGS…' : 'NO SONGS TO SHOW', cx * P, lineY(0), 'cyan', 1, 'center')
+    if (view.message) drawArcadeText(ctx, fitArcadeText(view.message, infoW), cx * P, lineY(1), view.busy ? 'green' : 'gold', 1, 'center')
+  }
+
+  // Segmented equaliser along the bottom of the LCD
+  const bars = 24
+  const eqTop = l.y + l.h - 22
+  for (let i = 0; i < bars; i++) {
+    const wave =
+      0.3 +
+      0.3 * Math.sin(t * (5.2 + (i % 6) * 1.1) + i * 1.4) +
+      0.2 * Math.cos(t * (3.1 + (i % 5) * 0.7) - i) +
+      state.beatPulse * 0.4
+    const segs = Math.max(1, Math.min(9, Math.round(9 * clamp(wave, 0.1, 1))))
+    const bx = l.x + 3 + i * 8
+    for (let k = 0; k < segs; k++) {
+      ctx.fillStyle = k >= 7 ? PAL.pink : k >= 5 ? PAL.gold : PAL.green
+      ctx.fillRect(at(bx), aty(eqTop + 18 - k * 2), 6 * P, P)
     }
   }
 
-  ctx.textAlign = 'left'
-  ctx.font = mono(20)
+  // Key hints under the radio
+  const hint = state.touchControls ? '◀ ▶ SONG   ▲▼ LIST   PLAY   SKIP' : '◀ ▶ SONG    ↑↓ LIST    ENTER PLAY    ESC SKIP'
+  drawArcadeText(ctx, hint, cx * P, aty(RADIO_H + 8), 'white', 1, 'center')
 }
+let radioNeedle = 0.5
 
 /** Shortens text with an ellipsis to fit a pixel width (uses the current font) */
 function fitText(

@@ -83,7 +83,7 @@ const PALETTE_STOPS: Record<HudPalette, readonly [RGB, RGB, RGB]> = {
 };
 
 /** Condensed 6×9 chamfered arcade glyphs (narrower widths for punctuation) */
-const GLYPHS: Record<string, readonly string[]> = {
+export const GLYPHS: Record<string, readonly string[]> = {
   '0': ['.XXXX.', 'XX..XX', 'XX..XX', 'XX..XX', 'XX..XX', 'XX..XX', 'XX..XX', 'XX..XX', '.XXXX.'],
   '1': ['..XX..', '.XXX..', 'XXXX..', '..XX..', '..XX..', '..XX..', '..XX..', '..XX..', 'XXXXXX'],
   '2': ['.XXXX.', 'XX..XX', '....XX', '...XX.', '..XX..', '.XX...', 'XX....', 'XX..XX', 'XXXXXX'],
@@ -137,6 +137,18 @@ const GLYPHS: Record<string, readonly string[]> = {
   '↑': ['..XX..', '.XXXX.', 'XXXXXX', '..XX..', '..XX..', '..XX..', '..XX..', '..XX..', '..XX..'],
   '↓': ['..XX..', '..XX..', '..XX..', '..XX..', '..XX..', '..XX..', 'XXXXXX', '.XXXX.', '..XX..'],
   '…': ['......', '......', '......', '......', '......', '......', '......', 'X.X.X.', 'X.X.X.'],
+  ',': ['..', '..', '..', '..', '..', '..', 'XX', 'XX', 'X.'],
+  "'": ['XX', 'XX', 'X.', '..', '..', '..', '..', '..', '..'],
+  '’': ['XX', 'XX', '.X', '..', '..', '..', '..', '..', '..'],
+  '&': ['.XXX..', 'XX.XX.', 'XX.XX.', '.XXX..', 'XXX.XX', 'XX.XX.', 'XX..X.', 'XX.XXX', '.XXX.X'],
+  '(': ['.XX', 'XX.', 'XX.', 'XX.', 'XX.', 'XX.', 'XX.', 'XX.', '.XX'],
+  ')': ['XX.', '.XX', '.XX', '.XX', '.XX', '.XX', '.XX', '.XX', 'XX.'],
+  '#': ['......', '.X..X.', 'XXXXXX', '.X..X.', '.X..X.', '.X..X.', 'XXXXXX', '.X..X.', '......'],
+  '%': ['XX...X', 'XX..XX', '...XX.', '..XX..', '..XX..', '.XX...', 'XX....', 'X...XX', '....XX'],
+  '•': ['..', '..', '..', 'XX', 'XX', '..', '..', '..', '..'],
+  '©': ['.XXXX.', 'X....X', 'X.XX.X', 'X.X..X', 'X.X..X', 'X.XX.X', 'X....X', '.XXXX.', '......'],
+  '▲': ['......', '......', '..XX..', '.XXXX.', 'XXXXXX', '......', '......', '......', '......'],
+  '▼': ['......', '......', '......', 'XXXXXX', '.XXXX.', '..XX..', '......', '......', '......'],
   ' ': ['...', '...', '...', '...', '...', '...', '...', '...', '...'],
 };
 

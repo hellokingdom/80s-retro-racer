@@ -1,4 +1,4 @@
-import optionsDashUrl from './assets/optionsDash.webp';
+import { PAL, TRIM_PINK, ditherRect, drawKey, drawPanel, makeCanvas, pixelText } from './pixelUi';
 
 export type OptionId = 'fullscreen' | 'touchControls' | 'music' | 'sfx' | 'crt';
 
@@ -53,6 +53,32 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, te
   return node;
 }
 
+/** Layout of the options window, in art pixels (the canvas is drawn at this size and scaled up) */
+const W = 320;
+const H = 200;
+const ROW_X = 14;
+const ROW_W = W - ROW_X * 2;
+const ROW_TOP = 40;
+const ROW_H = 22;
+const ROW_GAP = 4;
+const KEY_Y = 172;
+const KEY_H = 18;
+const OK_KEY = { x: 62, w: 92 };
+const BACK_KEY = { x: 166, w: 92 };
+
+/** Positions a hit button over an art-pixel rect of the window, in percent */
+function place(node: HTMLElement, x: number, y: number, w: number, h: number): void {
+  node.style.left = `${(x / W) * 100}%`;
+  node.style.top = `${(y / H) * 100}%`;
+  node.style.width = `${(w / W) * 100}%`;
+  node.style.height = `${(h / H) * 100}%`;
+}
+
+/**
+ * OPTIONS: a pixel-art arcade window drawn on one canvas (title, a row per switch with an
+ * ON / OFF pair of keys, OK and BACK keys), with invisible buttons over the rows and keys
+ * for mouse, touch and screen readers.
+ */
 export function createOptionsScreen(
   parent: Element,
   items: OptionItem[],
@@ -68,23 +94,17 @@ export function createOptionsScreen(
   overlay.setAttribute('aria-label', 'Game Options');
 
   const dash = el('div', 'options-dash');
-  const bg = el('img', 'options-dash-bg');
-  bg.src = optionsDashUrl;
-  bg.alt = '';
-  bg.draggable = false;
-  dash.appendChild(bg);
-
-  const list = el('div', 'options-list');
-  dash.appendChild(list);
+  const canvas = makeCanvas(W, H);
+  canvas.className = 'pixel-window';
+  const g = canvas.getContext('2d')!;
+  dash.appendChild(canvas);
 
   let selected = 0;
+  let rafId = 0;
 
   interface RowRef {
     item: OptionItem;
     btn: HTMLButtonElement;
-    stateText: HTMLElement;
-    onLabel: HTMLElement;
-    offLabel: HTMLElement;
   }
   const rows: RowRef[] = [];
 
@@ -97,19 +117,68 @@ export function createOptionsScreen(
     else playUiTone(380, 220, 0.09, 0.06);
   };
 
+  const draw = (time: number): void => {
+    g.clearRect(0, 0, W, H);
+    drawPanel(g, 0, 0, W, H, { trim: TRIM_PINK, fill: 'rgba(16, 8, 40, 0.92)', scanlines: true });
+    // Title on a gold-edged plate
+    pixelText(g, 'OPTIONS', W / 2, 10, 'gold', 2, 'center');
+    g.fillStyle = PAL.pink;
+    g.fillRect(ROW_X, 32, ROW_W, 1);
+    g.fillStyle = PAL.cyan;
+    g.fillRect(ROW_X, 34, ROW_W, 1);
+
+    const blink = Math.floor(time / 330) % 2 === 0;
+    rows.forEach((r, idx) => {
+      const y = ROW_TOP + idx * (ROW_H + ROW_GAP);
+      const on = r.item.get();
+      const disabled = r.item.disabled?.() ?? false;
+      const sel = idx === selected;
+      if (sel) {
+        g.fillStyle = PAL.pinkLo;
+        g.fillRect(ROW_X, y, ROW_W, ROW_H);
+        g.fillStyle = PAL.pink;
+        g.fillRect(ROW_X, y, ROW_W, 12);
+        ditherRect(g, ROW_X, y + 12, ROW_W, 2, PAL.pink);
+        g.fillStyle = PAL.pinkHi;
+        g.fillRect(ROW_X, y, ROW_W, 1);
+        g.fillStyle = PAL.ink;
+        g.fillRect(ROW_X, y + ROW_H - 1, ROW_W, 1);
+        if (blink) pixelText(g, '▶', ROW_X + 4, y + 6, 'gold');
+      } else {
+        g.fillStyle = 'rgba(43, 23, 87, 0.55)';
+        g.fillRect(ROW_X, y, ROW_W, ROW_H);
+      }
+      g.globalAlpha = disabled ? 0.45 : 1;
+      pixelText(g, r.item.label, ROW_X + 14, y + 6, sel ? 'white' : 'cyan');
+      // ON / OFF keys, the current one lit
+      const kx = ROW_X + ROW_W - 64;
+      drawKey(g, kx, y + 4, 28, 14, on);
+      drawKey(g, kx + 32, y + 4, 28, 14, !on);
+      pixelText(g, 'ON', kx + 14, y + 7, on ? 'white' : 'dim', 1, 'center');
+      pixelText(g, 'OFF', kx + 46, y + 7, on ? 'dim' : 'white', 1, 'center');
+      g.globalAlpha = 1;
+    });
+
+    drawKey(g, OK_KEY.x, KEY_Y, OK_KEY.w, KEY_H, false);
+    drawKey(g, BACK_KEY.x, KEY_Y, BACK_KEY.w, KEY_H, false);
+    pixelText(g, 'ENTER  OK', OK_KEY.x + OK_KEY.w / 2, KEY_Y + 5, 'gold', 1, 'center');
+    pixelText(g, 'ESC  BACK', BACK_KEY.x + BACK_KEY.w / 2, KEY_Y + 5, 'cyan', 1, 'center');
+  };
+
+  const loop = (time: number): void => {
+    draw(time);
+    rafId = requestAnimationFrame(loop);
+  };
+
   const sync = (): void => {
     rows.forEach((r, idx) => {
       const on = r.item.get();
       const disabled = r.item.disabled?.() ?? false;
       r.btn.classList.toggle('is-selected', idx === selected);
-      r.btn.classList.toggle('is-on', on);
-      r.btn.classList.toggle('is-disabled', disabled);
       r.btn.setAttribute('aria-checked', String(on));
       r.btn.disabled = disabled;
-      r.stateText.textContent = on ? 'ON' : 'OFF';
-      r.onLabel.classList.toggle('lit', on);
-      r.offLabel.classList.toggle('lit', !on);
     });
+    draw(performance.now());
   };
 
   const toggleIndex = (idx: number): void => {
@@ -124,28 +193,11 @@ export function createOptionsScreen(
   };
 
   items.forEach((item, idx) => {
-    const btn = el('button', 'opt-row');
+    const btn = el('button', 'pixel-hit');
     btn.type = 'button';
     btn.setAttribute('role', 'switch');
-
-    const arrow = el('span', 'opt-arrow', '▶');
-    const bracket = el('span', 'opt-bracket');
-    const textWrap = el('span', 'opt-text');
-    const labelSpan = el('span', 'opt-label', `${item.label}: `);
-    const stateText = el('span', 'opt-state', 'OFF');
-    textWrap.append(labelSpan, stateText);
-
-    const toggleWrap = el('span', 'opt-switch-wrap');
-    const onLabel = el('span', 'opt-sw-label opt-sw-on', 'ON');
-    const track = el('span', 'opt-track');
-    const thumb = el('span', 'opt-thumb');
-    const led = el('span', 'opt-led');
-    thumb.appendChild(led);
-    track.appendChild(thumb);
-    const offLabel = el('span', 'opt-sw-label opt-sw-off', 'OFF');
-    toggleWrap.append(onLabel, track, offLabel);
-
-    btn.append(arrow, bracket, textWrap, toggleWrap);
+    btn.setAttribute('aria-label', item.label);
+    place(btn, ROW_X, ROW_TOP + idx * (ROW_H + ROW_GAP), ROW_W, ROW_H);
     btn.addEventListener('pointerenter', () => {
       if (selected !== idx) {
         selected = idx;
@@ -157,24 +209,24 @@ export function createOptionsScreen(
       toggleIndex(idx);
       btn.blur();
     });
-
-    list.appendChild(btn);
-    rows.push({ item, btn, stateText, onLabel, offLabel });
+    dash.appendChild(btn);
+    rows.push({ item, btn });
   });
 
-  // Tappable hitboxes aligned directly over ENTER CONFIRM and ESC / BACKSPACE BACK on the bottom bezel
-  const confirmHit = el('button', 'opt-footer-hit opt-confirm-hit');
+  const confirmHit = el('button', 'pixel-hit');
   confirmHit.type = 'button';
   confirmHit.setAttribute('aria-label', 'Confirm options');
+  place(confirmHit, OK_KEY.x, KEY_Y, OK_KEY.w, KEY_H);
   confirmHit.addEventListener('click', () => {
     sound('confirm');
     confirmHit.blur();
     actions.onConfirm();
   });
 
-  const backHit = el('button', 'opt-footer-hit opt-back-hit');
+  const backHit = el('button', 'pixel-hit');
   backHit.type = 'button';
   backHit.setAttribute('aria-label', 'Back');
+  place(backHit, BACK_KEY.x, KEY_Y, BACK_KEY.w, KEY_H);
   backHit.addEventListener('click', () => {
     sound('back');
     backHit.blur();
@@ -188,9 +240,13 @@ export function createOptionsScreen(
   const show = (): void => {
     sync();
     overlay.hidden = false;
+    cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(loop);
   };
   const hide = (): void => {
     overlay.hidden = true;
+    cancelAnimationFrame(rafId);
+    rafId = 0;
   };
 
   return {

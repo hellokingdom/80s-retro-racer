@@ -8,16 +8,11 @@ export const MAIN_MENU_ITEMS: ReadonlyArray<{ id: MainMenuAction; label: string 
   { id: 'carSelect', label: 'CAR SELECT' },
 ];
 
-/** Dimensions & placement of mainMenuDash.webp (760×401) centered in the 540px-tall viewport */
-export const MENU_DASH_W = 760;
-export const MENU_DASH_H = 401;
-export const MENU_DASH_Y = 74;
-
-/** Inner recessed carbon-fiber screen bay of mainMenuDash.webp: 3 tactile dashboard rows */
-export const MENU_BTN_W = 472;
-export const MENU_BTN_H = 54;
-export const MENU_BTN_GAP = 14;
-export const MENU_LIST_TOP = MENU_DASH_Y + 141;
+/** Main menu rows (game-screen units, even numbers so they sit on the 2px art-pixel grid) */
+export const MENU_BTN_W = 400;
+export const MENU_BTN_H = 48;
+export const MENU_BTN_GAP = 8;
+export const MENU_LIST_TOP = 244;
 
 export interface MenuRect {
   x: number;
@@ -26,17 +21,17 @@ export interface MenuRect {
   h: number;
 }
 
-/** Exact logical PixiJS rect for menu row `index` inside the dashboard's carbon-fiber bay */
+/** Game-screen rect of main menu row `index` */
 export function mainMenuItemRect(index: number, screenWidth = SCREEN_WIDTH): MenuRect {
   return {
-    x: Math.round((screenWidth - MENU_BTN_W) / 2),
+    x: Math.round((screenWidth - MENU_BTN_W) / 4) * 2,
     y: MENU_LIST_TOP + index * (MENU_BTN_H + MENU_BTN_GAP),
     w: MENU_BTN_W,
     h: MENU_BTN_H,
   };
 }
 
-/** Hit-tests a client pointer event against the 4 dashboard rows inside mainMenuDash */
+/** Hit-tests a client pointer event against the main menu rows */
 export function hitTestMainMenu(
   canvas: HTMLCanvasElement,
   clientX: number,
