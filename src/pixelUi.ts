@@ -380,11 +380,117 @@ interface SceneCache {
   h: number;
   sky: HTMLCanvasElement;
   hills: HTMLCanvasElement;
-  palms: HTMLCanvasElement;
   out: HTMLCanvasElement;
   stars: Array<[number, number, number]>;
 }
 let scene: SceneCache | null = null;
+
+/** How fast the menu road runs, in depth units a second (ground stripes and trees match) */
+const MENU_ROAD_SPEED = 5.5;
+/** Depth between trees in a row, how many in each, and how far out each row is (road half-widths) */
+const TREE_SPACING = 1.1;
+const TREE_COUNT = 26;
+const TREE_OFFSETS = [2.3, 4.8];
+/** Tree height in art pixels at depth 1 */
+const TREE_HEIGHT = 92;
+/** Silhouette shades: near trees black, far ones fading into the dusk */
+const TREE_TINTS = [PAL.ink, '#1d0a3a', '#2e1052'];
+
+/** A sprite image as the game holds it: a canvas, or a stand-in for its spot on a packed GPU page */
+interface PackedLike {
+  width: number;
+  height: number;
+  x?: number;
+  y?: number;
+  source?: { resource?: unknown };
+}
+
+/** Silhouettes of one tree in each tint, hard-edged and pre-shrunk to at most 200px tall */
+let menuTrees: { left: HTMLCanvasElement[][]; right: HTMLCanvasElement[][] } | null = null;
+
+function silhouettes(img: unknown): HTMLCanvasElement[] | null {
+  if (!img) return null;
+  const packed = img as PackedLike;
+  const page = packed.source?.resource;
+  let src: CanvasImageSource;
+  let sx = 0;
+  let sy = 0;
+  if (img instanceof HTMLCanvasElement) src = img;
+  else if (page instanceof HTMLCanvasElement) {
+    src = page;
+    sx = packed.x ?? 0;
+    sy = packed.y ?? 0;
+  } else return null;
+  const k = Math.min(1, 200 / packed.height);
+  const w = Math.max(1, Math.round(packed.width * k));
+  const h = Math.max(1, Math.round(packed.height * k));
+  const base = makeCanvas(w, h);
+  const bg = base.getContext('2d')!;
+  bg.imageSmoothingEnabled = true;
+  bg.drawImage(src, sx, sy, packed.width, packed.height, 0, 0, w, h);
+  // Hard edges: every pixel either solid or clear
+  const data = bg.getImageData(0, 0, w, h);
+  for (let i = 3; i < data.data.length; i += 4) data.data[i] = data.data[i] > 110 ? 255 : 0;
+  bg.putImageData(data, 0, 0);
+  return TREE_TINTS.map((tint) => {
+    const c = makeCanvas(w, h);
+    const g = c.getContext('2d')!;
+    g.drawImage(base, 0, 0);
+    g.globalCompositeOperation = 'source-in';
+    g.fillStyle = tint;
+    g.fillRect(0, 0, w, h);
+    return c;
+  });
+}
+
+/**
+ * Gives the menu backdrop its roadside trees: sprite images (canvases or packed stand-ins)
+ * for the left and right of the road. Made into silhouettes once.
+ */
+export function setMenuTrees(left: unknown[], right: unknown[]): void {
+  if (menuTrees) return;
+  const make = (list: unknown[]): HTMLCanvasElement[][] =>
+    list.map(silhouettes).filter((t): t is HTMLCanvasElement[] => t !== null);
+  const trees = { left: make(left), right: make(right) };
+  if (trees.left.length && trees.right.length) menuTrees = trees;
+}
+
+export function hasMenuTrees(): boolean {
+  return menuTrees !== null;
+}
+
+/** Trees either side of the menu road, far to near, racing towards the viewer */
+function drawRoadsideTrees(g: CanvasRenderingContext2D, w: number, horizon: number, time: number): void {
+  if (!menuTrees) return;
+  const cx = Math.floor(w / 2);
+  const span = TREE_SPACING * TREE_COUNT;
+  const items: Array<{ z: number; x: number; tree: HTMLCanvasElement[] }> = [];
+  // Two rows each side: one hugging the road, one further out so trees show beside the menus
+  TREE_OFFSETS.forEach((offset, row) => {
+    for (const side of [-1, 1] as const) {
+      const list = side < 0 ? menuTrees!.left : menuTrees!.right;
+      for (let i = 0; i < TREE_COUNT; i++) {
+        const base = i * TREE_SPACING + (side > 0 ? TREE_SPACING / 2 : 0) + row * TREE_SPACING * 0.33;
+        const z = (((base - time * MENU_ROAD_SPEED) % span) + span) % span;
+        if (z < 0.3) continue;
+        items.push({ z, x: side * offset, tree: list[(i * 7 + row * 2 + (side > 0 ? 3 : 0)) % list.length] });
+      }
+    }
+  });
+  items.sort((a, b) => b.z - a.z);
+  g.imageSmoothingEnabled = false;
+  for (const { z, x: lateral, tree } of items) {
+    const sil = tree[z > 14 ? 2 : z > 6 ? 1 : 0];
+    const th = TREE_HEIGHT / z;
+    if (th < 3) continue;
+    const tw = (sil.width / sil.height) * th;
+    // Same perspective as the road: row d below the horizon is depth 60 / d
+    const groundY = horizon + 60 / z;
+    const x = cx + lateral * (75 / z);
+    if (x + tw / 2 < 0 || x - tw / 2 > w) continue;
+    g.drawImage(sil, Math.round(x - tw / 2), Math.round(groundY - th), Math.round(tw), Math.round(th));
+  }
+}
 let sceneTime = -1;
 
 const SKY_BANDS = ['#120638', '#1b0a48', '#2a0d5a', '#3f1068', '#5a1373', '#7d1877', '#a41f74', '#cc2f6c', '#ec4a5f', '#ff7048', '#ff9a3c'];
@@ -444,63 +550,14 @@ function buildScene(w: number, h: number): SceneCache {
   ridge(30, 1.3, '#3a1260', '#8a2a8c');
   ridge(16, 4.2, '#250b44', '#5e1c70');
 
-  // Palms: two silhouettes framing the scene
-  const palms = makeCanvas(w, h);
-  const pg = palms.getContext('2d')!;
-  const palm = (baseX: number, lean: number, height: number): void => {
-    const baseY = h + 2;
-    const topX = baseX + lean;
-    const topY = baseY - height;
-    pg.fillStyle = PAL.ink;
-    const steps = height;
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      const x = baseX + lean * (t * t);
-      const y = baseY - height * t;
-      const thick = Math.round(6 - t * 3);
-      pg.fillRect(Math.round(x - thick / 2), Math.round(y), thick, 2);
-      // Trunk rings
-      if (i % 5 === 0) {
-        pg.fillStyle = '#2a1240';
-        pg.fillRect(Math.round(x - thick / 2), Math.round(y), thick, 1);
-        pg.fillStyle = PAL.ink;
-      }
-    }
-    // Fronds: tapered drooping blades with leaflets hanging off both edges
-    const fronds = [-3.0, -2.55, -2.05, -1.6, -1.1, -0.6, -0.15, 0.2];
-    const len = Math.round(height * 0.3);
-    pg.fillStyle = PAL.ink;
-    for (const a of fronds) {
-      const reach = len * (0.8 + 0.2 * Math.abs(Math.cos(a)));
-      for (let s = 0; s < reach; s++) {
-        const t = s / reach;
-        const x = Math.round(topX + Math.cos(a) * s);
-        const y = Math.round(topY + Math.sin(a) * s * 0.6 + t * t * reach * 0.7);
-        const thick = Math.max(1, Math.round(3 - t * 2));
-        pg.fillRect(x, y - 1, 2, thick + 1);
-        if (s > 1) {
-          // Leaflets: a ragged fringe, longer near the crown, every other one short
-          const leaf = Math.max(1, Math.round((1 - t) * (s % 2 ? 4 : 7) + 1));
-          pg.fillRect(x, y + thick, 2, leaf);
-          if (s % 2 === 0) pg.fillRect(x, y - 1 - Math.round(leaf * 0.35), 2, Math.round(leaf * 0.35));
-        }
-      }
-    }
-    pg.fillRect(Math.round(topX - 3), Math.round(topY - 2), 7, 5);
-  };
-  const edge = Math.max(0, (w - 480) / 2);
-  palm(edge + 30, 16, Math.round(h * 0.72));
-  palm(edge + 70, -8, Math.round(h * 0.5));
-  palm(w - edge - 30, -18, Math.round(h * 0.74));
-  palm(w - edge - 74, 8, Math.round(h * 0.46));
-
-  return { w, h, sky, hills, palms, out: makeCanvas(w, h), stars };
+  return { w, h, sky, hills, out: makeCanvas(w, h), stars };
 }
 
 /**
  * Draws the animated menu backdrop at art resolution and returns its canvas: a banded dusk
  * sky with twinkling stars, a striped setting sun, purple hills, and a road racing to the
- * horizon past scrolling ground stripes and red-and-white rumble strips, framed by palms.
+ * horizon past scrolling ground stripes and red-and-white rumble strips, with the game's own
+ * roadside trees (see setMenuTrees) rushing past as silhouettes.
  * Redrawn at most once per `time` value.
  */
 export function menuScene(w: number, h: number, time: number): { canvas: HTMLCanvasElement; changed: boolean } {
@@ -561,7 +618,7 @@ export function menuScene(w: number, h: number, time: number): { canvas: HTMLCan
   g.drawImage(s.hills, 0, 0);
 
   // Ground and road, row by row in perspective
-  const speed = time * 9;
+  const speed = time * MENU_ROAD_SPEED * 4;
   const rows = h - horizon;
   for (let j = 0; j < rows; j++) {
     const y = horizon + j;
@@ -590,6 +647,6 @@ export function menuScene(w: number, h: number, time: number): { canvas: HTMLCan
   g.fillRect(0, horizon, w, 1);
   ditherRect(g, cx - r, horizon + 1, r * 2, 2, 'rgba(255, 200, 90, 0.6)', 1);
 
-  g.drawImage(s.palms, 0, 0);
+  drawRoadsideTrees(g, w, horizon, time);
   return { canvas: s.out, changed: true };
 }

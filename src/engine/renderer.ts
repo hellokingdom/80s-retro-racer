@@ -27,6 +27,8 @@ import {
   drawDisc,
   drawPanel,
   fitArcadeText,
+  hasMenuTrees,
+  setMenuTrees,
   logoArt,
   makeCanvas,
   menuScene,
@@ -118,7 +120,7 @@ export function renderFrame(
     (state.phase === 'select' && state.select)
   ) {
     ctx.setScreenFx(0, SCREEN_HEIGHT * 0.5, 0)
-    drawCommonMenuBg(ctx, state.time)
+    drawCommonMenuBg(ctx, state.time, sprites)
     if (state.phase === 'menu') {
       renderMainMenu(ctx, state)
     } else if (state.phase === 'select' && state.select) {
@@ -581,7 +583,14 @@ export function renderFrame(
  * select, course map): the pixel-art OutRun sunset road from pixelUi.ts, drawn at art
  * resolution and scaled up 2x.
  */
-function drawCommonMenuBg(ctx: DrawContext, time: number): void {
+function drawCommonMenuBg(ctx: DrawContext, time: number, sprites: SpriteAtlas): void {
+  if (!hasMenuTrees()) {
+    const p = sprites.props
+    setMenuTrees(
+      [p.palmLeftUpright, p.royalPalm, p.palmLeftArch, p.palmLeftUpright, p.royalPalm],
+      [p.palmRightUpright, p.royalPalm, p.palmRightArch, p.palmRightUpright, p.royalPalm],
+    )
+  }
   const w = Math.ceil(SCREEN_WIDTH / ART_PX)
   const h = Math.ceil(SCREEN_HEIGHT / ART_PX)
   const { canvas, changed } = menuScene(w, h, time)
@@ -799,7 +808,7 @@ function renderStartScreen(ctx: DrawContext, state: GameState, track: Track, spr
   const bgAlpha = screen ? inT : Math.max(0, 1 - outT * 1.9)
   if (bgAlpha > 0.01 && (SCREEN_WIDTH > SATNAV.w || inT < 0.99 || launching)) {
     ctx.globalAlpha = bgAlpha
-    drawCommonMenuBg(ctx, state.time)
+    drawCommonMenuBg(ctx, state.time, sprites)
   }
   ctx.globalAlpha = alpha
   // The satnav screen: the map's own night sky, then the full-size course
