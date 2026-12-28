@@ -671,13 +671,13 @@ function renderStartScreen(ctx: DrawContext, state: GameState, track: Track, spr
   const alpha = screen ? inT : 1 - outT
   const t = screen ? screen.age : 0
 
-  // The unit: centred, sliding down into place, dropping away on launch
+  // Full-screen GPS unit: fills the 960x540 viewport with its retro satnav bezel right on the edges
   const ux = Math.round((SCREEN_WIDTH - SATNAV.w) / 2)
-  const uy = Math.round(38 - (1 - inT) * 40 + outT * outT * 120)
+  const uy = Math.round(-(1 - inT) * 28 + outT * outT * 120)
   const sc = SATNAV.screen
   const sx = ux + sc.x
   const sy = uy + sc.y
-  // Status bar across the top of the satnav screen, the map below it
+  // Status bar across the top of the satnav screen, the full-size map filling the LCD below it
   const barH = 30
   const mapScale = Math.min(sc.w / MAP_CROP.w, (sc.h - barH) / MAP_CROP.h)
   const mw = Math.round(MAP_CROP.w * mapScale)
@@ -686,9 +686,9 @@ function renderStartScreen(ctx: DrawContext, state: GameState, track: Track, spr
   const my = sy + barH + Math.round((sc.h - barH - mh) / 2)
 
   ctx.save()
-  // Fade the coastal overlook background out quickly on launch so the burnout arrival plays in full clarity
+  // Fade backdrop only while the unit is sliding in or dropping away on launch
   const bgAlpha = screen ? inT : Math.max(0, 1 - outT * 1.9)
-  if (bgAlpha > 0.01) {
+  if (bgAlpha > 0.01 && (inT < 0.99 || launching)) {
     ctx.globalAlpha = bgAlpha
     if (routePreviewBgImg.complete && routePreviewBgImg.naturalWidth > 0) {
       ctx.drawImage(routePreviewBgImg, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
@@ -700,11 +700,7 @@ function renderStartScreen(ctx: DrawContext, state: GameState, track: Track, spr
     }
   }
   ctx.globalAlpha = alpha
-  // (two overlapping rectangles, so the shadow's corners round off like the case's)
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.32)'
-  ctx.fillRect(ux + 30, uy + 14, SATNAV.w - 44, SATNAV.h - 2)
-  ctx.fillRect(ux + 14, uy + 30, SATNAV.w - 12, SATNAV.h - 34)
-  // The satnav screen: the map's own night sky, then the course
+  // The satnav screen: the map's own night sky, then the full-size course
   ctx.fillStyle = '#0d0526'
   ctx.fillRect(sx, sy, sc.w, sc.h)
   ctx.drawImage(map.canvas, MAP_CROP.x, MAP_CROP.y, MAP_CROP.w, MAP_CROP.h, mx, my, mw, mh)
@@ -761,18 +757,21 @@ function renderStartScreen(ctx: DrawContext, state: GameState, track: Track, spr
   ctx.restore()
 
   if (screen) {
-    // PRESS START below the unit: flashing, with arrows sliding in towards it
-    const y = uy + SATNAV.h + 12
+    // PRESS START pill tucked cleanly at the lower edge inside the full-screen GPS LCD
+    const y = sy + sc.h - 36
     const label = state.touchControls ? 'TAP TO START' : 'PRESS A OR ENTER TO START'
     const on = Math.floor(t * 3.2) % 2 === 0
-    const w = measureArcadeText(label, 1.1)
+    const w = measureArcadeText(label, 1.05)
     ctx.globalAlpha = inT
-    ctx.fillStyle = 'rgba(10, 6, 24, 0.8)'
-    ctx.fillRect(SCREEN_WIDTH / 2 - w / 2 - 64, y - 8, w + 128, 34)
-    if (on || t < START_IN) drawArcadeText(ctx, label, SCREEN_WIDTH / 2, y, Math.floor(t * 1.6) % 2 === 0 ? 'gold' : 'pink', 1.1, 'center')
+    ctx.fillStyle = 'rgba(8, 4, 22, 0.86)'
+    ctx.fillRect(SCREEN_WIDTH / 2 - w / 2 - 62, y - 9, w + 124, 34)
+    ctx.fillStyle = 'rgba(44, 246, 255, 0.55)'
+    ctx.fillRect(SCREEN_WIDTH / 2 - w / 2 - 62, y - 9, w + 124, 1)
+    ctx.fillRect(SCREEN_WIDTH / 2 - w / 2 - 62, y + 24, w + 124, 1)
+    if (on || t < START_IN) drawArcadeText(ctx, label, SCREEN_WIDTH / 2, y, Math.floor(t * 1.6) % 2 === 0 ? 'gold' : 'pink', 1.05, 'center')
     const slide = (t * 40) % 24
-    drawArcadeText(ctx, '▶▶', SCREEN_WIDTH / 2 - w / 2 - 50 + slide * 0.5, y, 'cyan', 0.9, 'left')
-    drawArcadeText(ctx, '◀◀', SCREEN_WIDTH / 2 + w / 2 + 50 - slide * 0.5, y, 'cyan', 0.9, 'right')
+    drawArcadeText(ctx, '▶▶', SCREEN_WIDTH / 2 - w / 2 - 48 + slide * 0.5, y, 'cyan', 0.85, 'left')
+    drawArcadeText(ctx, '◀◀', SCREEN_WIDTH / 2 + w / 2 + 48 - slide * 0.5, y, 'cyan', 0.85, 'right')
     ctx.globalAlpha = 1
   }
 
@@ -837,15 +836,15 @@ const KIND_SCALE: Partial<Record<string, number>> = {
   chevronRight: 0.24,
   startBanner: 0.76,
   jacaranda: 0.54,
-  // Shared Banners & Fork Gantries (lowered eye-level span)
+  // Shared Banners & Fork Gantries (low-slung Nano Banana steel span)
   finishBanner: 0.76,
-  forkGantry: 1.42,
-  forkGantryForest: 1.42,
-  forkGantryBeach: 1.42,
-  forkGantryShore: 1.42,
-  forkGantryRuins: 1.42,
-  forkGantryWoods: 1.42,
-  forkGantryNeon: 1.42,
+  forkGantry: 1.38,
+  forkGantryForest: 1.38,
+  forkGantryBeach: 1.38,
+  forkGantryShore: 1.38,
+  forkGantryRuins: 1.38,
+  forkGantryWoods: 1.38,
+  forkGantryNeon: 1.38,
   // Beach & Coastal
   beachHutPink: 0.48,
   beachHutMint: 0.48,
@@ -5380,28 +5379,8 @@ function renderHud(
   drawArcadeText(ctx, gearVal, rightEdge, 62, 'white', 1, 'right')
   drawArcadeText(ctx, 'GEAR ', rightEdge - gearValW, 62, 'gold', 1, 'right')
 
-  // Subtle commit ID + FPS counter tucked in the bottom-right corner
-  const fpsStr = `${String(state.fps).padStart(2, '0')} FPS`
-  const fpsPal: HudPalette = state.fps >= 55 ? 'green' : state.fps >= 35 ? 'gold' : 'red'
-  drawArcadeText(
-    ctx,
-    fpsStr,
-    SCREEN_WIDTH - 14,
-    SCREEN_HEIGHT - 20,
-    fpsPal,
-    0.65,
-    'right',
-  )
-  const buildLabel = `${import.meta.env.DEV ? 'DEV ' : ''}${__APP_COMMIT__.toUpperCase()}`
-  drawArcadeText(
-    ctx,
-    buildLabel,
-    SCREEN_WIDTH - 14 - Math.round(measureArcadeText(fpsStr, 0.65)) - 12,
-    SCREEN_HEIGHT - 20,
-    'dim',
-    0.58,
-    'right',
-  )
+  // Bottom-left: live Split Navigator showing the next two upcoming splits & pulsing when you take a split
+  renderNextSplitsHud(ctx, state, track)
 
   // Prompt when stopped in manual mode
   if (!state.autopilot && state.phase === 'racing' && state.speed < 200) {
@@ -5417,6 +5396,256 @@ function renderHud(
         0.9,
         'center',
       )
+    }
+  }
+}
+
+/** Compact crisp labels for the bottom-left Split Navigator mini-tree */
+const SHORT_ROUTE_NAME: Record<RouteId, string> = {
+  trunk: 'MIAMI',
+  forest: 'FOREST',
+  beach: 'BEACH',
+  ruins: 'RUINS',
+  woods: 'WOODS',
+  neon: 'NEON',
+  coast: 'COAST',
+  temple: 'TEMPLE',
+  desert: 'DESERT',
+  mist: 'ALPINE',
+  autumn: 'AUTUMN',
+  downtown: 'DOWNTOWN',
+  causeway: 'CAUSEWAY',
+  canyon: 'CYPRESS',
+  surf: 'SURF',
+}
+
+let splitHudLastRoute: RouteId | null = null
+let splitHudFlashStart = -10
+let splitHudTakenName = ''
+
+/**
+ * Bottom-left Split Navigator HUD: replaces the old FPS/commit readout with a live retro-GPS
+ * branching preview of the next TWO upcoming splits, lighting up whichever path you lean toward
+ * and flashing dynamically whenever you take a split.
+ */
+function renderNextSplitsHud(ctx: DrawContext, state: GameState, track: Track): void {
+  if (state.phase === 'countdown') {
+    splitHudLastRoute = state.routeId
+    splitHudFlashStart = -10
+    splitHudTakenName = ''
+  } else if (splitHudLastRoute !== null && splitHudLastRoute !== state.routeId) {
+    splitHudLastRoute = state.routeId
+    splitHudFlashStart = state.time
+    splitHudTakenName = ROUTE_NAMES[state.routeId] ?? SHORT_ROUTE_NAME[state.routeId]
+  } else if (splitHudLastRoute === null) {
+    splitHudLastRoute = state.routeId
+  }
+
+  const flashAge = state.time - splitHudFlashStart
+  const flash = flashAge >= 0 && flashAge < 2.2 ? 1 - flashAge / 2.2 : 0
+  const pulse = flash > 0 ? Math.sin(flashAge * 18) * 0.5 + 0.5 : 0
+
+  const x = 14
+  const w = 286
+  const h = 92
+  const y = SCREEN_HEIGHT - h - 12
+
+  const curId = state.routeId
+  const curCol = ROUTE_COLOURS[curId] ?? '#2cf6ff'
+  const kids1 = track.children[curId]
+  const route = track.routes[curId]
+  const legEnd = route.finishIndex !== undefined ? route.finishIndex * SEGMENT_LENGTH : route.length
+  const legProgress = clamp(state.position / Math.max(1, legEnd), 0, 1)
+
+  // Translucent dark GPS casing + active split flash glow
+  ctx.fillStyle = 'rgba(8, 5, 22, 0.84)'
+  ctx.fillRect(x, y, w, h)
+  if (flash > 0.01) {
+    ctx.fillStyle = `rgba(44, 246, 255, ${(flash * (0.14 + 0.14 * pulse)).toFixed(3)})`
+    ctx.fillRect(x, y, w, h)
+  }
+  // Crisp neon outer border (pulses bright gold/cyan right after taking a split!)
+  const borderCol =
+    flash > 0.05
+      ? pulse > 0.5
+        ? '#ffe96b'
+        : '#2cf6ff'
+      : 'rgba(44, 246, 255, 0.48)'
+  ctx.fillStyle = borderCol
+  ctx.fillRect(x, y, w, 1.5)
+  ctx.fillRect(x, y + h - 1.5, w, 1.5)
+  ctx.fillRect(x, y, 1.5, h)
+  ctx.fillRect(x + w - 1.5, y, 1.5, h)
+
+  // Header strip: current route or "ENTERED <BIOME>!" flash + upcoming split status
+  const headerH = 20
+  ctx.fillStyle = 'rgba(18, 12, 42, 0.92)'
+  ctx.fillRect(x + 1.5, y + 1.5, w - 3, headerH)
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.12)'
+  ctx.fillRect(x + 2, y + headerH + 1, w - 4, 1)
+
+  if (flash > 0.15 && splitHudTakenName) {
+    drawArcadeText(ctx, `▸ ${splitHudTakenName}`, x + 8, y + 6, pulse > 0.5 ? 'gold' : 'cyan', 0.56, 'left')
+    drawArcadeText(ctx, 'NEXT SPLITS', x + w - 8, y + 6, 'pink', 0.5, 'right')
+  } else {
+    ctx.fillStyle = curCol
+    ctx.fillRect(x + 8, y + 8, 6, 6)
+    drawArcadeText(ctx, SHORT_ROUTE_NAME[curId], x + 19, y + 6, 'white', 0.56, 'left')
+    const subTag = !kids1
+      ? 'FINAL STAGE'
+      : track.children[kids1.left] || track.children[kids1.right]
+        ? 'NEXT 2 SPLITS'
+        : 'FINAL SPLIT'
+    drawArcadeText(ctx, subTag, x + w - 8, y + 6, 'cyan', 0.48, 'right')
+  }
+
+  // Body diagram area
+  const bx = x + 10
+  const by = y + headerH + 6
+  const bw = w - 20
+  const bh = h - headerH - 12
+
+  // Helper: draw clean crisp angled connector between two nodes
+  const drawBranchLine = (
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    colour: string,
+    active: boolean,
+  ): void => {
+    const midX = x0 + (x1 - x0) * 0.45
+    const thick = active ? 2.4 : 1.3
+    ctx.fillStyle = active ? colour : 'rgba(140, 150, 190, 0.32)'
+    // Horizontal out -> vertical elbow -> horizontal into target (crisp retro GPS trace)
+    ctx.fillRect(Math.min(x0, midX), y0 - thick / 2, Math.abs(midX - x0) + 1, thick)
+    ctx.fillRect(midX - thick / 2, Math.min(y0, y1), thick, Math.abs(y1 - y0) + 1)
+    ctx.fillRect(Math.min(midX, x1), y1 - thick / 2, Math.abs(x1 - midX) + 1, thick)
+  }
+
+  if (!kids1) {
+    // Stage 4 (Final Stage): live progress sprint track to the chequered GOAL!
+    const midY = by + bh * 0.46
+    const startX = bx + 8
+    const endX = bx + bw - 54
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)'
+    ctx.fillRect(startX, midY - 2, endX - startX, 4)
+    const progX = startX + (endX - startX) * legProgress
+    ctx.fillStyle = curCol
+    ctx.fillRect(startX, midY - 2, Math.max(2, progX - startX), 4)
+    // Glowing car blip
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(progX - 3, midY - 4, 6, 8)
+    ctx.fillStyle = '#ff2a85'
+    ctx.fillRect(progX - 2, midY - 3, 4, 6)
+    // Mini chequered flag at GOAL
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        ctx.fillStyle = (r + c) % 2 === 0 ? '#ffffff' : '#141224'
+        ctx.fillRect(endX + 4 + c * 4, midY - 6 + r * 4, 4, 4)
+      }
+    }
+    drawArcadeText(ctx, 'GOAL', bx + bw - 2, midY - 5, 'gold', 0.56, 'right')
+    drawArcadeText(ctx, ROUTE_NAMES[curId], bx + bw / 2, by + bh - 12, 'cyan', 0.52, 'center')
+    return
+  }
+
+  // Has at least 1 upcoming split!
+  const leanLeft = state.forkChoice === 'left'
+  const leanRight = state.forkChoice === 'right'
+  const kids2L = track.children[kids1.left]
+  const kids2R = track.children[kids1.right]
+  const hasSecondSplit = Boolean(kids2L && kids2R)
+
+  const rootX = bx + 6
+  const rootY = by + bh / 2
+  const s1X = hasSecondSplit ? bx + 54 : bx + 74
+  const s1TopY = by + bh * 0.25
+  const s1BotY = by + bh * 0.75
+
+  // Current leg progress stem before Split 1
+  const forkNodeX = bx + 28
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.18)'
+  ctx.fillRect(rootX, rootY - 1.5, forkNodeX - rootX, 3)
+  ctx.fillStyle = curCol
+  ctx.fillRect(rootX, rootY - 1.5, (forkNodeX - rootX) * legProgress, 3)
+  // Car blip advancing toward the upcoming fork node
+  const blipX = rootX + (forkNodeX - rootX) * legProgress
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(blipX - 2.5, rootY - 3.5, 5, 7)
+
+  // Split 1 connectors (Left = top, Right = bottom)
+  drawBranchLine(forkNodeX, rootY, s1X, s1TopY, ROUTE_COLOURS[kids1.left], leanLeft)
+  drawBranchLine(forkNodeX, rootY, s1X, s1BotY, ROUTE_COLOURS[kids1.right], leanRight)
+
+  // Split 1 nodes & labels
+  const drawNode = (nx: number, ny: number, col: string, active: boolean): void => {
+    const r = active ? 3.5 : 2.5
+    ctx.fillStyle = active ? '#ffffff' : 'rgba(180, 190, 220, 0.45)'
+    ctx.fillRect(nx - r, ny - r, r * 2, r * 2)
+    ctx.fillStyle = col
+    ctx.fillRect(nx - (r - 1), ny - (r - 1), (r - 1) * 2, (r - 1) * 2)
+  }
+  drawNode(s1X, s1TopY, ROUTE_COLOURS[kids1.left], leanLeft)
+  drawNode(s1X, s1BotY, ROUTE_COLOURS[kids1.right], leanRight)
+
+  drawArcadeText(
+    ctx,
+    SHORT_ROUTE_NAME[kids1.left],
+    s1X + 7,
+    s1TopY - 4.5,
+    leanLeft ? 'gold' : 'dim',
+    0.52,
+    'left',
+  )
+  drawArcadeText(
+    ctx,
+    SHORT_ROUTE_NAME[kids1.right],
+    s1X + 7,
+    s1BotY - 4.5,
+    leanRight ? 'gold' : 'dim',
+    0.52,
+    'left',
+  )
+
+  if (hasSecondSplit && kids2L && kids2R) {
+    // Split 2: show BOTH pairs of upcoming grandchildren cleanly in the right column!
+    const s2FromX = s1X + 68
+    const s2ToX = bx + bw - 82
+    const rows: ReadonlyArray<{
+      fromY: number
+      toY: number
+      id: RouteId
+      active: boolean
+    }> = [
+      { fromY: s1TopY, toY: by + 7, id: kids2L.left, active: leanLeft },
+      { fromY: s1TopY, toY: by + 22, id: kids2L.right, active: leanLeft },
+      { fromY: s1BotY, toY: by + 37, id: kids2R.left, active: leanRight },
+      { fromY: s1BotY, toY: by + 52, id: kids2R.right, active: leanRight },
+    ]
+    for (const row of rows) {
+      drawBranchLine(s2FromX, row.fromY, s2ToX, row.toY, ROUTE_COLOURS[row.id], row.active)
+      drawNode(s2ToX, row.toY, ROUTE_COLOURS[row.id], row.active)
+      drawArcadeText(
+        ctx,
+        SHORT_ROUTE_NAME[row.id],
+        s2ToX + 6,
+        row.toY - 4,
+        row.active ? 'white' : 'dim',
+        0.46,
+        'left',
+      )
+    }
+  } else {
+    // Stage 3 -> Final Split: connect both finishes directly to mini checkered GOAL flags!
+    const goalX = bx + bw - 44
+    drawBranchLine(s1X + 78, s1TopY, goalX - 6, s1TopY, ROUTE_COLOURS[kids1.left], leanLeft)
+    drawBranchLine(s1X + 78, s1BotY, goalX - 6, s1BotY, ROUTE_COLOURS[kids1.right], leanRight)
+    for (const [gy, active] of [
+      [s1TopY, leanLeft],
+      [s1BotY, leanRight],
+    ] as const) {
+      drawArcadeText(ctx, 'GOAL', goalX, gy - 4.5, active ? 'gold' : 'dim', 0.5, 'left')
     }
   }
 }

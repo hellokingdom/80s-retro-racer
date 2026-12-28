@@ -398,8 +398,8 @@ export function routeMapFor(
  */
 export const MAP_CROP = { x: 28, y: 40, w: 912, h: 436 };
 
-/** The satnav unit: its size, and the screen window in it (unit pixels) */
-export const SATNAV = { w: 800, h: 444, screen: { x: 48, y: 24, w: 704, h: 378 } };
+/** The satnav unit: fills the full 960x540 viewport with just a sleek retro GPS hardware border */
+export const SATNAV = { w: 960, h: 540, screen: { x: 42, y: 18, w: 876, h: 478 } };
 
 const roundRect = (g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void => {
   g.beginPath();
@@ -506,60 +506,60 @@ export function createSatnavFrame(): HTMLCanvasElement {
     g.textBaseline = 'middle';
     g.fillText(text, x + bw / 2, y + bh / 2 + 1);
   };
-  button(10, 110, 26, 38, 'MENU');
-  button(10, 168, 26, 38, '+');
-  button(10, 226, 26, 38, '−');
-  button(10, 284, 26, 38, 'DEST');
+  button(8, 134, 24, 42, 'MENU');
+  button(8, 196, 24, 42, '+');
+  button(8, 258, 24, 42, '−');
+  button(8, 320, 24, 42, 'DEST');
 
   // Right: GPS lamp (lit), a rotary knob with a grip and a pointer, and a VOL label
-  const lampX = w - 24;
-  const lampGlow = g.createRadialGradient(lampX, 96, 0, lampX, 96, 14);
+  const lampX = w - 21;
+  const lampGlow = g.createRadialGradient(lampX, 118, 0, lampX, 118, 14);
   lampGlow.addColorStop(0, 'rgba(92, 255, 157, 0.7)');
   lampGlow.addColorStop(1, 'rgba(92, 255, 157, 0)');
   g.fillStyle = lampGlow;
-  g.fillRect(lampX - 14, 82, 28, 28);
+  g.fillRect(lampX - 14, 104, 28, 28);
   g.fillStyle = '#5cff9d';
   g.beginPath();
-  g.arc(lampX, 96, 3.5, 0, Math.PI * 2);
+  g.arc(lampX, 118, 3.5, 0, Math.PI * 2);
   g.fill();
   g.fillStyle = '#e8fff0';
-  g.fillRect(lampX - 1, 95, 1, 1);
+  g.fillRect(lampX - 1, 117, 1, 1);
   g.fillStyle = '#9aa0b8';
   g.font = mono(8);
   g.textAlign = 'center';
-  g.fillText('GPS', lampX, 112);
-  const kx = w - 24;
-  const ky = 214;
+  g.fillText('GPS', lampX, 134);
+  const kx = w - 21;
+  const ky = 264;
   g.fillStyle = '#07070a';
   g.beginPath();
-  g.arc(kx, ky + 2, 17, 0, Math.PI * 2);
+  g.arc(kx, ky + 2, 16, 0, Math.PI * 2);
   g.fill();
-  const knob = g.createRadialGradient(kx - 5, ky - 6, 2, kx, ky, 17);
+  const knob = g.createRadialGradient(kx - 5, ky - 6, 2, kx, ky, 16);
   knob.addColorStop(0, '#6a6e7e');
   knob.addColorStop(1, '#22242c');
   g.fillStyle = knob;
   g.beginPath();
-  g.arc(kx, ky, 16, 0, Math.PI * 2);
+  g.arc(kx, ky, 15, 0, Math.PI * 2);
   g.fill();
   for (let i = 0; i < 24; i++) {
     const a = (i / 24) * Math.PI * 2;
     g.fillStyle = i % 2 ? 'rgba(0, 0, 0, 0.45)' : 'rgba(255, 255, 255, 0.12)';
-    g.fillRect(Math.round(kx + Math.cos(a) * 14.5), Math.round(ky + Math.sin(a) * 14.5), 2, 2);
+    g.fillRect(Math.round(kx + Math.cos(a) * 13.5), Math.round(ky + Math.sin(a) * 13.5), 2, 2);
   }
   g.fillStyle = '#ff9a2e';
-  g.fillRect(kx - 1, ky - 13, 2, 7);
+  g.fillRect(kx - 1, ky - 12, 2, 6);
   g.fillStyle = '#9aa0b8';
-  g.fillText('VOL', kx, ky + 28);
+  g.fillText('VOL', kx, ky + 26);
 
   // Bottom: speaker grilles either side of the chrome NAVI 86 badge
-  for (const gx of [70, w - 230]) {
+  for (const gx of [76, w - 236]) {
     for (let i = 0; i < 16; i++) {
-      roundRect(g, gx + i * 10, h - 30, 5, 16, 2.5);
+      roundRect(g, gx + i * 10, h - 28, 5, 14, 2.5);
       g.fillStyle = '#07070a';
       g.fill();
     }
   }
-  const badgeY = h - 22;
+  const badgeY = h - 20;
   g.font = 'bold italic 20px ui-monospace, Menlo, Consolas, monospace';
   g.textAlign = 'center';
   g.textBaseline = 'middle';

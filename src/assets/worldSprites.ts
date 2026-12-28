@@ -164,24 +164,25 @@ const EXPRESSWAY_RECTS: Readonly<Record<string, Rect>> = {
   soundBarrier: [251, 456, 340, 200],
 };
 
-/** Large, high-contrast eye-level highway signboard panels mounted across `src/assets/forkGantryBase.webp` (1280×350) */
-const FORK_LEFT_BOARD: Rect = [118, 20, 484, 152];
-const FORK_RIGHT_BOARD: Rect = [678, 20, 484, 152];
+/** Exact signboard cutout panels behind the riveted steel frames of `src/assets/forkGantryBase.webp` (1280×477) */
+const FORK_LEFT_BOARD: Rect = [224, 58, 352, 178];
+const FORK_RIGHT_BOARD: Rect = [706, 58, 352, 178];
+
+/** Classic authentic interstate/highway green used uniformly across all overhead fork gantries */
+const HIGHWAY_SIGN_GREEN = '#0b6e42';
 
 const FORK_GANTRY_SPECS: ReadonlyArray<{
   kind: RoadsideSpriteKind;
   leftLabel: string;
-  leftColor: string;
   rightLabel: string;
-  rightColor: string;
 }> = [
-  { kind: 'forkGantry', leftLabel: 'FOREST', leftColor: '#128550', rightLabel: 'BEACH', rightColor: '#0ca4d4' },
-  { kind: 'forkGantryForest', leftLabel: 'RUINS', leftColor: '#9c8344', rightLabel: 'DEEP FOREST', rightColor: '#136e48' },
-  { kind: 'forkGantryBeach', leftLabel: 'NEON CITY', leftColor: '#9226a8', rightLabel: 'COAST HWY', rightColor: '#0ca4d4' },
-  { kind: 'forkGantryShore', leftLabel: 'CYPRESS', leftColor: '#2c7d4b', rightLabel: 'SURF COAST', rightColor: '#0ca4d4' },
-  { kind: 'forkGantryRuins', leftLabel: 'TEMPLE', leftColor: '#9c8344', rightLabel: 'DESERT', rightColor: '#cc6032' },
-  { kind: 'forkGantryWoods', leftLabel: 'ALPINE PASS', leftColor: '#1f70b8', rightLabel: 'AUTUMN', rightColor: '#d4621c' },
-  { kind: 'forkGantryNeon', leftLabel: 'DOWNTOWN', leftColor: '#9226a8', rightLabel: 'CAUSEWAY', rightColor: '#2266c4' },
+  { kind: 'forkGantry', leftLabel: 'FOREST', rightLabel: 'BEACH' },
+  { kind: 'forkGantryForest', leftLabel: 'RUINS', rightLabel: 'DEEP FOREST' },
+  { kind: 'forkGantryBeach', leftLabel: 'NEON CITY', rightLabel: 'COAST HWY' },
+  { kind: 'forkGantryShore', leftLabel: 'CYPRESS', rightLabel: 'SURF COAST' },
+  { kind: 'forkGantryRuins', leftLabel: 'TEMPLE', rightLabel: 'DESERT' },
+  { kind: 'forkGantryWoods', leftLabel: 'ALPINE PASS', rightLabel: 'AUTUMN' },
+  { kind: 'forkGantryNeon', leftLabel: 'DOWNTOWN', rightLabel: 'CAUSEWAY' },
 ];
 
 /** Kinds that receive an automatic nighttime emissive glow map extracted from their neon/lit pixels */
@@ -321,13 +322,15 @@ function extractEmissiveGlow(src: HTMLCanvasElement): HTMLCanvasElement {
   return out;
 }
 
-/** Stamps huge, ultra-legible, high-contrast highway signboards onto the lowered HD Fork Gantry */
+/**
+ * Composites authentic interstate-green overhead highway signboards physically tucked behind
+ * the riveted Nano Banana steel gantry cutouts, with lighting & frame shadows layered OVER
+ * the screen-printed reflective white highway text so it sits naturally on the metal panel.
+ */
 function composeForkGantry(
   base: HTMLImageElement,
   leftLabel: string,
-  leftColor: string,
   rightLabel: string,
-  rightColor: string,
 ): HTMLCanvasElement {
   const w = base.naturalWidth;
   const h = base.naturalHeight;
@@ -336,84 +339,95 @@ function composeForkGantry(
   c.height = h;
   const ctx = c.getContext('2d');
   if (!ctx) throw new Error('Could not acquire 2D context for fork gantry');
-  ctx.drawImage(base, 0, 0);
 
-  const paintBoard = ([bx, by, bw, bh]: Rect, label: string, colour: string, side: 'left' | 'right'): void => {
-    // Heavy dark steel casing frame
-    ctx.fillStyle = '#0b1020';
-    ctx.fillRect(bx - 6, by - 6, bw + 12, bh + 12);
-
-    // Vivid, saturated retro highway signboard face (high contrast against any sky!)
+  const paintBoard = ([bx, by, bw, bh]: Rect, label: string): void => {
+    // 1. Authentic baked-enamel highway green sheet with subtle top-lit gradation
     const grad = ctx.createLinearGradient(bx, by, bx, by + bh);
-    grad.addColorStop(0, colour);
-    grad.addColorStop(0.7, colour);
-    grad.addColorStop(1, '#0c1428');
+    grad.addColorStop(0, '#0f824e');
+    grad.addColorStop(0.55, HIGHWAY_SIGN_GREEN);
+    grad.addColorStop(1, '#074f2f');
     ctx.fillStyle = grad;
     ctx.fillRect(bx, by, bw, bh);
 
-    // Crisp reflective double white highway-sign border
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(bx + 7, by + 7, bw - 14, bh - 14);
-
-    // Subtle warm overhead floodlight wash from the mounted gantry lamps
-    for (const fx of [0.22, 0.5, 0.78]) {
-      const lg = ctx.createRadialGradient(bx + bw * fx, by + 4, 4, bx + bw * fx, by + 18, 95);
-      lg.addColorStop(0, 'rgba(255, 250, 215, 0.22)');
-      lg.addColorStop(1, 'rgba(255, 250, 215, 0)');
-      ctx.fillStyle = lg;
-      ctx.fillRect(bx + 4, by + 4, bw - 8, bh - 8);
+    // Subtle vertical bolted aluminium panel seams across the signboard backing
+    for (let sx = bx + 58; sx < bx + bw - 20; sx += 58) {
+      ctx.fillStyle = 'rgba(0, 18, 10, 0.24)';
+      ctx.fillRect(sx, by, 2, bh);
+      ctx.fillStyle = 'rgba(220, 255, 236, 0.08)';
+      ctx.fillRect(sx + 2, by, 1, bh);
     }
 
-    // Chunky pure-white highway directional arrow along top half
-    const ax = bx + bw / 2;
-    const ay = by + 46;
-    const drawArrow = (dx: number, dy: number, fill: string): void => {
-      ctx.fillStyle = fill;
-      ctx.beginPath();
-      if (side === 'left') {
-        ctx.moveTo(ax - 74 + dx, ay + dy);
-        ctx.lineTo(ax - 28 + dx, ay - 24 + dy);
-        ctx.lineTo(ax - 28 + dx, ay - 10 + dy);
-        ctx.lineTo(ax + 72 + dx, ay - 10 + dy);
-        ctx.lineTo(ax + 72 + dx, ay + 10 + dy);
-        ctx.lineTo(ax - 28 + dx, ay + 10 + dy);
-        ctx.lineTo(ax - 28 + dx, ay + 24 + dy);
-      } else {
-        ctx.moveTo(ax + 74 + dx, ay + dy);
-        ctx.lineTo(ax + 28 + dx, ay - 24 + dy);
-        ctx.lineTo(ax + 28 + dx, ay - 10 + dy);
-        ctx.lineTo(ax - 72 + dx, ay - 10 + dy);
-        ctx.lineTo(ax - 72 + dx, ay + 10 + dy);
-        ctx.lineTo(ax + 28 + dx, ay + 10 + dy);
-        ctx.lineTo(ax + 28 + dx, ay + 24 + dy);
-      }
-      ctx.closePath();
-      ctx.fill();
-    };
-    drawArrow(4, 4, 'rgba(8, 10, 22, 0.65)');
-    drawArrow(0, 0, '#ffffff');
+    // 2. Classic reflective off-white rounded highway border inset cleanly inside the riveted steel frame
+    ctx.strokeStyle = '#edf5f0';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(bx + 14, by + 14, bw - 28, bh - 28);
 
-    // Huge, ultra-crisp pure-white highway destination text with thick dark outline
-    let fontSize = 54;
+    // 3. Screen-printed Highway Gothic bold white lettering at one uniform size across every sign (no arrows)
+    const words = label.split(' ');
+    const SIGN_FONT_SIZE = 44;
+    const LINE_GAP = 48;
+    const cx = bx + bw / 2;
+    const cy = by + bh / 2;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `900 ${fontSize}px "Arial Black", Impact, ui-sans-serif, system-ui, sans-serif`;
-    while (fontSize > 30 && ctx.measureText(label).width > bw - 48) {
-      fontSize -= 2;
-      ctx.font = `900 ${fontSize}px "Arial Black", Impact, ui-sans-serif, system-ui, sans-serif`;
+    ctx.font = `800 ${SIGN_FONT_SIZE}px "Helvetica Neue", "Arial Narrow", Arial, ui-sans-serif, system-ui, sans-serif`;
+
+    const drawPrintedLine = (text: string, y: number): void => {
+      // Subtle 2px embossed paint shadow (no thick black sticker outline)
+      ctx.fillStyle = 'rgba(3, 26, 15, 0.5)';
+      ctx.fillText(text, cx + 2, y + 2);
+      ctx.fillStyle = '#eef6f1';
+      ctx.fillText(text, cx, y);
+    };
+
+    if (words.length === 2) {
+      drawPrintedLine(words[0], cy - LINE_GAP / 2);
+      drawPrintedLine(words[1], cy + LINE_GAP / 2);
+    } else {
+      drawPrintedLine(label, cy);
     }
-    const ty = by + 108;
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 10;
-    ctx.strokeStyle = '#090d1a';
-    ctx.strokeText(label, ax, ty);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText(label, ax, ty);
+
+    // 5. LAYER LIGHTING & HARDWARE SHADOWS *OVER* THE PAINTED TEXT so it looks physically on the metal sign!
+    // Soft shadow cast downward by the overhanging steel bezel & floodlight bar
+    const topShadow = ctx.createLinearGradient(bx, by, bx, by + 28);
+    topShadow.addColorStop(0, 'rgba(4, 14, 10, 0.52)');
+    topShadow.addColorStop(1, 'rgba(4, 14, 10, 0)');
+    ctx.fillStyle = topShadow;
+    ctx.fillRect(bx, by, bw, 28);
+
+    // Subtle bottom recess shadow inside the lower steel channel
+    const botShadow = ctx.createLinearGradient(bx, by + bh - 20, bx, by + bh);
+    botShadow.addColorStop(0, 'rgba(4, 14, 10, 0)');
+    botShadow.addColorStop(1, 'rgba(4, 14, 10, 0.42)');
+    ctx.fillStyle = botShadow;
+    ctx.fillRect(bx, by + bh - 20, bw, 20);
+
+    // Warm golden-white halogen floodlight cones washing across BOTH the green sign & white text!
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    for (const fx of [0.19, 0.5, 0.81]) {
+      const lg = ctx.createRadialGradient(bx + bw * fx, by + 4, 6, bx + bw * fx, by + 46, 118);
+      lg.addColorStop(0, 'rgba(255, 244, 196, 0.34)');
+      lg.addColorStop(0.55, 'rgba(255, 238, 178, 0.12)');
+      lg.addColorStop(1, 'rgba(255, 238, 178, 0)');
+      ctx.fillStyle = lg;
+      ctx.fillRect(bx, by, bw, bh);
+    }
+    // Subtle retro-reflective diagonal highway enamel sheen across the whole panel
+    const sheen = ctx.createLinearGradient(bx, by, bx + bw * 0.75, by + bh);
+    sheen.addColorStop(0, 'rgba(255, 255, 255, 0.08)');
+    sheen.addColorStop(0.45, 'rgba(255, 255, 255, 0)');
+    sheen.addColorStop(0.55, 'rgba(255, 255, 255, 0.05)');
+    sheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.restore();
   };
 
-  paintBoard(FORK_LEFT_BOARD, leftLabel, leftColor, 'left');
-  paintBoard(FORK_RIGHT_BOARD, rightLabel, rightColor, 'right');
+  // Paint boards FIRST, then composite the riveted Nano Banana steel frame & lamps physically ON TOP!
+  paintBoard(FORK_LEFT_BOARD, leftLabel);
+  paintBoard(FORK_RIGHT_BOARD, rightLabel);
+  ctx.drawImage(base, 0, 0);
   return c;
 }
 
@@ -464,9 +478,9 @@ export async function loadWorldHdSprites(): Promise<WorldHdSprites> {
   props.bridgeTower = sliceRect(bridgeTowerImg, [0, 0, bridgeTowerImg.naturalWidth, bridgeTowerImg.naturalHeight]);
   props.expresswayGantry = sliceRect(expresswayGantryImg, [0, 0, expresswayGantryImg.naturalWidth, expresswayGantryImg.naturalHeight]);
 
-  // All 7 Fork Gantries composited on the HD truss frame
+  // All 7 Fork Gantries composited on the HD truss frame in classic highway green
   for (const spec of FORK_GANTRY_SPECS) {
-    props[spec.kind] = composeForkGantry(forkBaseImg, spec.leftLabel, spec.leftColor, spec.rightLabel, spec.rightColor);
+    props[spec.kind] = composeForkGantry(forkBaseImg, spec.leftLabel, spec.rightLabel);
   }
 
   // Slice standard single-entry sheets
