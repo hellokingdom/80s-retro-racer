@@ -20,6 +20,8 @@ export interface InputCallbacks {
   onToggleGuide?: () => void;
   /** O: open / close the options dashboard */
   onToggleOptions?: () => void;
+  /** F: open / close the Ferrari car color selector */
+  onToggleCarSelect?: () => void;
   onRestart?: () => void;
   /** Menu navigation (options & music select): arrows / WASD, repeats while held */
   onMenu?: (direction: 'left' | 'right' | 'up' | 'down') => void;
@@ -107,6 +109,8 @@ export class InputController {
         this.callbacks.onToggleGuide?.();
       } else if (event.code === 'KeyO') {
         this.callbacks.onToggleOptions?.();
+      } else if (event.code === 'KeyF') {
+        this.callbacks.onToggleCarSelect?.();
       } else if (event.code === 'Space') {
         this.callbacks.onMenuToggle?.();
       } else if (event.code === 'KeyL') {

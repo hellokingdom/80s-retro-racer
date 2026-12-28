@@ -1,6 +1,11 @@
 import ferrariCrashRollSheetUrl from './ferrariCrashRollSheet.webp';
 import ferrariCrashFlipSheetUrl from './ferrariCrashFlipSheet.webp';
-import { CAR_CANVAS_WIDTH } from './carSprite';
+import {
+  buildPaintLut,
+  CAR_CANVAS_WIDTH,
+  isCarBodyRedPixel,
+  type PlayerCarPaint,
+} from './carSprite';
 
 export const CRASH_FLIP_FRAMES = 12;
 export const CRASH_SHEET_COLS = 4;
@@ -140,4 +145,33 @@ export function loadFerrariCrashRollSet(): Promise<CrashSpriteSet> {
 /** Loads the 12-frame Nano Banana 3 OutRun-style forward bonnet-down vertical flip sprite sheet */
 export function loadFerrariCrashFlipSet(): Promise<CrashSpriteSet> {
   return sliceCrashSheet(ferrariCrashFlipSheetUrl, FLIP_ANGLES_DEG, FLIP_HEIGHTS, FLIP_TIRE_Y);
+}
+
+/** Recolors all 12 3D crash frames to match the player's selected car paint */
+export function buildPaintedCrashSpriteSet(base: CrashSpriteSet, paint: PlayerCarPaint): CrashSpriteSet {
+  if (paint.original) return base;
+  const lut = buildPaintLut(paint);
+  const frames = base.frames.map((src) => {
+    const w = src.width;
+    const h = src.height;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) throw new Error('Could not create painted crash sprite canvas');
+    ctx.drawImage(src, 0, 0);
+    const img = ctx.getImageData(0, 0, w, h);
+    const d = img.data;
+    for (let p = 0; p < d.length; p += 4) {
+      if (d[p + 3] === 0) continue;
+      const r = d[p];
+      if (!isCarBodyRedPixel(r, d[p + 1], d[p + 2])) continue;
+      d[p] = lut[r * 3];
+      d[p + 1] = lut[r * 3 + 1];
+      d[p + 2] = lut[r * 3 + 2];
+    }
+    ctx.putImageData(img, 0, 0);
+    return canvas;
+  });
+  return { ...base, frames };
 }

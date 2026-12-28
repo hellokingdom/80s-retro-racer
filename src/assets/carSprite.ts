@@ -1168,7 +1168,7 @@ export function yawToFrameIndex(normalizedYaw: number, count: number): number {
   return Math.round(((clamped + 1) / 2) * (count - 1));
 }
 
-/** A traffic paint job: the red paint's shading remapped from shadow to mid tone to highlight */
+/** A car paint job: the red paint's shading remapped from shadow to mid tone to highlight */
 export interface CarPaint {
   /** Gallery reference: car.<id> */
   id: string;
@@ -1178,7 +1178,83 @@ export interface CarPaint {
   highlight: [number, number, number];
 }
 
-/** Paint jobs for the traffic Ferraris (the player's car is the red one) */
+export interface PlayerCarPaint extends CarPaint {
+  /** Short 80s arcade showroom subtitle */
+  tagline: string;
+  /** True for the original factory Rosso Corsa sprite art (zero recolor overhead) */
+  original?: boolean;
+}
+
+/** Curated 80s Ferrari / Miami synthwave paint jobs available on the Car Selection screen */
+export const PLAYER_CAR_PAINTS: readonly PlayerCarPaint[] = [
+  {
+    id: 'rosso',
+    name: 'ROSSO CORSA',
+    tagline: 'CLASSIC MARANELLO RED',
+    shadow: [118, 12, 24],
+    mid: [228, 34, 48],
+    highlight: [255, 168, 174],
+    original: true,
+  },
+  {
+    id: 'bianco',
+    name: 'BIANCO MIAMI',
+    tagline: 'MIAMI VICE PEARL WHITE',
+    shadow: [140, 140, 154],
+    mid: [212, 212, 222],
+    highlight: [255, 255, 255],
+  },
+  {
+    id: 'giallo',
+    name: 'GIALLO MODENA',
+    tagline: 'MODENA RACING YELLOW',
+    shadow: [138, 88, 0],
+    mid: [240, 192, 22],
+    highlight: [255, 248, 175],
+  },
+  {
+    id: 'nero',
+    name: 'NERO DAYTONA',
+    tagline: 'MIDNIGHT STEALTH BLACK',
+    shadow: [14, 12, 24],
+    mid: [48, 44, 68],
+    highlight: [184, 184, 218],
+  },
+  {
+    id: 'blu',
+    name: 'BLU SERA',
+    tagline: 'COBALT SAPPHIRE METALLIC',
+    shadow: [12, 30, 118],
+    mid: [38, 102, 238],
+    highlight: [165, 212, 255],
+  },
+  {
+    id: 'cyan',
+    name: 'MIAMI TURBO',
+    tagline: 'NEON COAST TURBO TEAL',
+    shadow: [0, 82, 88],
+    mid: [24, 194, 184],
+    highlight: [182, 255, 242],
+  },
+  {
+    id: 'magenta',
+    name: 'OUTRUN PINK',
+    tagline: 'ARCADE SYNTHWAVE MAGENTA',
+    shadow: [112, 14, 68],
+    mid: [236, 46, 138],
+    highlight: [255, 186, 228],
+  },
+  {
+    id: 'viola',
+    name: 'VIOLA MIDNIGHT',
+    tagline: 'TWILIGHT METALLIC VIOLET',
+    shadow: [54, 14, 98],
+    mid: [146, 56, 226],
+    highlight: [226, 182, 255],
+  },
+];
+
+/** Paint jobs for the traffic Ferraris (the player's default car is the red one) */
 export const TRAFFIC_PAINTS: CarPaint[] = [
   { id: 'white', name: 'WHITE', shadow: [140, 140, 152], mid: [200, 200, 210], highlight: [255, 255, 255] },
   { id: 'black', name: 'BLACK', shadow: [12, 10, 20], mid: [42, 38, 60], highlight: [170, 170, 200] },
@@ -1188,23 +1264,32 @@ export const TRAFFIC_PAINTS: CarPaint[] = [
   { id: 'purple', name: 'PURPLE', shadow: [52, 12, 92], mid: [140, 52, 220], highlight: [222, 176, 255] },
 ];
 
-/**
- * Traffic versions of the car in other paints: the red/pink body paint is remapped to each
- * paint's colours (keeping the shading), while the taillight clusters stay red. The car's
- * pixels are read once per frame and reused for every paint.
- */
-export function buildPaintedCarSpriteSets(base: CarSpriteSet, paints: CarPaint[]): CarSpriteSet[] {
+/** Builds a 256×3 RGB lookup table mapping red-channel paint brightness to the target paint ramp */
+export function buildPaintLut(paint: CarPaint): Uint8ClampedArray {
   const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
-  // Per paint, a lookup from the red's brightness to the new colour
-  const luts = paints.map((paint) => {
-    const lut = new Uint8ClampedArray(256 * 3);
-    for (let r = 0; r < 256; r++) {
-      const t = Math.min(1, Math.max(0, (Math.pow(r / 255, 0.85) - 0.3) / 0.7));
-      const [a, b, u] = t < 0.5 ? [paint.shadow, paint.mid, t * 2] : [paint.mid, paint.highlight, (t - 0.5) * 2];
-      for (let c = 0; c < 3; c++) lut[r * 3 + c] = Math.round(lerp(a[c], b[c], u));
-    }
-    return lut;
-  });
+  const lut = new Uint8ClampedArray(256 * 3);
+  for (let r = 0; r < 256; r++) {
+    const t = Math.min(1, Math.max(0, (Math.pow(r / 255, 0.85) - 0.3) / 0.7));
+    const [a, b, u] = t < 0.5 ? [paint.shadow, paint.mid, t * 2] : [paint.mid, paint.highlight, (t - 0.5) * 2];
+    for (let c = 0; c < 3; c++) lut[r * 3 + c] = Math.round(lerp(a[c], b[c], u));
+  }
+  return lut;
+}
+
+/** True when a pixel belongs to the red/pink Ferrari bodywork (not tires, glass, chrome, or outlines) */
+export function isCarBodyRedPixel(r: number, g: number, b: number): boolean {
+  const isRed = r >= 45 && r >= g * 1.45 && r >= b * 1.25;
+  const isPinkHighlight = r >= 150 && r > g + 22 && r > b + 12 && b >= g * 0.78;
+  return isRed || isPinkHighlight;
+}
+
+/**
+ * Painted versions of the car: the red/pink body paint is remapped to each paint's colours
+ * (keeping the shading), while the taillight clusters stay red. The car's pixels are read
+ * once per frame and reused for every paint.
+ */
+export function buildPaintedCarSpriteSets(base: CarSpriteSet, paints: readonly CarPaint[]): CarSpriteSet[] {
+  const luts = paints.map(buildPaintLut);
   const frames = paints.map(() => [] as Array<[HTMLCanvasElement, HTMLCanvasElement]>);
   base.frames.forEach((pair, i) => {
     const a = base.anchors[i];
@@ -1221,7 +1306,7 @@ export function buildPaintedCarSpriteSets(base: CarSpriteSet, paints: CarPaint[]
       read.width = w;
       read.height = h;
       const rctx = read.getContext('2d', { willReadFrequently: true });
-      if (!rctx) throw new Error('Could not create traffic car canvas');
+      if (!rctx) throw new Error('Could not create painted car canvas');
       rctx.drawImage(src, 0, 0);
       const pixels = rctx.getImageData(0, 0, w, h);
       const d = pixels.data;
@@ -1231,13 +1316,8 @@ export function buildPaintedCarSpriteSets(base: CarSpriteSet, paints: CarPaint[]
         for (let x = 0; x < w; x++) {
           if (keep.some((k) => x >= k.x0 && x <= k.x1 && y >= k.y0 && y <= k.y1)) continue;
           const p = (y * w + x) * 4;
-          const r = d[p];
-          const g = d[p + 1];
-          const b = d[p + 2];
           if (d[p + 3] === 0) continue;
-          const isRed = r >= 45 && r >= g * 1.45 && r >= b * 1.25;
-          const isPinkHighlight = r >= 150 && r > g + 22 && r > b + 12 && b >= g * 0.78;
-          if (!isRed && !isPinkHighlight) continue;
+          if (!isCarBodyRedPixel(d[p], d[p + 1], d[p + 2])) continue;
           paintAt.push(p);
         }
       }
@@ -1260,4 +1340,10 @@ export function buildPaintedCarSpriteSets(base: CarSpriteSet, paints: CarPaint[]
     paints.forEach((_, k) => frames[k].push([painted[0][k], painted[1][k]]));
   });
   return frames.map((f) => ({ ...base, frames: f }));
+}
+
+/** Recolors the player car sprite set into a single paint (or returns `base` unchanged for factory red) */
+export function buildPaintedCarSpriteSet(base: CarSpriteSet, paint: PlayerCarPaint): CarSpriteSet {
+  if (paint.original) return base;
+  return buildPaintedCarSpriteSets(base, [paint])[0];
 }

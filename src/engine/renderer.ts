@@ -549,7 +549,10 @@ export function renderFrame(
     return
   }
   const hideRaceHud =
-    state.phase === 'options' || state.phase === 'connect' || Boolean(state.startScreen)
+    state.phase === 'options' ||
+    state.phase === 'carSelect' ||
+    state.phase === 'connect' ||
+    Boolean(state.startScreen)
   if (!hideRaceHud) {
     renderHud(ctx, state, track, baseSegment.zoneName, (track.depth[state.routeId] ?? 0) + 1)
     renderMusicCard(ctx, state)
@@ -2076,7 +2079,7 @@ function renderHeadlights(
 ): void {
   beamPool.on = false
   const night = smoothstep01((nightLevel - 0.15) / 0.5)
-  if (night < 0.02 || state.phase === 'select' || state.phase === 'options') return
+  if (night < 0.02 || state.phase === 'select' || state.phase === 'options' || state.phase === 'carSelect') return
   ctx.globalCompositeOperation = 'lighter'
   // The beams leave the car's nose. Seen from behind that is hidden under the roof line, so
   // start them where the road meets a point just inside the top of the car sprite, at the
