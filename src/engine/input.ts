@@ -119,11 +119,11 @@ export class InputController {
         this.callbacks.onToggleAntialias?.();
       } else if (event.code === 'KeyH') {
         this.callbacks.onToggleNight?.();
-      } else if (event.code === 'KeyM') {
+      } else if (event.code === 'KeyM' || (event.code === 'KeyB' && !event.shiftKey)) {
         this.callbacks.onToggleMap?.();
       } else if (event.code === 'Enter') {
         this.callbacks.onRestart?.();
-      } else if (event.code === 'KeyB') {
+      } else if (event.code === 'KeyV' || (event.code === 'KeyB' && event.shiftKey)) {
         this.callbacks.onToggleBeat?.();
       } else if (event.code === 'KeyT') {
         this.callbacks.onTap?.(event.shiftKey);
@@ -225,6 +225,8 @@ export class InputController {
       }
       // A on the finish screen races again, like Enter
       if (pressedNow(9) || (finished && pressedNow(0))) this.callbacks.onRestart?.();
+      // B while racing toggles the expanded route/split detail panel
+      if (!menu && !finished && pressedNow(1)) this.callbacks.onToggleMap?.();
       if (pressedNow(8)) this.callbacks.onPadUi?.('toggle');
       if (pressedNow(10)) this.callbacks.onToggleAutopilot?.();
     }
@@ -234,7 +236,7 @@ export class InputController {
     const drive = !menu && !ui;
     pad.gas = drive && (held(7) || held(0));
     pad.brake = drive && (held(6) || held(2));
-    pad.drift = drive && (held(5) || held(4) || held(1));
+    pad.drift = drive && (held(5) || held(4));
     pad.left = drive && (dpadLeft || stick < -0.5);
     pad.right = drive && (dpadRight || stick > 0.5);
     this.state.steerAxis = !drive || dpadLeft || dpadRight ? 0 : stick;
