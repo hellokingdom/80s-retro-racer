@@ -837,15 +837,15 @@ const KIND_SCALE: Partial<Record<string, number>> = {
   chevronRight: 0.24,
   startBanner: 0.76,
   jacaranda: 0.54,
-  // Shared Banners & Fork Gantries
+  // Shared Banners & Fork Gantries (lowered eye-level span)
   finishBanner: 0.76,
-  forkGantry: 1.36,
-  forkGantryForest: 1.36,
-  forkGantryBeach: 1.36,
-  forkGantryShore: 1.36,
-  forkGantryRuins: 1.36,
-  forkGantryWoods: 1.36,
-  forkGantryNeon: 1.36,
+  forkGantry: 1.42,
+  forkGantryForest: 1.42,
+  forkGantryBeach: 1.42,
+  forkGantryShore: 1.42,
+  forkGantryRuins: 1.42,
+  forkGantryWoods: 1.42,
+  forkGantryNeon: 1.42,
   // Beach & Coastal
   beachHutPink: 0.48,
   beachHutMint: 0.48,

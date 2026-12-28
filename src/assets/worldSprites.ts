@@ -14,7 +14,6 @@ import mojaveSheetUrl from './mojaveSheet.webp';
 import amalfiSheetUrl from './amalfiSheet.webp';
 import expresswaySheetUrl from './expresswaySheet.webp';
 import expresswayGantryUrl from './expresswayGantry.webp';
-import { chromeText } from './spriteKit';
 import type { CollectibleKind, RoadsideSpriteKind } from '../types';
 
 type Rect = readonly [x: number, y: number, w: number, h: number];
@@ -165,9 +164,9 @@ const EXPRESSWAY_RECTS: Readonly<Record<string, Rect>> = {
   soundBarrier: [251, 456, 340, 200],
 };
 
-/** Exact interior signboard rectangles inside the chrome frames of `src/assets/forkGantryBase.webp` (1280×500) */
-const FORK_LEFT_BOARD: Rect = [168, 24, 354, 108];
-const FORK_RIGHT_BOARD: Rect = [758, 24, 354, 108];
+/** Large, high-contrast eye-level highway signboard panels mounted across `src/assets/forkGantryBase.webp` (1280×350) */
+const FORK_LEFT_BOARD: Rect = [118, 20, 484, 152];
+const FORK_RIGHT_BOARD: Rect = [678, 20, 484, 152];
 
 const FORK_GANTRY_SPECS: ReadonlyArray<{
   kind: RoadsideSpriteKind;
@@ -215,6 +214,13 @@ const GLOW_KINDS: ReadonlySet<RoadsideSpriteKind> = new Set([
   'tollBooth',
   'metroSign',
   'expresswayGantry',
+  'forkGantry',
+  'forkGantryForest',
+  'forkGantryBeach',
+  'forkGantryShore',
+  'forkGantryRuins',
+  'forkGantryWoods',
+  'forkGantryNeon',
 ]);
 
 function loadImage(url: string): Promise<HTMLImageElement> {
@@ -315,7 +321,7 @@ function extractEmissiveGlow(src: HTMLCanvasElement): HTMLCanvasElement {
   return out;
 }
 
-/** Stamps crisp OutRun destination signboards inside the two panels of the HD overhead Fork Gantry */
+/** Stamps huge, ultra-legible, high-contrast highway signboards onto the lowered HD Fork Gantry */
 function composeForkGantry(
   base: HTMLImageElement,
   leftLabel: string,
@@ -333,31 +339,77 @@ function composeForkGantry(
   ctx.drawImage(base, 0, 0);
 
   const paintBoard = ([bx, by, bw, bh]: Rect, label: string, colour: string, side: 'left' | 'right'): void => {
+    // Heavy dark steel casing frame
+    ctx.fillStyle = '#0b1020';
+    ctx.fillRect(bx - 6, by - 6, bw + 12, bh + 12);
+
+    // Vivid, saturated retro highway signboard face (high contrast against any sky!)
     const grad = ctx.createLinearGradient(bx, by, bx, by + bh);
-    grad.addColorStop(0, '#0a1024');
-    grad.addColorStop(0.25, colour);
-    grad.addColorStop(1, '#0d152e');
+    grad.addColorStop(0, colour);
+    grad.addColorStop(0.7, colour);
+    grad.addColorStop(1, '#0c1428');
     ctx.fillStyle = grad;
     ctx.fillRect(bx, by, bw, bh);
 
-    // Subtle reflective highway sign inner border
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(bx + 8, by + 8, bw - 16, bh - 16);
+    // Crisp reflective double white highway-sign border
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(bx + 7, by + 7, bw - 14, bh - 14);
 
-    // Warm overhead floodlight wash from the 3 mounted lamps
+    // Subtle warm overhead floodlight wash from the mounted gantry lamps
     for (const fx of [0.22, 0.5, 0.78]) {
-      const lg = ctx.createRadialGradient(bx + bw * fx, by + 6, 4, bx + bw * fx, by + 18, 95);
-      lg.addColorStop(0, 'rgba(255, 245, 195, 0.28)');
-      lg.addColorStop(1, 'rgba(255, 245, 195, 0)');
+      const lg = ctx.createRadialGradient(bx + bw * fx, by + 4, 4, bx + bw * fx, by + 18, 95);
+      lg.addColorStop(0, 'rgba(255, 250, 215, 0.22)');
+      lg.addColorStop(1, 'rgba(255, 250, 215, 0)');
       ctx.fillStyle = lg;
-      ctx.fillRect(bx, by, bw, bh);
+      ctx.fillRect(bx + 4, by + 4, bw - 8, bh - 8);
     }
 
-    // Bold 80s arcade destination name + directional arrow sized cleanly inside the chrome bezel
-    const text = side === 'left' ? `◀ ${label}` : `${label} ▶`;
-    const fontSize = label.length >= 11 ? 28 : label.length >= 8 ? 32 : 36;
-    chromeText(ctx, text, bx + bw / 2, by + bh * 0.54, fontSize, '#ffffff', '#9cf8ff');
+    // Chunky pure-white highway directional arrow along top half
+    const ax = bx + bw / 2;
+    const ay = by + 46;
+    const drawArrow = (dx: number, dy: number, fill: string): void => {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      if (side === 'left') {
+        ctx.moveTo(ax - 74 + dx, ay + dy);
+        ctx.lineTo(ax - 28 + dx, ay - 24 + dy);
+        ctx.lineTo(ax - 28 + dx, ay - 10 + dy);
+        ctx.lineTo(ax + 72 + dx, ay - 10 + dy);
+        ctx.lineTo(ax + 72 + dx, ay + 10 + dy);
+        ctx.lineTo(ax - 28 + dx, ay + 10 + dy);
+        ctx.lineTo(ax - 28 + dx, ay + 24 + dy);
+      } else {
+        ctx.moveTo(ax + 74 + dx, ay + dy);
+        ctx.lineTo(ax + 28 + dx, ay - 24 + dy);
+        ctx.lineTo(ax + 28 + dx, ay - 10 + dy);
+        ctx.lineTo(ax - 72 + dx, ay - 10 + dy);
+        ctx.lineTo(ax - 72 + dx, ay + 10 + dy);
+        ctx.lineTo(ax + 28 + dx, ay + 10 + dy);
+        ctx.lineTo(ax + 28 + dx, ay + 24 + dy);
+      }
+      ctx.closePath();
+      ctx.fill();
+    };
+    drawArrow(4, 4, 'rgba(8, 10, 22, 0.65)');
+    drawArrow(0, 0, '#ffffff');
+
+    // Huge, ultra-crisp pure-white highway destination text with thick dark outline
+    let fontSize = 54;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `900 ${fontSize}px "Arial Black", Impact, ui-sans-serif, system-ui, sans-serif`;
+    while (fontSize > 30 && ctx.measureText(label).width > bw - 48) {
+      fontSize -= 2;
+      ctx.font = `900 ${fontSize}px "Arial Black", Impact, ui-sans-serif, system-ui, sans-serif`;
+    }
+    const ty = by + 108;
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = '#090d1a';
+    ctx.strokeText(label, ax, ty);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(label, ax, ty);
   };
 
   paintBoard(FORK_LEFT_BOARD, leftLabel, leftColor, 'left');

@@ -1158,11 +1158,16 @@ class TrackBuilder {
                     : zone.id === 'neonFork'
                       ? 'forkGantryNeon'
                       : 'forkGantry';
+        // Early advance overhead gantry on the straight approach BEFORE the fork zone even begins!
+        const earlyIdx = start - 95;
+        if (earlyIdx >= 30) {
+          this.addSprite(earlyIdx, { kind: gantry, offset: 0, scale: 1 });
+        }
         for (let i = start; i < end; i++) {
           const local = i - start;
           const split = FORK_SEPARATION * this.segments[i].fork;
-          // Three clear overhead gantries (no middle post!) giving early, mid & final warning before the turn
-          if (local === 60 || local === 220 || local === 380) {
+          // Multiple clear eye-level overhead gantries (no middle post!) before & into the turn
+          if (local === 40 || local === 180 || local === 330) {
             this.addSprite(i, { kind: gantry, offset: 0, scale: 1 });
           }
           for (const side of [-1, 1] as const) {
