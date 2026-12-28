@@ -85,7 +85,7 @@ import { bindTouchControls, setUpFullscreen, setUpControlsToggle } from './touch
 import { PadUi } from './padUi';
 import { MusicSelect } from './spotify/musicSelect';
 import { SpotifyNowPlaying } from './spotify/nowPlaying';
-import { choicesTo, FINISH_ROUTES, forkOffset, isOffRoad, isOnPathTo, nextRouteId } from './engine/route';
+import { BIOME_LIGHTING, choicesTo, FINISH_ROUTES, forkOffset, isOffRoad, nextRouteId } from './engine/route';
 import { checkDriftNearMiss, checkTrafficCollisions, computeCrashPose, updateCrash } from './engine/collision';
 import { resetRoadBeats, updateRoadBeats } from './engine/roadBeats';
 import type { Impact } from './engine/collision';
@@ -1302,34 +1302,29 @@ function resetToGrid(state: GameState, headless = false): void {
 }
 
 /**
- * Sky follows the race: day at the start line, night by the finish. Progress is distance
- * from the start line over the distance to the finish (averaged over the finishes still
- * reachable until the forks are decided). It eases towards that and never goes back.
+ * Sky lighting follows each Biome's signature mood (BIOME_LIGHTING in route.ts) instead of
+ * forcing every Stage 4 finish into pitch night: Autumn Valley glows in warm golden hour,
+ * Alpine Pass shines in rose alpenglow, Desert sweeps into starlit Vegas neon, and
+ * Downtown/Causeway plunge into rainy electric midnight. Smoothly eases both up and down!
  */
 function updateSky(state: GameState, track: Track, dt: number): void {
   if (state.phase === 'options' || state.phase === 'connect' || state.phase === 'select' || state.phase === 'countdown') {
     state.skyProgress = 0;
     return;
   }
+  const route = track.routes[state.routeId];
+  const [startLight, endLight] = BIOME_LIGHTING[state.routeId];
   if (state.phase === 'finished') {
-    state.skyProgress = Math.min(1, state.skyProgress + dt);
+    state.skyProgress += (endLight - state.skyProgress) * Math.min(1, dt * 1.2);
     return;
   }
-  const start = START_LINE_SEGMENT * SEGMENT_LENGTH;
-  const travelled = track.offset[state.routeId] * SEGMENT_LENGTH + state.position - start;
-  let total = 0;
-  let count = 0;
-  for (const id of FINISH_ROUTES) {
-    const finishIndex = track.routes[id].finishIndex;
-    if (finishIndex === undefined || !isOnPathTo(track, state.routeId, id)) continue;
-    total += (track.offset[id] + finishIndex) * SEGMENT_LENGTH - start;
-    count += 1;
-  }
-  if (count === 0) return;
-  const target = clamp(travelled / (total / count), 0, 1);
-  if (target > state.skyProgress) {
-    state.skyProgress += (target - state.skyProgress) * Math.min(1, dt * 1.5);
-  }
+  const startOffset = state.routeId === 'trunk' ? START_LINE_SEGMENT * SEGMENT_LENGTH : 0;
+  const endOffset =
+    route.finishIndex !== undefined ? route.finishIndex * SEGMENT_LENGTH : route.length;
+  const span = Math.max(SEGMENT_LENGTH, endOffset - startOffset);
+  const localT = clamp((state.position - startOffset) / span, 0, 1);
+  const target = startLight + (endLight - startLight) * localT;
+  state.skyProgress += (target - state.skyProgress) * Math.min(1, dt * 0.9);
 }
 
 function stepSimulation(

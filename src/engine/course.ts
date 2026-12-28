@@ -1,4 +1,5 @@
 import type { RouteId } from '../types';
+import { cumulativeDifficulty } from './route';
 import type { ZoneId } from './track';
 
 /**
@@ -174,7 +175,7 @@ const HAND_COURSE: CourseLayoutSteps = {
     { type: 'finish', zone: 'egyptValley', lead: 120, runoff: 420 },
   ],
 
-  // Coast highway, left: inland through the autumn trees (~1,000 to the finish)
+  // Woods, right: warm golden-hour autumn valley emerging from the dark green pines!
   autumn: [
     s('autumnRoad', 30, 80, 30, -2.4, 8),
     s('autumnRoad', 30, 80, 30, 2.8, -8),
@@ -208,13 +209,14 @@ const HAND_COURSE: CourseLayoutSteps = {
     { type: 'finish', zone: 'alpinePass', lead: 120, runoff: 420 },
   ],
 
-  // Woods, right: up onto the cypress ridge (~1,000 to the finish)
+  // Coast highway, left: sunlit Amalfi cliffside village climbing into Mediterranean Cypress Ridge!
   canyon: [
-    s('cypressCanyon', 25, 60, 25, 3.4, -16),
-    s('cypressCanyon', 25, 60, 25, -3.2, -12),
-    s('cypressCanyon', 25, 90, 25, 0, 4),
-    s('cypressCanyon', 25, 60, 25, 3.0, 8),
-    s('cypressCanyon', 25, 60, 25, -2.6, 6),
+    s('amalfiCoast', 30, 80, 30, 2.4, 10),
+    s('amalfiCoast', 30, 80, 30, -2.4, -6),
+    s('amalfiCoast', 30, 90, 30, 0, 6),
+    s('cypressCanyon', 25, 70, 25, 2.8, -12),
+    s('cypressCanyon', 25, 70, 25, -2.6, 8),
+    s('cypressCanyon', 25, 70, 25, 2.4, 4),
     { type: 'finish', zone: 'cypressCanyon', lead: 120, runoff: 420 },
   ],
 
@@ -244,14 +246,15 @@ const HAND_COURSE: CourseLayoutSteps = {
     { type: 'fork', kind: 'neon' }, // DOWNTOWN or NEON CAUSEWAY
   ],
 
-  // Neon city, left: deep cyberpunk downtown core
+  // Neon city, left: deep cyberpunk downtown core -> Midnight Expressway finale!
   downtown: [
-    s('neonCity', 25, 70, 25, 2.8, 6),
-    s('neonCity', 25, 70, 25, -2.6, -6),
-    s('neonCity', 25, 100, 25, 0, 0),
-    s('neonCity', 25, 80, 25, 2.2, 4),
-    s('neonCity', 25, 80, 25, -2.0, -2),
-    { type: 'finish', zone: 'neonCity', lead: 120, runoff: 420 },
+    s('neonCity', 25, 75, 25, 2.6, 6),
+    s('neonCity', 25, 75, 25, -2.4, -6),
+    s('neonCity', 25, 95, 25, 0, 0),
+    s('midnightExpressway', 25, 80, 25, 2.2, 8),
+    s('midnightExpressway', 25, 80, 25, -2.2, -6),
+    s('midnightExpressway', 25, 80, 25, 2.0, 2),
+    { type: 'finish', zone: 'midnightExpressway', lead: 120, runoff: 420 },
   ],
 
   // Neon city, right: the neon causeway (~1,000 to the finish)
@@ -275,14 +278,15 @@ const HAND_COURSE: CourseLayoutSteps = {
     { type: 'fork', kind: 'shore' }, // AUTUMN ROADS or SURF COAST
   ],
 
-  // Ruins, right: out of the ruins into the desert (~1,000 to the finish)
+  // Ruins, right: Monument Valley desert sweeping into retro starlit Mojave Neon Strip!
   desert: [
     s('desert', 30, 80, 30, 2.4, 6),
     s('desert', 30, 80, 30, -2.2, -6),
-    s('desert', 30, 120, 30, 0, 2), // long empty straight
-    s('desert', 30, 80, 30, 3.0, 4),
-    s('desert', 30, 80, 30, -2.8, -4),
-    { type: 'finish', zone: 'desert', lead: 120, runoff: 420 },
+    s('desert', 30, 100, 30, 0, 2), // long empty straight
+    s('mojaveStrip', 30, 85, 30, 2.6, 4),
+    s('mojaveStrip', 30, 85, 30, -2.4, -4),
+    s('mojaveStrip', 30, 80, 30, 2.2, 2),
+    { type: 'finish', zone: 'mojaveStrip', lead: 120, runoff: 420 },
   ],
 
   // Coast highway, right: surf break evolving into dramatic volcanic surf atoll
@@ -297,27 +301,41 @@ const HAND_COURSE: CourseLayoutSteps = {
   ],
 };
 
-/** Stretch curved sections into long, sweeping high-speed bends and soften their sharpness */
+/** Stretch curved sections into long, sweeping high-speed bends; harder right routes get punchier drift hairpins */
 const SWEEP_LENGTH_MULT = 1.55;
 const SWEEP_CURVE_SCALE = 0.65;
 
 /**
  * Turns hand-authored bends into long, flowing high-speed sweepers suited to the faster
- * arcade pace: gentler curve sharpness over longer ease-in, hold, and ease-out arcs.
+ * arcade pace, scaling challenge with cumulative route difficulty so hard right-hand paths
+ * feature more drivable drift hairpins while easy left paths stay silky smooth.
  */
-function sweepBends(steps: CourseStep[]): CourseStep[] {
+function sweepBends(routeId: RouteId, steps: CourseStep[]): CourseStep[] {
+  const diff = cumulativeDifficulty(routeId);
+  const curveScale = SWEEP_CURVE_SCALE * (1 + diff * 0.22);
+  const lenMult = SWEEP_LENGTH_MULT * (1 - Math.max(0, diff) * 0.12);
+  let bendIndex = 0;
   return steps.map((step): CourseStep => {
     if (step.type !== 'section' || step.curve === 0) return step;
+    bendIndex++;
+    // On harder routes, promote every 2nd/3rd larger bend into a drivable drift hairpin (curve ~3.2..3.9)
+    const makeHairpin = diff > 0.2 && Math.abs(step.curve) >= 2.4 && bendIndex % (diff > 0.6 ? 2 : 3) === 0;
+    const targetCurve = makeHairpin
+      ? Math.sign(step.curve) * Math.min(3.95, 3.15 + diff * 0.75)
+      : step.curve * curveScale;
+    const baseEnter = Math.round(step.enter * lenMult * 1.1);
+    const baseHold = Math.round(step.hold * (makeHairpin ? lenMult * 0.85 : lenMult));
+    const baseLeave = Math.round(step.leave * lenMult * 1.1);
     return {
       ...step,
-      enter: Math.round(step.enter * SWEEP_LENGTH_MULT * 1.1),
-      hold: Math.round(step.hold * SWEEP_LENGTH_MULT),
-      leave: Math.round(step.leave * SWEEP_LENGTH_MULT * 1.1),
-      curve: step.curve * SWEEP_CURVE_SCALE,
+      enter: Math.max(makeHairpin ? 34 : 24, baseEnter),
+      hold: Math.max(makeHairpin ? 55 : 40, baseHold),
+      leave: Math.max(makeHairpin ? 34 : 24, baseLeave),
+      curve: targetCurve,
     };
   });
 }
 
 export const COURSE: CourseLayoutSteps = Object.fromEntries(
-  Object.entries(HAND_COURSE).map(([id, steps]) => [id, sweepBends(steps)]),
+  Object.entries(HAND_COURSE).map(([id, steps]) => [id, sweepBends(id as RouteId, steps)]),
 ) as CourseLayoutSteps;

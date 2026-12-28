@@ -34,21 +34,21 @@ const ORIGIN: [number, number] = [96, 352];
 
 /** Scenery stood on each road on the map: sprites that say which biome it is */
 const ICONS: Record<RouteId, RoadsideSpriteKind[]> = {
-  trunk: ['royalPalm', 'miamiTower', 'palmLeftUpright'],
+  trunk: ['royalPalm', 'miamiHotel', 'palmLeftUpright'],
   forest: ['jacaranda', 'banyan', 'jacaranda'],
-  beach: ['beachUmbrella', 'lifeguardTower', 'royalPalm'],
+  beach: ['beachUmbrella', 'lifeguardTower', 'tikiBar'],
   ruins: ['ruinTemple', 'ruinColumn', 'obelisk'],
   woods: ['pine', 'pine', 'cypress'],
-  neon: ['neonTowerPink', 'streetLight', 'neonTowerCyan'],
-  coast: ['lighthouse', 'seaRock', 'fanPalm'],
+  neon: ['miamiTower', 'miamiClub', 'miamiHotel'],
+  coast: ['lighthouse', 'seaRock', 'umbrellaPine'],
   temple: ['egyptPyramid', 'lotusColumn', 'sphinx'],
   autumn: ['autumnMaple', 'birch', 'autumnMaple'],
-  mist: ['fell', 'drystoneWall', 'waterfall'],
-  canyon: ['cypress', 'umbrellaPine', 'cypress'],
-  downtown: ['miamiTower', 'miamiClub', 'miamiHotel'],
-  causeway: ['neonTowerCyan', 'neonSignArcade', 'neonTowerPink'],
-  desert: ['mesa', 'cactus', 'joshuaTree'],
-  surf: ['surfboards', 'beachHutPink', 'tikiBar'],
+  mist: ['fell', 'snowPine', 'alpineChalet'],
+  canyon: ['tuscanVilla', 'cypress', 'bellTower'],
+  downtown: ['neonTowerPink', 'neonBillTower', 'flyoverPillar'],
+  causeway: ['bridgeTower', 'column', 'sailboat'],
+  desert: ['mesa', 'cactus', 'vegasSign'],
+  surf: ['surfboards', 'tikiTotem', 'volcanicRock'],
 };
 
 type Pt = [number, number];

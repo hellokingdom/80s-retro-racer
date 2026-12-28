@@ -1,6 +1,6 @@
 import { COURSE } from './course';
 import type { CourseStep, ForkKind, SectionStep } from './course';
-import { ALL_ROUTES, ROUTE_TREE, roadDifficulty, type RoadDifficulty } from './route';
+import { ALL_ROUTES, ROUTE_TREE, cumulativeDifficulty } from './route';
 import type { RouteId } from '../types';
 import type { ZoneId } from './track';
 
@@ -88,24 +88,25 @@ const RUNOFF = 420;
 const FORK_SEGMENTS = 640;
 const MAX_CURVE = 2.6;
 /**
- * Easy (left) and hard (right) roads, by roadDifficulty: hairpin chance and bend
- * sharpness scale by (1 + difficulty x these). Easy roads also get more straights.
+ * Easy (left) and hard (right) roads, by cumulativeDifficulty (-1..+1):
+ * right-hand paths pack noticeably more drivable drift hairpins and livelier corners,
+ * while left-hand paths stay smoother with extra straights.
  */
-const DIFFICULTY_HAIRPINS = 0.5;
-const DIFFICULTY_SHARPNESS = 0.08;
-const EASY_EXTRA_STRAIGHTS = 0.08;
+const DIFFICULTY_HAIRPINS = 0.85;
+const DIFFICULTY_SHARPNESS = 0.16;
+const EASY_EXTRA_STRAIGHTS = 0.1;
 /**
- * Tight drift sweepers (hairpins): rarer bends that curve harder than grip can hold flat out
- * (see CENTRIFUGAL_FORCE), rewarding a clean drift without snapping abruptly.
+ * Drivable drift hairpins: bends sharp enough to reward a crisp drift or brief lift
+ * (above flat-out grip ~3.0), while staying long and smooth enough to read & nail at speed.
  */
-const HAIRPIN_CHANCE = 0.07;
-const HAIRPIN_CHANCE_ENERGY = 0.08;
-/** Sweeping hairpin sharpness range (curve units) */
-const HAIRPIN_MIN_CURVE = 2.9;
-const HAIRPIN_MAX_CURVE = 3.8;
+const HAIRPIN_CHANCE = 0.14;
+const HAIRPIN_CHANCE_ENERGY = 0.1;
+/** Drivable hairpin sharpness range (curve units) */
+const HAIRPIN_MIN_CURVE = 3.0;
+const HAIRPIN_MAX_CURVE = 4.05;
 /** How far a sweeping hairpin turns */
-const HAIRPIN_DEGREES_MIN = 85;
-const HAIRPIN_DEGREES_RANGE = 30;
+const HAIRPIN_DEGREES_MIN = 88;
+const HAIRPIN_DEGREES_RANGE = 32;
 const MIN_CURVE = 0.3;
 /**
  * How far each bend turns, in degrees: long, flowing OutRun-style sweepers that alternate
@@ -139,12 +140,12 @@ const ROUTE_ZONES: Record<Exclude<RouteId, 'trunk'>, ZoneId[]> = {
   woods: ['deepForest'],
   neon: ['midtownStrip'],
   coast: ['coastHighway'],
-  desert: ['desert'],
+  desert: ['desert', 'mojaveStrip'],
   temple: ['egyptValley'],
   autumn: ['autumnRoad'],
   mist: ['patterdale', 'kirkstonePass', 'alpinePass'],
-  canyon: ['cypressCanyon'],
-  downtown: ['neonCity'],
+  canyon: ['amalfiCoast', 'cypressCanyon'],
+  downtown: ['neonCity', 'midnightExpressway'],
   causeway: ['neonCorridor'],
   surf: ['surfBeach', 'volcanicAtoll'],
 };
@@ -217,8 +218,8 @@ class SectionWriter {
     private readonly energy: number,
     private readonly hillScale: number,
     private readonly barsPerBend: number,
-    /** -1 easy (left) road, 0 the shared road, 1 hard (right) road */
-    private readonly difficulty: RoadDifficulty = 0,
+    /** Cumulative difficulty in [-1..+1]: -1 easiest left path, 0 trunk, +1 expert right path */
+    private readonly difficulty = 0,
   ) {}
 
   add(step: CourseStep): void {
@@ -241,15 +242,18 @@ class SectionWriter {
       if (left - len < this.barSegs * 0.9) len = left;
       len = Math.min(len, left);
 
-      // Calmer songs have more straights
+      // Calmer songs and easy left routes have more straights; hard right routes keep corners flowing
       const d = this.difficulty;
-      const straight = this.rand() < 0.12 - 0.08 * this.energy + (d < 0 ? EASY_EXTRA_STRAIGHTS : 0);
-      const hairpin =
-        !straight &&
-        this.rand() < (HAIRPIN_CHANCE + HAIRPIN_CHANCE_ENERGY * this.energy) * (1 + d * DIFFICULTY_HAIRPINS);
+      const straightChance = Math.max(0.03, 0.12 - 0.06 * this.energy - d * EASY_EXTRA_STRAIGHTS);
+      const straight = this.rand() < straightChance;
+      const hairpinChance = Math.max(
+        0.03,
+        (HAIRPIN_CHANCE + HAIRPIN_CHANCE_ENERGY * this.energy) * (1 + d * DIFFICULTY_HAIRPINS),
+      );
+      const hairpin = !straight && this.rand() < hairpinChance;
       const sharper = 1 + d * DIFFICULTY_SHARPNESS;
       // Keep bends long and sweeping across the section with generous minimum length
-      let bendLen = straight ? len : Math.max(Math.round(len * (1 - BEND_SQUEEZE * this.energy)), Math.min(len, 100));
+      let bendLen = straight ? len : Math.max(Math.round(len * (1 - BEND_SQUEEZE * this.energy)), Math.min(len, 105));
 
       // Size the curve so the bend turns its target angle over its length
       const degrees = hairpin
@@ -276,11 +280,13 @@ class SectionWriter {
       }
       let sharpness: number;
       if (hairpin) {
-        // Tighter drift sweepers: still long enough to flow smoothly at high speed
-        sharpness = (HAIRPIN_MIN_CURVE + (HAIRPIN_MAX_CURVE - HAIRPIN_MIN_CURVE) * this.rand()) * sharper;
-        bendLen = Math.min(len, Math.max(100, Math.round(turn / (sharpness * 0.6))));
+        // Drivable high-speed drift hairpins: capped at 4.15 curve and >=115 segs so you can always drift them cleanly!
+        const hpMin = HAIRPIN_MIN_CURVE + Math.max(0, d) * 0.25;
+        const hpMax = Math.min(4.15, HAIRPIN_MAX_CURVE + Math.max(0, d) * 0.2);
+        sharpness = hpMin + (hpMax - hpMin) * this.rand();
+        bendLen = Math.min(len, Math.max(115, Math.round(turn / (sharpness * 0.6))));
         span = bendLen * 0.6;
-        sharpness = Math.min(HAIRPIN_MAX_CURVE * sharper, turn / span);
+        sharpness = Math.min(hpMax, turn / span);
       } else {
         sharpness = Math.min(maxCurve, turn / span);
       }
@@ -324,8 +330,8 @@ export function generateCourse(song: SongShape): GeneratedCourse {
   // Long sweeping OutRun arcs: even danceable tracks hold generous sweeping bends
   const barsPerBend = dance > 0.7 ? 1.8 : dance > 0.45 ? 2.4 : 3;
 
-  const writer = (difficulty: RoadDifficulty = 0): SectionWriter =>
-    new SectionWriter(rand, barSegs, energy, hillScale, barsPerBend, difficulty);
+  const writer = (difficulty = 0): SectionWriter =>
+    new SectionWriter(rand, barSegs, energy, hillScale * (1 + Math.max(0, difficulty) * 0.2), barsPerBend, difficulty);
   // Generous flat straight lead-in before every fork so intersections are entered level and calm
   const leadIn = Math.max(160, Math.round(barSegs));
   /**
@@ -417,7 +423,7 @@ export function generateCourse(song: SongShape): GeneratedCourse {
     const start = startOf[parent] + lengthOf[parent];
     startOf[id] = start;
     const zones = ROUTE_ZONES[id as Exclude<RouteId, 'trunk'>];
-    const w = writer(roadDifficulty(id));
+    const w = writer(cumulativeDifficulty(id));
     const approach = APPROACH[id];
     let len = 0;
     if (approach) {

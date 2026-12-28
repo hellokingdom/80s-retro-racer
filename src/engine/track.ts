@@ -46,7 +46,10 @@ export type ZoneId =
   | 'patterdale'
   | 'kirkstonePass'
   | 'alpinePass'
-  | 'volcanicAtoll';
+  | 'volcanicAtoll'
+  | 'mojaveStrip'
+  | 'amalfiCoast'
+  | 'midnightExpressway';
 
 interface ZoneStyle {
   id: ZoneId;
@@ -237,6 +240,26 @@ const ZONES: Record<ZoneId, ZoneStyle> = {
     waterSide: 1,
     waterEdge: 2.5,
   },
+  mojaveStrip: {
+    id: 'mojaveStrip',
+    name: 'MOJAVE NEON STRIP',
+    grassLight: '#7a4d66',
+    grassDark: '#613a52',
+  },
+  amalfiCoast: {
+    id: 'amalfiCoast',
+    name: 'AMALFI CLIFFS',
+    grassLight: '#91ad5e',
+    grassDark: '#7a944d',
+    waterSide: 1,
+    waterEdge: 3.1,
+  },
+  midnightExpressway: {
+    id: 'midnightExpressway',
+    name: 'MIDNIGHT EXPRESSWAY',
+    grassLight: '#21223d',
+    grassDark: '#181930',
+  },
   egyptValley: {
     id: 'egyptValley',
     name: 'VALLEY OF KINGS',
@@ -302,6 +325,7 @@ const LOOSE_LAYOUT_ZONES = new Set([
   'SURF COAST',
   'VOLCANIC ATOLL',
   'COAST HIGHWAY',
+  'AMALFI CLIFFS',
   'THE FORK',
   'FOREST FORK',
   'COAST FORK',
@@ -364,6 +388,8 @@ const LOW_PROPS = new Set<RoadsideSpriteKind>([
   'seaRock',
   'snowDrift',
   'tropicalFern',
+  'terracottaWall',
+  'soundBarrier',
 ]);
 
 /** Music pickups: segments between notes in a row, notes per row, and gaps between rows */
@@ -760,15 +786,15 @@ class TrackBuilder {
         // Left to the temple, right out into the desert
         return side < 0 ? { kind: 'ruinFallenColumn', offset: 0, scale: 1.1 } : { kind: 'dryShrub', offset: 0, scale: 1.1 };
       case 'woodsFork':
-        // Left climbs toward the Lake District & Alpine summit, right to Cypress Ridge
+        // Left climbs toward Alpine Snow Pass, right bursts into golden Autumn Valley
         return side < 0 ? { kind: 'bracken', offset: 0, scale: 1.05 } : { kind: 'bush', offset: 0, scale: 1.05 };
       case 'neonFork':
-        // Left dives into Downtown core, right swings out onto the bay causeway
+        // Left dives into Downtown / Midnight Expressway, right swings out onto the bay causeway
         return side < 0 ? { kind: 'bush', offset: 0, scale: 1.05 } : { kind: 'seaRock', offset: 0, scale: 0.95 };
       case 'shoreFork':
-        // Left inland through the autumn trees, right down to the surf
+        // Left turns inland into sunlit Amalfi Cliffs & Cypress Ridge, right drops to Surf / Volcanic Atoll
         return side < 0
-          ? { kind: 'bush', offset: 0, scale: 1.1 }
+          ? { kind: 'terracottaWall', offset: 0, scale: 0.95 }
           : { kind: r < 0.6 ? 'beachUmbrella' : 'surfboards', offset: 0, scale: 1 };
       default:
         return { kind: 'bush', offset: 0, scale: 1 };
@@ -1135,7 +1161,8 @@ class TrackBuilder {
         for (let i = start; i < end; i++) {
           const local = i - start;
           const split = FORK_SEPARATION * this.segments[i].fork;
-          if (local === 380) {
+          // Three clear overhead gantries (no middle post!) giving early, mid & final warning before the turn
+          if (local === 60 || local === 220 || local === 380) {
             this.addSprite(i, { kind: gantry, offset: 0, scale: 1 });
           }
           for (const side of [-1, 1] as const) {
@@ -1380,6 +1407,133 @@ class TrackBuilder {
               offset: 6.0 + rand(i * 10.7) * 4.2,
               scale: 1.55 + rand(i * 11.3) * 0.5,
             });
+          }
+        }
+        break;
+      }
+
+      case 'mojaveStrip': {
+        // Retro 1980s Vegas/Mojave Neon Strip: glowing motels, chrome diners, starburst welcome signs & neon casino pylons!
+        for (let i = start; i < end; i++) {
+          const local = i - start;
+          const act = local / Math.max(1, len);
+          // Roadside desert oasis palms with warm uplighting
+          if (local % 13 === 0) {
+            this.addSprite(i, { kind: 'desertPalm', offset: -(1.68 + rand(i * 2.1) * 0.3), scale: 1.24 + rand(i * 2.7) * 0.22 });
+            this.addSprite(i, { kind: 'desertPalm', offset: 1.68 + rand(i * 3.1) * 0.3, scale: 1.24 + rand(i * 3.7) * 0.22 });
+          }
+          // Glowing Route-66 motel arrow signs
+          if (local % 20 === 5) {
+            const side: -1 | 1 = local % 40 === 5 ? -1 : 1;
+            this.addSprite(i, { kind: 'routeSign', offset: side * 1.62, scale: 1.12 });
+          }
+          // Retro desert motels & gleaming chrome roadside diners
+          if (local % 32 === 10) {
+            const side: -1 | 1 = local % 64 === 10 ? -1 : 1;
+            this.addSprite(i, {
+              kind: rand(i * 4.3) < 0.52 ? 'vegasMotel' : 'neonDiner',
+              offset: side * (2.85 + rand(i * 4.9) * 0.45),
+              scale: 1.55 + rand(i * 5.3) * 0.22,
+            });
+          }
+          // Towering Vegas starburst welcome signs & glittering casino neon pylons building toward the finish!
+          if (local % (act > 0.45 ? 24 : 34) === 18) {
+            const side: -1 | 1 = local % 48 === 18 ? 1 : -1;
+            this.addSprite(i, {
+              kind: rand(i * 6.1) < 0.5 ? 'vegasSign' : 'desertTower',
+              offset: side * (2.35 + rand(i * 6.7) * 0.55),
+              scale: 1.48 + act * 0.25 + rand(i * 7.1) * 0.2,
+            });
+          }
+          // Occasional distant desert mesa & cactus anchoring the desert highway vibe
+          if (local % 44 === 26) {
+            const side: -1 | 1 = rand(i * 8.1) < 0.5 ? -1 : 1;
+            this.addSprite(i, { kind: 'mesa', offset: side * (7.2 + rand(i * 8.7) * 3.5), scale: 2.0 });
+          }
+          if (local % 17 === 9) {
+            const side: -1 | 1 = rand(i * 9.3) < 0.5 ? -1 : 1;
+            this.addSprite(i, { kind: 'cactus', offset: side * (3.9 + rand(i * 9.9) * 1.8), scale: 1.2 });
+          }
+        }
+        break;
+      }
+
+      case 'amalfiCoast': {
+        // Sun-drenched Italian Amalfi / Tuscan Cliffside Village: ochre villas, stone viaducts, campanile bell towers & olive/lemon groves!
+        for (let i = start; i < end; i++) {
+          const local = i - start;
+          // Classic limestone & terracotta roadside balustrade along the coastal ledge
+          if (local % 4 === 0) {
+            this.addSprite(i, { kind: 'terracottaWall', offset: 1.48, scale: 1.1 });
+          }
+          // Inland left: sunlit olive trees, lemon groves, terracotta villas, stone viaduct arches & campanile bell towers
+          if (local % 12 === 2) {
+            const r = rand(i * 2.3);
+            this.addSprite(i, {
+              kind: r < 0.55 ? 'oliveTree' : r < 0.8 ? 'cypress' : 'umbrellaPine',
+              offset: -(1.85 + rand(i * 2.9) * 0.9),
+              scale: 1.24 + rand(i * 3.3) * 0.35,
+            });
+          }
+          if (local % 15 === 6) {
+            this.addSprite(i, { kind: 'lemonGrove', offset: -(1.56 + rand(i * 3.9) * 0.35), scale: 1.06 });
+          }
+          if (local % 26 === 8) {
+            const r = rand(i * 4.7);
+            const kind: RoadsideSpriteKind = r < 0.5 ? 'tuscanVilla' : r < 0.78 ? 'bellTower' : 'stoneViaduct';
+            this.addSprite(i, {
+              kind,
+              offset: -(2.95 + rand(i * 5.3) * 0.75),
+              scale: kind === 'stoneViaduct' ? 1.72 : 1.54 + rand(i * 5.9) * 0.22,
+            });
+          }
+          // Occasional distant sailboats far out on the sparkling Riviera sea right
+          if (local % 42 === 16) {
+            this.addSprite(i, { kind: 'sailboat', offset: 6.2 + rand(i * 6.7) * 4.5, scale: 1.5 });
+          }
+          if (local % 34 === 22) {
+            this.addSprite(i, { kind: 'seaRock', offset: 4.2 + rand(i * 7.3) * 2.2, scale: 1.32 });
+          }
+        }
+        break;
+      }
+
+      case 'midnightExpressway': {
+        // Tokyo/Miami Midnight Urban Expressway: sleek sound barriers, sodium twin-lamps, flyover viaduct pillars, cyber sign towers & overhead gantries!
+        for (let i = start; i < end; i++) {
+          const local = i - start;
+          // Continuous glowing acoustic highway sound barriers flanking both edges
+          if (local % 3 === 0) {
+            this.addSprite(i, { kind: 'soundBarrier', offset: -1.48, scale: 1.15 });
+            this.addSprite(i, { kind: 'soundBarrier', offset: 1.48, scale: 1.15 });
+          }
+          // Rhythmic overhead midnight highway light-portal gantries cars blast right underneath!
+          if (local > 24 && local < len - 36 && local % 96 === 48) {
+            this.addSprite(i, { kind: 'expresswayGantry', offset: 0, scale: 1 });
+          }
+          // Curved twin-arm amber sodium expressway lamps
+          if (local % 12 === 4) {
+            this.addSprite(i, { kind: 'sodiumLamp', offset: -1.56, scale: 1.24 });
+            this.addSprite(i, { kind: 'sodiumLamp', offset: 1.56, scale: 1.24 });
+          }
+          // Towering brutalist concrete flyover viaduct pillars & stacked vertical neon billboard towers
+          if (local % 18 === 0) {
+            const side: -1 | 1 = local % 36 === 0 ? -1 : 1;
+            const kind: RoadsideSpriteKind = rand(i * 3.1) < 0.55 ? 'neonBillTower' : 'flyoverPillar';
+            this.addSprite(i, {
+              kind,
+              offset: side * (2.65 + rand(i * 3.7) * 0.55),
+              scale: 1.85 + rand(i * 4.3) * 0.35,
+            });
+          }
+          // Illuminated highway exit signs & occasional glowing electronic toll booth kiosks
+          if (local % 26 === 10) {
+            const side: -1 | 1 = local % 52 === 10 ? 1 : -1;
+            this.addSprite(i, { kind: 'metroSign', offset: side * 1.92, scale: 1.15 });
+          }
+          if (local % 64 === 32) {
+            const side: -1 | 1 = local % 128 === 32 ? -1 : 1;
+            this.addSprite(i, { kind: 'tollBooth', offset: side * 2.15, scale: 1.26 });
           }
         }
         break;
@@ -1840,6 +1994,7 @@ class TrackBuilder {
       'neonSignArcade', 'neonSignDisco', 'streetLight', 'lighthouse', 'sailboat', 'lifeguardTower',
       // Walls, fences and road-edge markers stay beside the road
       'drystoneWall', 'woodenFence', 'kirkstoneInn', 'skiSign', 'outriggerCanoe',
+      'terracottaWall', 'soundBarrier', 'expresswayGantry', 'tollBooth', 'metroSign', 'sodiumLamp', 'routeSign',
     ]);
     const FORK_ZONES = new Set(['THE FORK', 'FOREST FORK', 'COAST FORK', 'SHORE FORK', 'RUINS FORK', 'WOODS FORK', 'NEON FORK']);
     const FOREST_ZONES = new Set(['BLOSSOM HILLS', 'AUTUMN ROADS', 'CYPRESS RIDGE', 'DEEP FOREST']);
@@ -1908,7 +2063,8 @@ class TrackBuilder {
     const FORK_ZONES = new Set(['THE FORK', 'FOREST FORK', 'COAST FORK', 'SHORE FORK', 'RUINS FORK', 'WOODS FORK', 'NEON FORK']);
     const SKIP_MIX = new Set<RoadsideSpriteKind>([
       'forkGantry', 'forkGantryForest', 'forkGantryBeach', 'forkGantryShore', 'forkGantryRuins', 'forkGantryWoods', 'forkGantryNeon',
-      'startBanner', 'finishBanner', 'chevronLeft', 'chevronRight', 'drystoneWall', 'woodenFence', 'billboardTurbo', 'billboardSynth', 'billboardBeach',
+      'startBanner', 'finishBanner', 'expresswayGantry', 'chevronLeft', 'chevronRight', 'drystoneWall', 'woodenFence',
+      'terracottaWall', 'soundBarrier', 'billboardTurbo', 'billboardSynth', 'billboardBeach',
     ]);
     const BLEND_HALF = 85;
 
@@ -1978,6 +2134,8 @@ class TrackBuilder {
       'birch',
       'autumnMaple',
       'umbrellaPine',
+      'oliveTree',
+      'desertPalm',
     ]);
     // Beaches and forks keep their own looser layout
     const loose = (seg: RoadSegment | undefined): boolean => !seg || LOOSE_LAYOUT_ZONES.has(seg.zoneName);

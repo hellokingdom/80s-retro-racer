@@ -233,6 +233,12 @@ export const NANO_BANANA_PROP_KINDS: ReadonlySet<RoadsideSpriteKind> = new Set([
   'snowPine', 'alpineChalet', 'glacierSpire', 'skiSign', 'snowDrift', 'snowCrag',
   // Volcanic Surf Atoll (6)
   'tikiTotem', 'volcanicRock', 'lavaCliff', 'tropicalFern', 'outriggerCanoe', 'coralArch',
+  // Mojave Neon Strip (6)
+  'vegasMotel', 'neonDiner', 'vegasSign', 'desertTower', 'routeSign', 'desertPalm',
+  // Amalfi / Tuscan Cliffs (6)
+  'tuscanVilla', 'stoneViaduct', 'bellTower', 'oliveTree', 'lemonGrove', 'terracottaWall',
+  // Midnight Expressway (7)
+  'flyoverPillar', 'sodiumLamp', 'neonBillTower', 'soundBarrier', 'tollBooth', 'metroSign', 'expresswayGantry',
   // Unique Route Landmarks (15)
   'forestLookout', 'boardwalkWheel', 'sunDial', 'timberTrestle', 'neonJukebox',
   'marinaSails', 'jackalGate', 'autumnMill', 'mistViaduct', 'canyonNeedle',

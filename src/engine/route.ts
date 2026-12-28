@@ -6,17 +6,41 @@ export const ROUTE_TREE: Partial<Record<RouteId, { left: RouteId; right: RouteId
   trunk: { left: 'forest', right: 'beach' },
   forest: { left: 'ruins', right: 'woods' },
   beach: { left: 'neon', right: 'coast' },
-  coast: { left: 'autumn', right: 'surf' },
   ruins: { left: 'temple', right: 'desert' },
-  woods: { left: 'mist', right: 'canyon' },
+  woods: { left: 'mist', right: 'autumn' },
   neon: { left: 'downtown', right: 'causeway' },
+  coast: { left: 'canyon', right: 'surf' },
 };
 
 /** Every route, parents before children */
 export const ALL_ROUTES: RouteId[] = [
   'trunk', 'forest', 'beach', 'ruins', 'woods', 'neon', 'coast',
-  'temple', 'desert', 'mist', 'canyon', 'downtown', 'causeway', 'autumn', 'surf',
+  'temple', 'desert', 'mist', 'autumn', 'downtown', 'causeway', 'canyon', 'surf',
 ];
+
+/**
+ * Signature lighting arc [start, end] for each Biome (0 = bright day, 0.5 = golden/coral sunset,
+ * 1.0 = electric midnight). Replaces the old forced Stage-4 night timer so Autumn Valley glows in
+ * warm golden hour, Alpine Snow Pass shines in crisp alpenglow, Desert sweeps into starlit Vegas
+ * neon, and Downtown/Causeway dive into rainy midnight!
+ */
+export const BIOME_LIGHTING: Record<RouteId, readonly [start: number, end: number]> = {
+  trunk: [0.0, 0.14],
+  forest: [0.06, 0.24],
+  beach: [0.02, 0.18],
+  ruins: [0.22, 0.44],
+  woods: [0.18, 0.36],
+  neon: [0.42, 0.72],
+  coast: [0.1, 0.32],
+  temple: [0.46, 0.74],
+  desert: [0.12, 0.88],
+  mist: [0.24, 0.56],
+  autumn: [0.24, 0.46],
+  downtown: [0.76, 1.0],
+  causeway: [0.7, 0.96],
+  canyon: [0.12, 0.4],
+  surf: [0.32, 0.62],
+};
 
 /**
  * How hard each road is, after OutRun: at every fork the left road is the easy one (gentler
@@ -32,8 +56,42 @@ export function roadDifficulty(id: RouteId): RoadDifficulty {
   return 0;
 }
 
+/**
+ * Cumulative OutRun-style route difficulty in [-1, +1] across the whole path from trunk:
+ * every right-hand turn ramps up hairpins and traffic density, while left-hand paths stay
+ * smoother and more forgiving (L-L-L = -0.9 easiest, R-R-R = +1.0 expert).
+ */
+export function cumulativeDifficulty(id: RouteId): number {
+  if (id === 'trunk') return 0;
+  let score = 0;
+  let depth = 0;
+  let cur: RouteId | undefined = id;
+  while (cur && cur !== 'trunk') {
+    let parent: RouteId | undefined;
+    for (const [p, kids] of Object.entries(ROUTE_TREE) as Array<[RouteId, { left: RouteId; right: RouteId }]>) {
+      if (kids.left === cur) {
+        score -= 1;
+        parent = p;
+        break;
+      }
+      if (kids.right === cur) {
+        score += 1;
+        parent = p;
+        break;
+      }
+    }
+    depth += 1;
+    cur = parent;
+  }
+  if (depth === 0) return 0;
+  // Blend average fork bias with cumulative right-turn escalation so Stage 4 R-R-R hits +1.0
+  const avg = score / depth;
+  const depthBoost = score > 0 ? (depth - 1) * 0.14 : score < 0 ? -(depth - 1) * 0.05 : 0;
+  return Math.max(-1, Math.min(1, avg * 0.72 + depthBoost));
+}
+
 /** Routes that end in a finish line */
-export const FINISH_ROUTES: RouteId[] = ['temple', 'desert', 'mist', 'canyon', 'downtown', 'causeway', 'autumn', 'surf'];
+export const FINISH_ROUTES: RouteId[] = ['temple', 'desert', 'mist', 'autumn', 'downtown', 'causeway', 'canyon', 'surf'];
 
 /** Name shown on the results card */
 export const ROUTE_NAMES: Record<RouteId, string> = {

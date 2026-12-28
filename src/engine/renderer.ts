@@ -906,6 +906,28 @@ const KIND_SCALE: Partial<Record<string, number>> = {
   tropicalFern: 0.32,
   outriggerCanoe: 0.38,
   coralArch: 0.64,
+  // Mojave Neon Strip
+  vegasMotel: 0.72,
+  neonDiner: 0.64,
+  vegasSign: 0.68,
+  desertTower: 0.78,
+  routeSign: 0.42,
+  desertPalm: 0.76,
+  // Amalfi / Tuscan Cliffs
+  tuscanVilla: 0.74,
+  stoneViaduct: 0.78,
+  bellTower: 0.84,
+  oliveTree: 0.54,
+  lemonGrove: 0.32,
+  terracottaWall: 0.28,
+  // Midnight Expressway
+  flyoverPillar: 0.88,
+  sodiumLamp: 0.56,
+  neonBillTower: 0.9,
+  soundBarrier: 0.34,
+  tollBooth: 0.54,
+  metroSign: 0.46,
+  expresswayGantry: 0.92,
   // Ancient Ruins
   ruinTemple: 0.6,
   ruinPyramid: 0.63,
@@ -952,6 +974,8 @@ const TREE_KINDS: ReadonlySet<string> = new Set([
   'birch',
   'autumnMaple',
   'umbrellaPine',
+  'oliveTree',
+  'desertPalm',
 ])
 
 interface StrandEntry {
@@ -1465,7 +1489,7 @@ function renderTrafficDust(ctx: DrawContext, x: number, groundY: number, w: numb
 const weather = { heat: 0, dust: 0, wet: 0, snow: 0, leaves: 0 }
 /** Zones by the name segments carry (see ZONES in track.ts) */
 const DESERT_ZONES: ReadonlySet<string> = new Set(['DESERT HIGHWAY', 'VALLEY OF KINGS'])
-const RAIN_ZONES: ReadonlySet<string> = new Set(['NEON CITY', 'NEON CAUSEWAY', 'MIDTOWN STRIP', 'NEON FORK'])
+const RAIN_ZONES: ReadonlySet<string> = new Set(['NEON CITY', 'MIDNIGHT EXPRESSWAY', 'NEON CAUSEWAY', 'MIDTOWN STRIP', 'NEON FORK'])
 const SNOW_ZONES: ReadonlySet<string> = new Set(['ALPINE SNOW PASS'])
 const AUTUMN_ZONES: ReadonlySet<string> = new Set(['AUTUMN ROADS'])
 let weatherTime = 0
@@ -2112,6 +2136,7 @@ const STATIC_PROPS: ReadonlySet<string> = new Set([
   'forkGantryNeon',
   'startBanner',
   'finishBanner',
+  'expresswayGantry',
 ])
 
 // Heights and lateral offsets in bridge sprite pixels, measured from bottom centre.

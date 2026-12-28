@@ -1,5 +1,4 @@
 import type { BackdropId } from '../assets/backdrops';
-import { DAY_UNTIL, NIGHT_BY } from './constants';
 
 type RGB = [number, number, number];
 
@@ -95,6 +94,12 @@ const BIOME_SKIES: Record<BackdropId, BiomeSkyPalette> = {
     sunset: stop('#0c0433', '#4c0d7d', '#db1d8c', '#ff6e54', '#2cf6ff', '#fff782', '#ff6642', '#ff1c84'),
     night: stop('#02010d', '#0b052b', '#210c54', '#4a1275', '#ff2a85', '#fff275', '#ff7b3b', '#ff2a85'),
   },
+  expressway: {
+    // Sleek Tokyo/Miami Midnight Expressway: deep indigo zenith with electric cyan & sodium-amber city glow
+    day: stop('#101566', '#3d1fa8', '#a82c9e', '#ff8a5c', '#2cf6ff', '#fff8a8', '#ff8259', '#ff2a85'),
+    sunset: stop('#08042b', '#360d70', '#b81d82', '#ff6b4a', '#2cf6ff', '#fff782', '#ff6642', '#ff1c84'),
+    night: stop('#01010a', '#060624', '#160d4a', '#3b1566', '#2cf6ff', '#fff275', '#ff7b3b', '#ff2a85'),
+  },
   causeway: {
     // Panoramic Biscayne Bay twilight: luminous cyan-magenta bay reflections
     day: stop('#0a3ec4', '#2b88f0', '#9670ff', '#ff9ec8', '#2cf6ff', '#ffffff', '#fff6a6', '#ff82b8'),
@@ -127,6 +132,12 @@ const BIOME_SKIES: Record<BackdropId, BiomeSkyPalette> = {
     sunset: stop('#1c0d4a', '#7d206b', '#e64545', '#ffb347', '#ff7a3d', '#fff794', '#ff7b33', '#ff2e55'),
     night: stop('#050314', '#140c33', '#2d184f', '#522563', '#ff9a4d', '#fff275', '#ff7b3b', '#ff2a85'),
   },
+  amalfi: {
+    // Sun-drenched Mediterranean Riviera: azure zenith melting into warm Tuscan peach & honey gold
+    day: stop('#0a4ee0', '#29b3ff', '#9cf0ff', '#ffe8b8', '#ffd287', '#ffffff', '#fff8ba', '#ffc863'),
+    sunset: stop('#1a1052', '#70247d', '#e85175', '#ffba66', '#ff8c59', '#fff89e', '#ff9447', '#ff3b6b'),
+    night: stop('#04061a', '#0f1642', '#232c6b', '#453e85', '#ffad73', '#fff275', '#ff7b3b', '#ff2a85'),
+  },
   autumn: {
     day: stop('#1442bd', '#448ce8', '#ffa67a', '#ffe07d', '#ff9954', '#ffffff', '#fff59e', '#ffaa47'),
     sunset: stop('#240a45', '#871d61', '#eb4738', '#ffc447', '#ff7838', '#fff88f', '#ff7a2e', '#ff2947'),
@@ -146,6 +157,12 @@ const BIOME_SKIES: Record<BackdropId, BiomeSkyPalette> = {
     day: stop('#0b3dc4', '#2ea4f5', '#ffa673', '#ff7e47', '#ff9c59', '#ffffff', '#fff59c', '#ff9b3d'),
     sunset: stop('#1a0645', '#7d1273', '#ed2e52', '#ffa638', '#ff4d3b', '#fff987', '#ff6e24', '#ff1c57'),
     night: stop('#040214', '#120833', '#2c1152', '#521e63', '#ff6e54', '#fff275', '#ff7b3b', '#ff2a85'),
+  },
+  mojave: {
+    // Retro 80s Vegas/Mojave desert twilight: electric violet-magenta sky glowing over red-rock silhouettes
+    day: stop('#1236ba', '#4285f5', '#ff96a8', '#ffb36b', '#ff68c4', '#ffffff', '#fff6a6', '#ff8c47'),
+    sunset: stop('#180542', '#751285', '#f2247d', '#ff9b42', '#ff47b8', '#fff88a', '#ff7333', '#ff1c78'),
+    night: stop('#030112', '#100638', '#2c0f66', '#61197d', '#ff38a8', '#fff275', '#ff7b3b', '#ff2a85'),
   },
   volcanic: {
     // Electric Pacific turquoise zenith plunging into blazing volcanic coral-gold & caldera glow!
@@ -208,7 +225,8 @@ export function getRaceAtmosphere(
   toId: BackdropId = fromId,
   biomeMix = 1,
 ): Atmosphere {
-  const q = Math.min(1, Math.max(0, (progress - DAY_UNTIL) / (NIGHT_BY - DAY_UNTIL)));
+  // Direct 0..1 biome mood lighting (0 = bright day, 0.5 = golden sunset, 1 = electric night)
+  const q = Math.min(1, Math.max(0, progress));
   const sA = sampleSkyStop(fromId, q);
   const sky = fromId === toId || biomeMix >= 0.999 ? sA : blendSkyStops(sA, sampleSkyStop(toId, q), biomeMix);
 

@@ -441,6 +441,18 @@ const TRACKER_PROP_GROUPS: ReadonlyArray<{ title: string; kinds: readonly Roadsi
     kinds: ['tikiTotem', 'volcanicRock', 'lavaCliff', 'tropicalFern', 'outriggerCanoe', 'coralArch'],
   },
   {
+    title: 'MOJAVE NEON STRIP',
+    kinds: ['vegasMotel', 'neonDiner', 'vegasSign', 'desertTower', 'routeSign', 'desertPalm'],
+  },
+  {
+    title: 'AMALFI / TUSCAN CLIFFS',
+    kinds: ['tuscanVilla', 'stoneViaduct', 'bellTower', 'oliveTree', 'lemonGrove', 'terracottaWall'],
+  },
+  {
+    title: 'MIDNIGHT EXPRESSWAY',
+    kinds: ['flyoverPillar', 'sodiumLamp', 'neonBillTower', 'soundBarrier', 'tollBooth', 'metroSign', 'expresswayGantry'],
+  },
+  {
     title: 'UNIQUE ROUTE LANDMARKS',
     kinds: [
       'forestLookout', 'boardwalkWheel', 'sunDial', 'timberTrestle', 'neonJukebox',

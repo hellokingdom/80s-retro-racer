@@ -10,6 +10,10 @@ import ruinsSheetUrl from './ruinsSheet.webp';
 import landmarksSheetUrl from './landmarksSheet.webp';
 import alpineSheetUrl from './alpineSheet.webp';
 import volcanicSheetUrl from './volcanicSheet.webp';
+import mojaveSheetUrl from './mojaveSheet.webp';
+import amalfiSheetUrl from './amalfiSheet.webp';
+import expresswaySheetUrl from './expresswaySheet.webp';
+import expresswayGantryUrl from './expresswayGantry.webp';
 import { chromeText } from './spriteKit';
 import type { CollectibleKind, RoadsideSpriteKind } from '../types';
 
@@ -134,9 +138,36 @@ const VOLCANIC_RECTS: Readonly<Record<string, Rect>> = {
   tropicalFern: [647, 356, 244, 200],
 };
 
-/** Exact interior signboard rectangles on `src/assets/forkGantryBase.webp` (1280×500) */
-const FORK_LEFT_BOARD: Rect = [22, 33, 611, 140];
-const FORK_RIGHT_BOARD: Rect = [646, 31, 611, 142];
+const MOJAVE_RECTS: Readonly<Record<string, Rect>> = {
+  desertTower: [8, 8, 136, 380],
+  vegasSign: [152, 8, 221, 360],
+  desertPalm: [381, 8, 346, 360],
+  vegasMotel: [735, 8, 476, 320],
+  neonDiner: [8, 396, 568, 300],
+  routeSign: [584, 396, 161, 260],
+};
+
+const AMALFI_RECTS: Readonly<Record<string, Rect>> = {
+  bellTower: [8, 8, 136, 380],
+  tuscanVilla: [152, 8, 560, 340],
+  oliveTree: [720, 8, 388, 320],
+  stoneViaduct: [8, 396, 478, 300],
+  lemonGrove: [494, 396, 255, 220],
+  terracottaWall: [757, 396, 411, 170],
+};
+
+const EXPRESSWAY_RECTS: Readonly<Record<string, Rect>> = {
+  neonBillTower: [8, 8, 255, 440],
+  flyoverPillar: [271, 8, 267, 420],
+  sodiumLamp: [546, 8, 375, 320],
+  tollBooth: [929, 8, 329, 280],
+  metroSign: [8, 456, 235, 280],
+  soundBarrier: [251, 456, 340, 200],
+};
+
+/** Exact interior signboard rectangles inside the chrome frames of `src/assets/forkGantryBase.webp` (1280×500) */
+const FORK_LEFT_BOARD: Rect = [168, 24, 354, 108];
+const FORK_RIGHT_BOARD: Rect = [758, 24, 354, 108];
 
 const FORK_GANTRY_SPECS: ReadonlyArray<{
   kind: RoadsideSpriteKind;
@@ -148,9 +179,9 @@ const FORK_GANTRY_SPECS: ReadonlyArray<{
   { kind: 'forkGantry', leftLabel: 'FOREST', leftColor: '#128550', rightLabel: 'BEACH', rightColor: '#0ca4d4' },
   { kind: 'forkGantryForest', leftLabel: 'RUINS', leftColor: '#9c8344', rightLabel: 'DEEP FOREST', rightColor: '#136e48' },
   { kind: 'forkGantryBeach', leftLabel: 'NEON CITY', leftColor: '#9226a8', rightLabel: 'COAST HWY', rightColor: '#0ca4d4' },
-  { kind: 'forkGantryShore', leftLabel: 'AUTUMN', leftColor: '#cc6032', rightLabel: 'SURF COAST', rightColor: '#0ca4d4' },
+  { kind: 'forkGantryShore', leftLabel: 'CYPRESS', leftColor: '#2c7d4b', rightLabel: 'SURF COAST', rightColor: '#0ca4d4' },
   { kind: 'forkGantryRuins', leftLabel: 'TEMPLE', leftColor: '#9c8344', rightLabel: 'DESERT', rightColor: '#cc6032' },
-  { kind: 'forkGantryWoods', leftLabel: 'MISTY HOLLOW', leftColor: '#136e48', rightLabel: 'CYPRESS', rightColor: '#368a5e' },
+  { kind: 'forkGantryWoods', leftLabel: 'ALPINE PASS', leftColor: '#1f70b8', rightLabel: 'AUTUMN', rightColor: '#d4621c' },
   { kind: 'forkGantryNeon', leftLabel: 'DOWNTOWN', leftColor: '#9226a8', rightLabel: 'CAUSEWAY', rightColor: '#2266c4' },
 ];
 
@@ -172,6 +203,18 @@ const GLOW_KINDS: ReadonlySet<RoadsideSpriteKind> = new Set([
   'alpineChalet',
   'tikiTotem',
   'lavaCliff',
+  'vegasMotel',
+  'neonDiner',
+  'vegasSign',
+  'desertTower',
+  'routeSign',
+  'flyoverPillar',
+  'sodiumLamp',
+  'neonBillTower',
+  'soundBarrier',
+  'tollBooth',
+  'metroSign',
+  'expresswayGantry',
 ]);
 
 function loadImage(url: string): Promise<HTMLImageElement> {
@@ -311,10 +354,10 @@ function composeForkGantry(
       ctx.fillRect(bx, by, bw, bh);
     }
 
-    // Bold 80s arcade destination name + directional arrow
+    // Bold 80s arcade destination name + directional arrow sized cleanly inside the chrome bezel
     const text = side === 'left' ? `◀ ${label}` : `${label} ▶`;
-    const fontSize = label.length >= 11 ? 42 : 48;
-    chromeText(ctx, text, bx + bw / 2, by + bh * 0.53, fontSize, '#ffffff', '#9cf8ff');
+    const fontSize = label.length >= 11 ? 28 : label.length >= 8 ? 32 : 36;
+    chromeText(ctx, text, bx + bw / 2, by + bh * 0.54, fontSize, '#ffffff', '#9cf8ff');
   };
 
   paintBoard(FORK_LEFT_BOARD, leftLabel, leftColor, 'left');
@@ -337,6 +380,10 @@ export async function loadWorldHdSprites(): Promise<WorldHdSprites> {
     landmarksImg,
     alpineImg,
     volcanicImg,
+    mojaveImg,
+    amalfiImg,
+    expresswayImg,
+    expresswayGantryImg,
   ] = await Promise.all([
     loadImage(finishBannerUrl),
     loadImage(forkGantryBaseUrl),
@@ -350,15 +397,20 @@ export async function loadWorldHdSprites(): Promise<WorldHdSprites> {
     loadImage(landmarksSheetUrl),
     loadImage(alpineSheetUrl),
     loadImage(volcanicSheetUrl),
+    loadImage(mojaveSheetUrl),
+    loadImage(amalfiSheetUrl),
+    loadImage(expresswaySheetUrl),
+    loadImage(expresswayGantryUrl),
   ]);
 
   const props: Partial<Record<RoadsideSpriteKind, HTMLCanvasElement>> = {};
   const variants: Partial<Record<RoadsideSpriteKind, HTMLCanvasElement[]>> = {};
   const glows: Partial<Record<RoadsideSpriteKind, HTMLCanvasElement[]>> = {};
 
-  // Single hero banners & bridge tower
+  // Single hero banners, bridge tower & midnight expressway portal gantry
   props.finishBanner = sliceRect(finishImg, [0, 0, finishImg.naturalWidth, finishImg.naturalHeight]);
   props.bridgeTower = sliceRect(bridgeTowerImg, [0, 0, bridgeTowerImg.naturalWidth, bridgeTowerImg.naturalHeight]);
+  props.expresswayGantry = sliceRect(expresswayGantryImg, [0, 0, expresswayGantryImg.naturalWidth, expresswayGantryImg.naturalHeight]);
 
   // All 7 Fork Gantries composited on the HD truss frame
   for (const spec of FORK_GANTRY_SPECS) {
@@ -379,6 +431,9 @@ export async function loadWorldHdSprites(): Promise<WorldHdSprites> {
   addSheet(landmarksImg, LANDMARK_RECTS);
   addSheet(alpineImg, ALPINE_RECTS);
   addSheet(volcanicImg, VOLCANIC_RECTS);
+  addSheet(mojaveImg, MOJAVE_RECTS);
+  addSheet(amalfiImg, AMALFI_RECTS);
+  addSheet(expresswayImg, EXPRESSWAY_RECTS);
 
   // Neon City towers (multiple distinct skyscraper designs) & signs
   const pink0 = sliceRect(neonImg, NEON_RECTS.neonTowerPink0);
@@ -407,6 +462,21 @@ export async function loadWorldHdSprites(): Promise<WorldHdSprites> {
     'tikiTotem',
     'lavaCliff',
     'outriggerCanoe',
+    'vegasMotel',
+    'neonDiner',
+    'vegasSign',
+    'desertTower',
+    'routeSign',
+    'tuscanVilla',
+    'bellTower',
+    'stoneViaduct',
+    'flyoverPillar',
+    'sodiumLamp',
+    'neonBillTower',
+    'soundBarrier',
+    'tollBooth',
+    'metroSign',
+    'expresswayGantry',
   ] as const) {
     const base = props[kind];
     if (base) variants[kind] = [base];

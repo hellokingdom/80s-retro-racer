@@ -14,16 +14,19 @@ export type BackdropId =
   | 'beach'
   | 'coast'
   | 'neon'
+  | 'expressway'
   | 'causeway'
   | 'blossom'
   | 'woods'
   | 'lakes'
   | 'alpine'
   | 'canyon'
+  | 'amalfi'
   | 'autumn'
   | 'ruins'
   | 'egypt'
   | 'desert'
+  | 'mojave'
   | 'volcanic';
 
 export interface BackdropSet {
@@ -40,16 +43,19 @@ export const ALL_BACKDROP_IDS: readonly BackdropId[] = [
   'beach',
   'coast',
   'neon',
+  'expressway',
   'causeway',
   'blossom',
   'woods',
   'lakes',
   'alpine',
   'canyon',
+  'amalfi',
   'autumn',
   'ruins',
   'egypt',
   'desert',
+  'mojave',
   'volcanic',
 ];
 
@@ -74,6 +80,7 @@ const ZONE_NAME_TO_BACKDROP: Record<string, BackdropId> = {
 
   'NEON CITY': 'neon',
   'NEON FORK': 'neon',
+  'MIDNIGHT EXPRESSWAY': 'expressway',
 
   'NEON CAUSEWAY': 'causeway',
 
@@ -89,6 +96,7 @@ const ZONE_NAME_TO_BACKDROP: Record<string, BackdropId> = {
 
   'ALPINE SNOW PASS': 'alpine',
 
+  'AMALFI CLIFFS': 'amalfi',
   'CYPRESS RIDGE': 'canyon',
 
   'AUTUMN ROADS': 'autumn',
@@ -99,6 +107,7 @@ const ZONE_NAME_TO_BACKDROP: Record<string, BackdropId> = {
   'VALLEY OF KINGS': 'egypt',
 
   'DESERT HIGHWAY': 'desert',
+  'MOJAVE NEON STRIP': 'mojave',
 };
 
 export function backdropForZoneName(zoneName: string): BackdropId {
@@ -2042,23 +2051,276 @@ function createCausewayBackdrop(): BackdropSet {
   };
 }
 
-/** Build all 15 classic 80s/90s arcade course backdrops */
+// ============================================================================
+// 16. MOJAVE NEON STRIP — Starlit Desert Mesas & Distant Retro Vegas Glow
+// ============================================================================
+
+function createMojaveBackdrop(): BackdropSet {
+  const [mCanvas, mCtx] = createCanvas(W, MTN_H);
+
+  // Far dark violet-plum desert range
+  const far = makeRidge(1601, 74, MTN_H - 36, 64, 0.64);
+  fillProfile(mCtx, MTN_H, far, '#3c1c59');
+
+  // Distant glowing Vegas/Mojave oasis horizon light-dome!
+  for (const [gx, r, col] of [
+    [220, 140, 'rgba(255, 62, 168, 0.34)'],
+    [520, 180, 'rgba(255, 194, 72, 0.30)'],
+    [780, 130, 'rgba(44, 246, 255, 0.28)'],
+  ] as const) {
+    const g = mCtx.createRadialGradient(gx, MTN_H - 12, 8, gx, MTN_H - 12, r);
+    g.addColorStop(0, col);
+    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    mCtx.fillStyle = g;
+    mCtx.fillRect(gx - r, MTN_H - 12 - r, r * 2, r);
+  }
+
+  // Silhoutted twilight mesas & glittering distant neon Vegas resort skyline
+  const skyline: Array<[x: number, w: number, h: number, accent: string]> = [
+    [165, 22, 58, '#ff2a85'],
+    [194, 28, 76, '#ffe96b'],
+    [228, 18, 48, '#2cf6ff'],
+    [455, 26, 66, '#ff68c4'],
+    [488, 34, 92, '#ffe96b'],
+    [528, 22, 60, '#2cf6ff'],
+    [556, 20, 50, '#ff2a85'],
+    [740, 24, 62, '#2cf6ff'],
+    [770, 28, 74, '#ff2a85'],
+  ];
+  for (const [bx, bw, bh, accent] of skyline) {
+    const by = MTN_H - 14 - bh;
+    wrapRect(mCtx, bx, by, bw, bh + 14, '#1b0d38');
+    wrapRect(mCtx, bx, by, bw, 2, accent);
+    for (let wy = by + 7; wy < MTN_H - 18; wy += 6) {
+      if (hash2(bx, wy, 1616) > 0.25) {
+        wrapRect(mCtx, bx + 4, wy, bw - 8, 2, hash2(wy, bx, 1616) > 0.45 ? accent : '#fff2a6');
+      }
+    }
+  }
+
+  // Midground: dark Mojave scrub ridge dotted with glowing neon oasis pylons
+  const [hCanvas, hCtx] = createCanvas(W, HILL_H);
+  const ridge = makeWave(HILL_H - 18, [
+    [2, 10, 0.5],
+    [6, 5, 1.9],
+  ]);
+  fillProfile(hCtx, HILL_H, ridge, '#2b163d');
+  for (let x = 0; x < W; x += 2) {
+    wrapRect(hCtx, x, ridge(x), 2, 2, '#ff6ec4');
+  }
+  for (let i = 0; i < 16; i++) {
+    const px = Math.round((i / 16) * W + hash2(i, 3, 1616) * 28);
+    const py = ridge(px) + 2;
+    wrapRect(hCtx, px, py - 9, 2, 10, '#120826');
+    wrapRect(hCtx, px - 2, py - 10, 6, 3, i % 2 === 0 ? '#ff2a85' : '#2cf6ff');
+  }
+
+  return {
+    id: 'mojave',
+    label: 'MOJAVE NEON STRIP',
+    mountains: mCanvas,
+    hills: hCanvas,
+    clouds: createArcadeClouds(
+      1616,
+      {
+        rim: '#fff4d6',
+        crown: '#ff9ce6',
+        mid: '#94309c',
+        base: '#2b104f',
+      },
+      'wispy',
+    ),
+    groundHorizon: '#70415c',
+  };
+}
+
+// ============================================================================
+// 17. AMALFI CLIFFS — Sunlit Mediterranean Hills, Terracotta Villages & Sea Bay
+// ============================================================================
+
+function createAmalfiBackdrop(): BackdropSet {
+  const [mCanvas, mCtx] = createCanvas(W, MTN_H);
+
+  // Far sunlit limestone coastal range
+  const far = makeRidge(1701, 96, MTN_H - 22, 64, 0.68);
+  const farGrad = mCtx.createLinearGradient(0, MTN_H - 120, 0, MTN_H);
+  farGrad.addColorStop(0, '#c8d8f5');
+  farGrad.addColorStop(0.5, '#7e9bc9');
+  farGrad.addColorStop(1, '#5878a8');
+  fillProfile(mCtx, MTN_H, far, farGrad);
+  shadeMountainFacets(mCtx, MTN_H, far, {
+    litColor: '#fff0d4',
+    litAlpha: 0.55,
+    shadowColor: 'rgba(42, 64, 112, 0.34)',
+    rimColor: '#fff5e0',
+    facetDepth: 56,
+  });
+
+  // Nearer lush olive-green terraced Riviera promontories
+  const near = makeRidge(1719, 68, MTN_H - 16, 48, 0.65);
+  const nearGrad = mCtx.createLinearGradient(0, MTN_H - 86, 0, MTN_H);
+  nearGrad.addColorStop(0, '#6e9c5c');
+  nearGrad.addColorStop(0.6, '#487344');
+  nearGrad.addColorStop(1, '#2f5233');
+  fillProfile(mCtx, MTN_H, near, nearGrad);
+  shadeMountainFacets(mCtx, MTN_H, near, {
+    litColor: '#d8e89e',
+    litAlpha: 0.5,
+    shadowColor: 'rgba(26, 52, 38, 0.42)',
+    rimColor: '#f5e8ad',
+    facetDepth: 46,
+  });
+
+  // Tiny sunlit pastel terracotta hillside villages perched along the coastal cliffs!
+  for (const vx of [150, 440, 720]) {
+    for (let k = 0; k < 5; k++) {
+      const bx = vx + k * 12;
+      const by = near(bx) + 6 + (k % 2) * 5;
+      wrapRect(mCtx, bx, by - 7, 9, 8, k % 2 === 0 ? '#fce3be' : '#f2c18d');
+      wrapRect(mCtx, bx - 1, by - 9, 11, 3, '#c75238'); // terracotta clay roof
+    }
+  }
+
+  // Sparkling azure Mediterranean bay strip
+  mCtx.fillStyle = '#149ed9';
+  mCtx.fillRect(0, MTN_H - 10, W, 10);
+  for (let i = 0; i < 28; i++) {
+    wrapRect(mCtx, Math.round(hash2(i, 2, 1717) * W), MTN_H - 8 + (i % 6), 12, 1, 'rgba(255, 250, 215, 0.5)');
+  }
+
+  // Midground: olive hills with cypress spires
+  const [hCanvas, hCtx] = createCanvas(W, HILL_H);
+  const hills = makeWave(HILL_H - 22, [
+    [2, 14, 0.7],
+    [5, 7, 2.0],
+    [11, 3, 0.9],
+  ]);
+  const hGrad = hCtx.createLinearGradient(0, HILL_H - 44, 0, HILL_H);
+  hGrad.addColorStop(0, '#78a352');
+  hGrad.addColorStop(1, '#4c7536');
+  fillProfile(hCtx, HILL_H, hills, hGrad);
+  for (let i = 0; i < 34; i++) {
+    const px = Math.round((i / 34) * W + hash2(i, 6, 1717) * 18);
+    drawTinyCypress(hCtx, px, hills(px) + 2, 10 + Math.floor(hash2(i, 9, 1717) * 7), '#21472c', '#82ab5a');
+  }
+
+  return {
+    id: 'amalfi',
+    label: 'AMALFI CLIFFS',
+    mountains: mCanvas,
+    hills: hCanvas,
+    clouds: createArcadeClouds(
+      1717,
+      {
+        rim: '#ffffff',
+        crown: '#fff6de',
+        mid: '#ffd1a8',
+        base: '#9aa7d6',
+      },
+      'high',
+    ),
+    groundHorizon: '#8ca65b',
+  };
+}
+
+// ============================================================================
+// 18. MIDNIGHT EXPRESSWAY — Tokyo/Miami Elevated Viaducts & Dense Neon Towers
+// ============================================================================
+
+function createExpresswayBackdrop(): BackdropSet {
+  const [mCanvas, mCtx] = createCanvas(W, MTN_H);
+
+  // Dense multi-layered midnight metropolitan megacity skyline
+  for (let i = 0; i < 36; i++) {
+    const bx = Math.round((i / 36) * W);
+    const bw = 20 + Math.floor(hash2(i, 1, 1818) * 26);
+    const bh = 46 + Math.floor(hash2(i, 2, 1818) * 108);
+    const by = MTN_H - bh;
+    const isFar = i % 2 === 0;
+    wrapRect(mCtx, bx, by, bw, bh, isFar ? '#160d3d' : '#0b0824');
+    const accent = i % 3 === 0 ? '#2cf6ff' : i % 3 === 1 ? '#ff2a85' : '#ffb847';
+    wrapRect(mCtx, bx, by, bw, 2, accent);
+    for (let wy = by + 7; wy < MTN_H - 22; wy += 6) {
+      if (hash2(i, wy, 1818) > 0.35) {
+        wrapRect(mCtx, bx + 4, wy, bw - 8, 2, hash2(wy, i, 1818) > 0.55 ? accent : '#ffdf85');
+      }
+    }
+  }
+
+  // Sweeping elevated double-deck highway viaduct across the lower skyline with glowing traffic trails!
+  const deckY = MTN_H - 26;
+  mCtx.fillStyle = '#181833';
+  mCtx.fillRect(0, deckY, W, 8);
+  mCtx.fillStyle = '#2cf6ff';
+  mCtx.fillRect(0, deckY, W, 1);
+  mCtx.fillStyle = '#ff2a85';
+  mCtx.fillRect(0, deckY + 7, W, 1);
+  for (let x = 24; x < W; x += 64) {
+    mCtx.fillStyle = '#101024';
+    mCtx.fillRect(x, deckY + 8, 10, 20);
+    // Warm sodium lamp poles along the upper deck
+    mCtx.fillStyle = '#ffd26b';
+    mCtx.fillRect(x + 4, deckY - 8, 2, 8);
+    mCtx.fillRect(x + 2, deckY - 10, 6, 2);
+  }
+  // Streaming red/white distant traffic light streaks along the viaduct
+  for (let i = 0; i < 24; i++) {
+    const tx = Math.round(hash2(i, 5, 1818) * W);
+    wrapRect(mCtx, tx, deckY + 3, 14 + (i % 10), 2, i % 2 === 0 ? '#ff427a' : '#fff4c4');
+  }
+
+  // Midground: concrete highway soundwall & glowing cyan-amber overpass pylons
+  const [hCanvas, hCtx] = createCanvas(W, HILL_H);
+  hCtx.fillStyle = '#121229';
+  hCtx.fillRect(0, HILL_H - 26, W, 26);
+  hCtx.fillStyle = 'rgba(44, 246, 255, 0.55)';
+  hCtx.fillRect(0, HILL_H - 26, W, 2);
+  hCtx.fillStyle = 'rgba(255, 42, 133, 0.45)';
+  hCtx.fillRect(0, HILL_H - 18, W, 2);
+  for (let x = 0; x < W; x += 80) {
+    wrapRect(hCtx, x, HILL_H - 42, 8, 42, '#1c1d3b');
+    wrapRect(hCtx, x + 2, HILL_H - 40, 4, 2, '#ffb847');
+  }
+
+  return {
+    id: 'expressway',
+    label: 'MIDNIGHT EXPRESSWAY',
+    mountains: mCanvas,
+    hills: hCanvas,
+    clouds: createArcadeClouds(
+      1818,
+      {
+        rim: '#d4f2ff',
+        crown: '#7d4ec7',
+        mid: '#3b1c75',
+        base: '#130833',
+      },
+      'wispy',
+    ),
+    groundHorizon: '#171530',
+  };
+}
+
+/** Build all 18 classic 80s/90s arcade course backdrops */
 export function buildAllBackdrops(): Record<BackdropId, BackdropSet> {
   return {
     miami: createMiamiBackdrop(),
     beach: createBeachBackdrop(),
     coast: createCoastBackdrop(),
     neon: createNeonBackdrop(),
+    expressway: createExpresswayBackdrop(),
     causeway: createCausewayBackdrop(),
     blossom: createBlossomBackdrop(),
     woods: createWoodsBackdrop(),
     lakes: createLakesBackdrop(),
     alpine: createAlpineBackdrop(),
     canyon: createCanyonBackdrop(),
+    amalfi: createAmalfiBackdrop(),
     autumn: createAutumnBackdrop(),
     ruins: createRuinsBackdrop(),
     egypt: createEgyptBackdrop(),
     desert: createDesertBackdrop(),
+    mojave: createMojaveBackdrop(),
     volcanic: createVolcanicBackdrop(),
   };
 }

@@ -135,7 +135,29 @@ export type RoadsideSpriteKind =
   | 'lavaCliff'
   | 'tropicalFern'
   | 'outriggerCanoe'
-  | 'coralArch';
+  | 'coralArch'
+  // Mojave Neon Strip
+  | 'vegasMotel'
+  | 'neonDiner'
+  | 'vegasSign'
+  | 'desertTower'
+  | 'routeSign'
+  | 'desertPalm'
+  // Amalfi / Tuscan Cliffs
+  | 'tuscanVilla'
+  | 'stoneViaduct'
+  | 'bellTower'
+  | 'oliveTree'
+  | 'lemonGrove'
+  | 'terracottaWall'
+  // Midnight Expressway
+  | 'flyoverPillar'
+  | 'sodiumLamp'
+  | 'neonBillTower'
+  | 'soundBarrier'
+  | 'tollBooth'
+  | 'metroSign'
+  | 'expresswayGantry';
 
 export interface RoadsideSprite {
   kind: RoadsideSpriteKind;
