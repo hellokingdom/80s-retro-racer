@@ -219,6 +219,36 @@ export function checkDriftNearMiss(state: GameState, track: Track): -1 | 0 | 1 {
   return 0;
 }
 
+/**
+ * OutRun 2 SP slipstreaming: returns 0..1 draft strength when tucked behind traffic ahead
+ * on the same road (stronger the closer you approach the rear bumper; trucks cast a wider wake).
+ */
+export function computeSlipstream(state: GameState, track: Track): number {
+  if (
+    state.phase !== 'racing' ||
+    state.crash ||
+    state.speed < MAX_SPEED * 0.5
+  ) {
+    return 0;
+  }
+  const playerZ = progressOf(track, state.routeId, state.position + PLAYER_Z);
+  const maxDist = 20 * SEGMENT_LENGTH;
+  let best = 0;
+  for (const car of state.traffic) {
+    if (car.route !== state.routeId || !onYourRoad(state, track, car)) continue;
+    const gap = progressOf(track, car.route, car.z) - playerZ;
+    if (gap < CAR_LENGTH * 0.85 || gap > maxDist) continue;
+    const wakeHalfWidth = car.kind === 'truck' ? 0.44 : car.kind === 'camper' ? 0.4 : 0.34;
+    const absDx = Math.abs(state.playerX - trafficCarX(track, car));
+    if (absDx >= wakeHalfWidth) continue;
+    const distFactor = 1 - (gap - CAR_LENGTH * 0.85) / (maxDist - CAR_LENGTH * 0.85);
+    const laneFactor = 1 - (absDx / wakeHalfWidth) * 0.55;
+    const strength = Math.max(0, Math.min(1, distFactor * laneFactor));
+    if (strength > best) best = strength;
+  }
+  return best;
+}
+
 function hit(state: GameState, car: TrafficCar, gap: number, dx: number, carLength: number, touchWidth: number): Impact {
   const away: -1 | 1 = dx > 0 ? 1 : dx < 0 ? -1 : Math.random() < 0.5 ? -1 : 1;
   // How far the boxes overlap along and across the road (0 = just touching, 1 = fully)
@@ -231,22 +261,27 @@ function hit(state: GameState, car: TrafficCar, gap: number, dx: number, carLeng
       : car.kind === 'camper'
         ? MAX_SPEED * (CAMPER_MAX_SPEED + 0.06)
         : MAX_SPEED * 0.96;
+  const wasDrifting = state.driftDir !== 0;
   state.bumpCooldown = BUMP_COOLDOWN;
-  state.driftDir = 0;
-  state.driftCharge = 0;
 
-  // Mostly alongside: a side-swipe. Knock the cars apart sideways.
+  // Mostly alongside: a side-swipe. OutRun 2 SP drift shield preserves speed & keeps the slide alive!
   if (acrossOverlap < alongOverlap * 0.6 || closing <= 0) {
     state.playerX += away * (touchWidth - Math.abs(dx));
-    state.lateralVelocity = away * Math.min(3, 1.3 + Math.abs(state.lateralVelocity) * 0.6);
-    state.speed *= 0.93;
-    state.shake = Math.max(state.shake, 0.35);
+    state.lateralVelocity = away * Math.min(3, 1.15 + Math.abs(state.lateralVelocity) * 0.5);
+    if (!wasDrifting) {
+      state.speed *= 0.93;
+      state.driftDir = 0;
+      state.driftCharge = 0;
+    }
+    state.shake = Math.max(state.shake, wasDrifting ? 0.22 : 0.35);
     return 'bump';
   }
 
   // Head-on enough and fast: sideways 3D barrel roll, or on huge impacts a classic OutRun
   // bonnet-down vertical forward flip!
   if (closing >= CRASH_SPEED) {
+    state.driftDir = 0;
+    state.driftCharge = 0;
     const bigHit = closing >= BIG_CRASH_SPEED;
     state.crash = {
       time: 0,
@@ -270,10 +305,14 @@ function hit(state: GameState, car: TrafficCar, gap: number, dx: number, carLeng
     return 'crash';
   }
 
-  // Low-speed shunt: bounce back off it and glance aside
+  // Low-speed shunt: drifting shields speed loss and glances cleanly aside
   const strength = closing / CRASH_SPEED; // 0..1
   if (gap > 0) {
-    state.speed = Math.max(0, car.speed - closing * 0.35);
+    if (!wasDrifting) {
+      state.speed = Math.max(0, car.speed - closing * 0.35);
+      state.driftDir = 0;
+      state.driftCharge = 0;
+    }
     car.speed = Math.min(shoveCap, car.speed + closing * 0.3);
     car.z += carLength - gap;
   } else {
@@ -281,8 +320,8 @@ function hit(state: GameState, car: TrafficCar, gap: number, dx: number, carLeng
     state.speed = state.speed + closing * 0.4;
     car.speed = Math.max(0, car.speed - closing * 0.4);
   }
-  state.lateralVelocity = away * (0.9 + strength * 1.6);
-  state.shake = Math.max(state.shake, 0.3 + strength * 0.45);
+  state.lateralVelocity = away * (0.9 + strength * 1.4);
+  state.shake = Math.max(state.shake, (wasDrifting ? 0.2 : 0.3) + strength * 0.35);
   return 'bump';
 }
 

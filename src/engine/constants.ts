@@ -97,7 +97,7 @@ export const DRIFT_BRAKE_SWAP_GRACE = 0.14;
 /** Max wait (seconds) after a mid-drift brake tap before straightening up when coasting */
 export const DRIFT_BRAKE_BREAKOUT_MAX = 0.24;
 /** Slip angle (share of the car's 42° frames) with the steering centred, at full lock in, and at full counter */
-export const DRIFT_NEUTRAL_ANGLE = 0.62;
+export const DRIFT_NEUTRAL_ANGLE = 0.78;
 export const DRIFT_MAX_ANGLE = 1.0;
 export const DRIFT_MIN_ANGLE = 0.1;
 /** Slip angle below which committed counter-steering causes the rear tyres to catch / hook up into grip */
@@ -110,36 +110,48 @@ export const DRIFT_STRAIGHTEN_THROTTLE = 0.84;
 export const DRIFT_STRAIGHTEN_DROP = 0.14;
 /** Seconds centred off-gas with no brake before a brake-entry drift without gas straightens itself up */
 export const DRIFT_COAST_STRAIGHTEN_TIME = 0.16;
-/** Ridge Racer natural carving bias: even with stick centred, the car carves smoothly in the direction its nose points */
-export const DRIFT_CARVE_BIAS = 0.21;
-const DRIFT_INWARD_GAIN = 0.84;
-const DRIFT_COUNTER_GAIN = 0.78;
+/** Brief brake tap duration (seconds) treated as a light weight-transfer kick rather than heavy braking */
+export const DRIFT_BRAKE_KICK_TIME = 0.18;
+/** Ridge Racer / OutRun 2 natural carving bias: even with stick centred, the car carves smoothly in the direction its nose points */
+export const DRIFT_CARVE_BIAS = 0.22;
+const DRIFT_INWARD_GAIN = 0.86;
+const DRIFT_COUNTER_GAIN = 0.82;
 /** Sideways speed scale inside a drift, as a multiple of STEER_SPEED */
-export const DRIFT_STEER_MULT = 1.28;
+export const DRIFT_STEER_MULT = 1.32;
 /** Baseline centrifugal multiplier during a drift (drops even lower when matching a real curve) */
-export const DRIFT_CENTRIFUGAL_MULT = 0.2;
-/** Sharp-curve threshold above which gripping cars understeer wide unless you brake or kick into a drift */
-export const GRIP_UNDERSTEER_CURVE = 1.6;
+export const DRIFT_CENTRIFUGAL_MULT = 0.18;
+/** Sharp-curve threshold above which gripping cars stiffen and understeer wide unless you brake or drift */
+export const GRIP_UNDERSTEER_CURVE = 1.4;
 /** Speed scrubbed at deep inward lock on straights (matching a curve sheds drag cleanly!) */
 export const DRIFT_DRAG = -MAX_SPEED / 15;
 
 /**
- * Outward centrifugal push while gripping: gentle bends feel crisp and planted, while sharp bends
+ * OutRun 2 high-speed grip stiffness: at top speed on tighter bends, pure grip turning stiffens
+ * so the car naturally understeers wide, making brake-drifting faster and more natural.
+ */
+export function gripSteerScale(speedFactor: number, curve: number): number {
+  const highSpeed = Math.min(1, Math.max(0, (speedFactor - 0.6) / 0.4));
+  const tightBend = Math.min(1, Math.max(0, (Math.abs(curve) - 1.1) / 2.2));
+  return 1 - highSpeed * (0.12 + tightBend * 0.16);
+}
+
+/**
+ * Outward centrifugal push while gripping: gentle bends feel crisp and planted, while tighter bends
  * (> GRIP_UNDERSTEER_CURVE) ramp outward push so hairpins reward kicking the tail out into a drift.
  */
 export function gripCentrifugal(curve: number, speedFactor: number): number {
   const absC = Math.abs(curve);
-  const sharpExtra = Math.max(0, absC - GRIP_UNDERSTEER_CURVE) * 0.55;
+  const sharpExtra = Math.max(0, absC - GRIP_UNDERSTEER_CURVE) * 0.68;
   return speedFactor * speedFactor * Math.sign(curve) * (absC + sharpExtra) * CENTRIFUGAL_FORCE;
 }
 
 /** 0..1 how strongly the current road curve matches the active drift direction */
 export function driftCurveMatch(curve: number, driftDir: -1 | 0 | 1): number {
   if (driftDir === 0) return 0;
-  return Math.min(1, Math.max(0, (curve * driftDir - 0.35) / 1.8));
+  return Math.min(1, Math.max(0, (curve * driftDir - 0.3) / 1.7));
 }
 
-/** Centrifugal multiplier while drifting: drops from 0.20 down to 0.06 when carving a matching bend */
+/** Centrifugal multiplier while drifting: drops from 0.18 down to 0.04 when carving a matching bend */
 export function driftCentrifugalMult(curve: number, driftDir: -1 | 0 | 1): number {
   return DRIFT_CENTRIFUGAL_MULT - driftCurveMatch(curve, driftDir) * 0.14;
 }
@@ -175,17 +187,17 @@ export function invertDriftLine(line: number): number {
     : (line - DRIFT_CARVE_BIAS) / DRIFT_COUNTER_GAIN;
 }
 
-/** Slip angle for a steering input into the drift (-1..+1), deepening the longer you hold the skid */
+/** Slip angle for a steering input into the drift (-1..+1), holding an immediate ~40–45° OutRun 2 slide */
 export function driftTargetAngle(intoDrift: number, driftDepth = 0): number {
   const d = Math.min(1, Math.max(0, driftDepth));
-  const neutral = DRIFT_NEUTRAL_ANGLE + d * 0.14; // 0.62 -> 0.76 as you hold deeper
-  const maxAng = 0.86 + d * (DRIFT_MAX_ANGLE - 0.86); // 0.86 -> 1.00 (full heroic 42° OutRun powerslide!)
-  // Gentle counter-steer holds a clean drift angle; committed counter-steer unwinds toward tyre hook-up
+  const neutral = DRIFT_NEUTRAL_ANGLE + d * 0.12; // 0.78 -> 0.90 (bold OutRun 2 sideways posture!)
+  const maxAng = 0.95 + d * (DRIFT_MAX_ANGLE - 0.95); // 0.95 -> 1.00 (full 42–45° outer frames!)
+  // Counter-steering smoothly modulates the nose angle on the fly; full counter unwinds toward tyre hook-up
   if (intoDrift >= 0) {
     return neutral + (maxAng - neutral) * intoDrift;
   }
   const c = -intoDrift; // 0..1 counter-steer magnitude
-  const curved = c * c * 0.55 + c * 0.45;
+  const curved = c * c * 0.5 + c * 0.5;
   return neutral - (neutral - DRIFT_MIN_ANGLE) * curved;
 }
 
@@ -194,10 +206,10 @@ export function driftTargetAngle(intoDrift: number, driftDepth = 0): number {
  * always did, so grip yaw is scaled down to the wider frames by this.
  */
 export const GRIP_YAW_SCALE = 28 / 42;
-/** Screen pixels the car shifts sideways (opposite yaw) at full drift so its nose dives into the apex */
-export const CAR_YAW_SHIFT = 58;
+/** Screen pixels the car shifts sideways (opposite yaw) at full drift so its nose dives ~45° into the apex */
+export const CAR_YAW_SHIFT = 64;
 /** Perspective pull-back during a drift: punchy OutRun 2 depth as the tail kicks wide */
-export const CAR_DRIFT_YAW_DEPTH = 0.052;
+export const CAR_DRIFT_YAW_DEPTH = 0.056;
 export const CAR_DRIFT_HOLD_DEPTH = 0.068;
 /** Horizon Y reference for true pinhole perspective lockstep as the car pulls deeper into the road */
 const CAR_PERSPECTIVE_HORIZON_Y = SCREEN_HEIGHT * 0.5;

@@ -5,6 +5,7 @@ import {
   DRIFT_MIN_SPEED_RATIO,
   DRIFT_STEER_MULT,
   gripCentrifugal,
+  gripSteerScale,
   invertDriftLine,
   MAX_SPEED,
   SEGMENT_LENGTH,
@@ -117,7 +118,7 @@ export function computeAutopilot(state: GameState, track: Track): AutopilotComma
     const line = (needed / gain) * state.driftDir;
     steer = invertDriftLine(line) * state.driftDir;
   } else {
-    steer = needed / (STEER_SPEED * speedFactor);
+    steer = needed / (STEER_SPEED * gripSteerScale(speedFactor, current.curve) * speedFactor);
   }
 
   // Commit into the corner so the drift state machine triggers cleanly

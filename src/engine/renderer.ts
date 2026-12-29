@@ -3434,13 +3434,13 @@ function renderSkidMarks(
 ): void {
   if (state.skidMarks.length < 2) return
 
-  ctx.lineWidth = 12
+  ctx.lineWidth = 15
   for (let i = 1; i < state.skidMarks.length; i++) {
     const prev = state.skidMarks[i - 1]
     const curr = state.skidMarks[i]
     if (Math.abs(curr.y1 - prev.y1) > 48 || Math.abs(curr.y2 - prev.y2) > 48) continue
 
-    ctx.strokeStyle = `rgba(18, 12, 26, ${curr.alpha.toFixed(2)})`
+    ctx.strokeStyle = `rgba(14, 10, 22, ${curr.alpha.toFixed(2)})`
     ctx.beginPath()
     ctx.moveTo(prev.x1, prev.y1)
     ctx.lineTo(curr.x1, curr.y1)
@@ -3450,16 +3450,60 @@ function renderSkidMarks(
   }
 }
 
+/** Cached soft billowing multi-lobe smoke puff sprite (OutRun 2 volumetric tyre smoke) */
+let smokePuffCanvas: HTMLCanvasElement | null = null
+let smokePuffPinkCanvas: HTMLCanvasElement | null = null
+function getSmokePuff(tintedPink = false): HTMLCanvasElement {
+  if (tintedPink && smokePuffPinkCanvas) return smokePuffPinkCanvas
+  if (!tintedPink && smokePuffCanvas) return smokePuffCanvas
+  const c = document.createElement('canvas')
+  c.width = 64
+  c.height = 64
+  const g = c.getContext('2d')!
+  const rgb = tintedPink ? '255, 214, 238' : '236, 238, 244'
+  const lobes: Array<[number, number, number, number]> = [
+    [32, 32, 30, 0.58],
+    [22, 34, 21, 0.36],
+    [42, 30, 22, 0.36],
+    [31, 23, 20, 0.32],
+    [35, 41, 19, 0.28],
+  ]
+  for (const [lx, ly, lr, a] of lobes) {
+    const grad = g.createRadialGradient(lx, ly, 2, lx, ly, lr)
+    grad.addColorStop(0, `rgba(${rgb}, ${a})`)
+    grad.addColorStop(0.55, `rgba(${rgb}, ${(a * 0.48).toFixed(3)})`)
+    grad.addColorStop(1, `rgba(${rgb}, 0)`)
+    g.fillStyle = grad
+    g.fillRect(0, 0, 64, 64)
+  }
+  if (tintedPink) smokePuffPinkCanvas = c
+  else smokePuffCanvas = c
+  return c
+}
+
 function renderParticles(
   ctx: DrawContext,
   state: GameState,
   layer: 'back' | 'front',
 ): void {
+  const puff = getSmokePuff(false)
+  const pinkPuff = getSmokePuff(true)
   for (const p of state.particles) {
     const isFront = p.kind === 'spark'
     if ((layer === 'front') !== isFront) continue
 
     const progress = p.life / p.maxLife
+    if (p.kind === 'smoke') {
+      // Soft volumetric OutRun 2 cloud puff: ramps in smoothly at the tyre, billows wide and fades out
+      const fadeIn = Math.min(1, progress / 0.14)
+      const fadeOut = Math.pow(clamp(1 - progress, 0, 1), 1.25)
+      ctx.globalAlpha = fadeIn * fadeOut * 0.72
+      const s = Math.max(8, Math.round(p.size))
+      const img = p.color === '#ffe0f1' ? pinkPuff : puff
+      ctx.drawImage(img, Math.round(p.x - s / 2), Math.round(p.y - s / 2), s, s)
+      continue
+    }
+
     const alpha = clamp(1 - progress, 0, 1)
     ctx.globalAlpha = p.kind === 'spark' ? alpha : alpha * 0.72
     ctx.fillStyle = p.color
@@ -4191,10 +4235,9 @@ function renderPlayerCar(
     ghost,
   )
 
-  // Keep the rear bumper & wing level with the road (the chase camera now pitches smoothly with hills!).
-  // Only apply tiny natural suspension roll (<1°) and ultra-subtle pitch foreshortening.
+  // Keep the rear bumper & wing planted; add a subtle OutRun 2 body lean into deep ~45° slides
   const frameYaw = (frameIdx / Math.max(1, sprites.car.count - 1)) * 2 - 1
-  const subRoll = clamp((state.visualYaw - frameYaw) * 0.045 - state.driftAngle * 0.01, -0.015, 0.015)
+  const subRoll = clamp((state.visualYaw - frameYaw) * 0.055 - state.driftAngle * 0.032, -0.05, 0.05)
   const pitchScaleY = 1 + clamp(residualSlope * 0.08, -0.03, 0.03)
   const pivotX = carX + ((anchors.leftTire.x + anchors.rightTire.x) * 0.5) * scaleX
   const pivotY = carY + ((anchors.leftTire.y + anchors.rightTire.y) * 0.5) * scaleY
@@ -4217,6 +4260,27 @@ function renderPlayerCar(
       state.playerX + cameraLateral, rearCentre, state.driftDir ? state.visualYaw : 0)
   }
   ctx.restore()
+
+  // OutRun 2 SP Slipstream wind-rush lines streaming past the Ferrari when drafting behind traffic
+  if (state.slipstream > 0.14 && state.phase === 'racing' && !state.crash) {
+    const s = state.slipstream
+    ctx.save()
+    ctx.globalCompositeOperation = 'lighter'
+    for (let k = 0; k < 6; k++) {
+      const side = k % 2 === 0 ? -1 : 1
+      const phase = ((state.time * 4.2 + k * 0.37) % 1)
+      const x0 = carX + carDrawW * (side < 0 ? 0.18 : 0.82) + side * phase * 95
+      const y0 = carY + carDrawH * 0.22 + phase * 110
+      const len = (24 + phase * 46) * (0.6 + 0.4 * s)
+      ctx.strokeStyle = `rgba(140, 248, 255, ${(s * (1 - phase) * 0.55).toFixed(3)})`
+      ctx.lineWidth = 1.5 + phase * 1.5
+      ctx.beginPath()
+      ctx.moveTo(x0, y0)
+      ctx.lineTo(x0 + side * len * 0.45, y0 + len)
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
 
   // Super mode: a light beam runs back from each rear tyre towards the camera (widening
   // with perspective), and the tyres glow. Pink left, cyan right; fades out as it ends.
@@ -5552,10 +5616,15 @@ function renderHud(
   const rightEdge = hudRight() - 20
   const speedText = `${String(kmh).padStart(3, '0')} KM/H`
   const speedW = measureArcadeText(speedText, 1)
+  const drafting = state.slipstream > 0.18 && state.phase === 'racing'
   const speedValPal: HudPalette =
-    state.boostTimer > 0 && Math.floor(state.time * 16) % 2 === 0 ? 'gold' : 'white'
+    state.boostTimer > 0 && Math.floor(state.time * 16) % 2 === 0
+      ? 'gold'
+      : drafting && Math.floor(state.time * 12) % 2 === 0
+        ? 'cyan'
+        : 'white'
   drawArcadeText(ctx, speedText, rightEdge, 14, speedValPal, 1, 'right')
-  drawArcadeText(ctx, 'SPEED ', rightEdge - speedW, 14, 'gold', 1, 'right')
+  drawArcadeText(ctx, drafting ? 'DRAFT ' : 'SPEED ', rightEdge - speedW, 14, drafting ? 'cyan' : 'gold', 1, 'right')
 
   const tachW = 204
   const tachX = rightEdge - tachW

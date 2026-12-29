@@ -436,6 +436,10 @@ export interface GameState {
   brakeTapAge: number;
   /** Brake held last frame, for spotting a fresh press */
   brakeWasHeld: boolean;
+  /** Seconds the brake has been continuously held (brief taps act as weight-transfer drift kicks) */
+  brakeHoldTime: number;
+  /** Seconds spent in the current drift (protects fresh brake-tap entries from early lift cancellation) */
+  driftAge: number;
   /** How long the player has been counter-steering a button drift (for flick-swap) */
   counterSteerTime: number;
   /** True after tapping brake mid-drift: opposite stick swaps skid, brake+gas straightens up */
@@ -462,6 +466,8 @@ export interface GameState {
   apexClipAge: number;
   /** Cooldown (seconds) before another apex clip can trigger */
   apexCooldown: number;
+  /** 0..1 OutRun 2 SP slipstream intensity when drafting behind traffic ahead */
+  slipstream: number;
   /** Seconds since last on-beat PERFECT BOOST drift release */
   perfectBoostAge: number;
   /** Short arcade callout shown near the car (CHAIN x2!, CLOSE CALL!, APEX CLIP!, PERFECT BOOST!) */

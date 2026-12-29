@@ -301,27 +301,30 @@ const HAND_COURSE: CourseLayoutSteps = {
   ],
 };
 
-/** Stretch curved sections into long, sweeping high-speed bends; harder right routes get punchier drift hairpins */
+/** Stretch curved sections into long, sweeping high-speed bends; tighter bends & harder right routes get punchier drift hairpins */
 const SWEEP_LENGTH_MULT = 1.55;
-const SWEEP_CURVE_SCALE = 0.65;
+const SWEEP_CURVE_SCALE = 0.82;
 
 /**
  * Turns hand-authored bends into long, flowing high-speed sweepers suited to the faster
- * arcade pace, scaling challenge with cumulative route difficulty so hard right-hand paths
- * feature more drivable drift hairpins while easy left paths stay silky smooth.
+ * arcade pace, scaling challenge with cumulative route difficulty so every stage has
+ * signature tight drift corners while hard right-hand paths pack more frequent hairpins.
  */
 function sweepBends(routeId: RouteId, steps: CourseStep[]): CourseStep[] {
   const diff = cumulativeDifficulty(routeId);
-  const curveScale = SWEEP_CURVE_SCALE * (1 + diff * 0.22);
+  const curveScale = SWEEP_CURVE_SCALE * (1 + diff * 0.16);
   const lenMult = SWEEP_LENGTH_MULT * (1 - Math.max(0, diff) * 0.12);
   let bendIndex = 0;
   return steps.map((step): CourseStep => {
     if (step.type !== 'section' || step.curve === 0) return step;
     bendIndex++;
-    // On harder routes, promote every 2nd/3rd larger bend into a drivable drift hairpin (curve ~3.2..3.9)
-    const makeHairpin = diff > 0.2 && Math.abs(step.curve) >= 2.4 && bendIndex % (diff > 0.6 ? 2 : 3) === 0;
+    // Every stage gets signature tight drift bends; harder right routes ramp frequency & sharpness
+    const hairpinEvery = diff > 0.55 ? 2 : 3;
+    const minSrcCurve = diff > 0.2 ? 2.4 : 2.55;
+    const makeHairpin = Math.abs(step.curve) >= minSrcCurve && bendIndex % hairpinEvery === 0;
+    const hairpinStrength = Math.min(3.95, 2.95 + Math.max(0, diff) * 0.95 + (diff < 0 ? diff * 0.25 : 0));
     const targetCurve = makeHairpin
-      ? Math.sign(step.curve) * Math.min(3.95, 3.15 + diff * 0.75)
+      ? Math.sign(step.curve) * hairpinStrength
       : step.curve * curveScale;
     const baseEnter = Math.round(step.enter * lenMult * 1.1);
     const baseHold = Math.round(step.hold * (makeHairpin ? lenMult * 0.85 : lenMult));

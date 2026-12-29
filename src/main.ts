@@ -32,6 +32,7 @@ import {
   COUNTDOWN_SECONDS,
   DECEL,
   DRIFT_BRAKE_BREAKOUT_MAX,
+  DRIFT_BRAKE_KICK_TIME,
   DRIFT_BRAKE_SWAP_GRACE,
   DRIFT_BRAKE_TAP_WINDOW,
   DRIFT_CATCH_ANGLE,
@@ -48,6 +49,7 @@ import {
   driftLine,
   driftTargetAngle,
   gripCentrifugal,
+  gripSteerScale,
   GRIP_UNDERSTEER_CURVE,
   GRIP_YAW_SCALE,
   driftLevel,
@@ -106,7 +108,7 @@ import { PadUi } from './padUi';
 import { MusicSelect } from './spotify/musicSelect';
 import { SpotifyNowPlaying } from './spotify/nowPlaying';
 import { BIOME_LIGHTING, choicesTo, FINISH_ROUTES, forkOffset, isOffRoad, nextRouteId } from './engine/route';
-import { checkDriftNearMiss, checkTrafficCollisions, computeCrashPose, updateCrash } from './engine/collision';
+import { checkDriftNearMiss, checkTrafficCollisions, computeCrashPose, computeSlipstream, updateCrash } from './engine/collision';
 import { resetRoadBeats, updateRoadBeats } from './engine/roadBeats';
 import type { Impact } from './engine/collision';
 import { START_LINE_SEGMENT } from './engine/course';
@@ -247,6 +249,8 @@ async function bootstrap(): Promise<void> {
     driftByBrake: false,
     brakeTapAge: 99,
     brakeWasHeld: false,
+    brakeHoldTime: 0,
+    driftAge: 0,
     counterSteerTime: 0,
     brakeExitArmed: false,
     driftPeakThrottle: 0,
@@ -260,6 +264,7 @@ async function bootstrap(): Promise<void> {
     nearMissSide: 0,
     apexClipAge: 99,
     apexCooldown: 0,
+    slipstream: 0,
     perfectBoostAge: 99,
     driftCalloutText: '',
     driftCalloutKind: 'chain',
@@ -1542,6 +1547,8 @@ function resetToGrid(state: GameState, headless = false): void {
   state.driftByBrake = false;
   state.brakeTapAge = 99;
   state.brakeWasHeld = false;
+  state.brakeHoldTime = 0;
+  state.driftAge = 0;
   state.counterSteerTime = 0;
   state.brakeExitArmed = false;
   state.driftPeakThrottle = 0;
@@ -1555,6 +1562,7 @@ function resetToGrid(state: GameState, headless = false): void {
   state.nearMissSide = 0;
   state.apexClipAge = 99;
   state.apexCooldown = 0;
+  state.slipstream = 0;
   state.perfectBoostAge = 99;
   state.driftCalloutText = '';
   state.driftCalloutAge = 99;
@@ -1721,30 +1729,34 @@ function stepSimulation(
   const freshBrakePress = wantsBrake && !state.brakeWasHeld;
   if (freshBrakePress) state.brakeTapAge = 0;
   else state.brakeTapAge += dt;
+  state.brakeHoldTime = wantsBrake ? state.brakeHoldTime + dt : 0;
   state.brakeWasHeld = wantsBrake;
   const brakeTap = state.brakeTapAge < DRIFT_BRAKE_TAP_WINDOW;
 
   if (state.driftDir === 0) {
     state.brakeExitArmed = false;
     state.driftChain = 0;
+    state.driftAge = 0;
     state.driftPeakThrottle = 0;
     state.driftCenterCoastTime = 0;
     if (canDrift && (wantsDrift || brakeTap) && Math.abs(rawSteer) >= DRIFT_ENTRY_STEER) {
       const dir = rawSteer > 0 ? 1 : -1;
       state.driftDir = dir;
       state.driftChain = 1;
+      state.driftAge = 0;
       state.driftByBrake = !wantsDrift;
       state.counterSteerTime = 0;
       state.brakeExitArmed = false;
       state.driftPeakThrottle = throttle;
       state.driftCenterCoastTime = 0;
       state.brakeTapAge = 99;
-      // Throw the tail out decisively: kick deep sideways so the car visibly breaks traction on entry
-      state.driftDepth = Math.max(state.driftDepth, 0.18);
-      state.driftAngle = dir * Math.max(Math.abs(state.driftAngle), 0.70);
-      state.visualYawVel += dir * 10.5;
+      // OutRun 2 weight-transfer snap: whip the Ferrari straight into a bold ~42–45° drift on tap!
+      state.driftDepth = Math.max(state.driftDepth, 0.42);
+      state.driftAngle = dir * Math.max(Math.abs(state.driftAngle), 0.92);
+      state.visualYawVel = dir * 15.0;
     }
   } else {
+    state.driftAge += dt;
     const oppSteer = -rawSteer * state.driftDir;
     state.driftPeakThrottle = Math.max(state.driftPeakThrottle, throttle);
     // Pressing the drift button mid-drift hands it over to the button
@@ -1809,6 +1821,7 @@ function stepSimulation(
       const throttleStraighten =
         !state.autopilot &&
         !wantsBrake &&
+        state.driftAge >= 0.28 &&
         stickCentered &&
         (throttleLifted || state.driftCenterCoastTime >= DRIFT_COAST_STRAIGHTEN_TIME);
 
@@ -1876,6 +1889,7 @@ function stepSimulation(
         state.driftDir = 0;
         state.driftCharge = 0;
         state.driftChain = 0;
+        state.driftAge = 0;
         state.driftByBrake = false;
         state.counterSteerTime = 0;
         state.brakeExitArmed = false;
@@ -1936,14 +1950,28 @@ function stepSimulation(
     }
   }
 
-  // --- 3. Longitudinal Speed & Drift Exit Boost ---
+  // --- 3. Longitudinal Speed, OutRun 2 SP Slipstreaming & Drift Exit Boost ---
   if (state.boostTimer > 0) {
     state.boostTimer = Math.max(0, state.boostTimer - dt);
   }
 
+  // Smooth OutRun 2 SP slipstream intensity behind traffic ahead (adds up to +24 km/h top-end power!)
+  const rawSlipstream = headless ? 0 : computeSlipstream(state, track);
+  state.slipstream += (rawSlipstream - state.slipstream) * Math.min(1, dt * (rawSlipstream > state.slipstream ? 6.5 : 4.2));
+  if (state.slipstream < 0.01 && rawSlipstream === 0) state.slipstream = 0;
+
   const boosting = state.boostTimer > 0;
-  // Let earned overspeed bleed off over several ticks instead of snapping to the limiter.
-  const topSpeed = boosting ? BOOST_MAX_SPEED : Math.max(MAX_SPEED, state.speed - MAX_SPEED * 0.35 * dt);
+  const slipstreamTop = MAX_SPEED * (1 + 0.075 * state.slipstream);
+  // OutRun 2 SP drift-carry: drifting freezes earned slipstream overspeed much longer instead of clamping it down!
+  const overspeedBleed = state.driftDir !== 0 ? 0.06 : 0.35;
+  const topSpeed = boosting
+    ? BOOST_MAX_SPEED
+    : Math.max(slipstreamTop, state.speed - MAX_SPEED * overspeedBleed * dt);
+  // Brief brake tap while turning acts as an OutRun 2 weight-transfer kick instead of slamming speed down
+  const isWeightTransferTap =
+    wantsBrake &&
+    state.brakeHoldTime <= DRIFT_BRAKE_KICK_TIME &&
+    (Math.abs(rawSteer) >= DRIFT_ENTRY_STEER || state.driftDir !== 0);
 
   if (
     state.phase === 'countdown' ||
@@ -1962,16 +1990,16 @@ function stepSimulation(
   } else if (state.autopilot) {
     state.speed += (autopilotTargetSpeed - state.speed) * Math.min(1, dt * 2.2);
   } else if (wantsBrake) {
-    state.speed += BRAKING * dt;
+    state.speed += BRAKING * (isWeightTransferTap ? 0.18 : 1.0) * dt;
   } else if (boosting) {
     state.speed += BOOST_ACCEL * dt;
   } else if (wantsGas) {
-    state.speed += ACCEL * dt;
+    state.speed += ACCEL * (1 + 0.45 * state.slipstream) * dt;
   } else {
     state.speed += DECEL * dt;
   }
 
-  // Sharp-corner grip understeer scrubs speed when ploughing through a hairpin without drifting;
+  // Sharp-corner grip understeer scrubs speed when ploughing through a tight bend without drifting;
   // drifting a matching curve carries full speed cleanly (only straight-line over-locking scrubs)!
   if (!boosting && !crashed) {
     if (
@@ -1979,8 +2007,12 @@ function stepSimulation(
       Math.abs(currentSegment.curve) > GRIP_UNDERSTEER_CURVE &&
       state.steerAmount * currentSegment.curve > 0.35
     ) {
-      const scrub = clamp((Math.abs(currentSegment.curve) - GRIP_UNDERSTEER_CURVE) / 2.0, 0, 1);
-      state.speed += (-MAX_SPEED / 13) * scrub * dt;
+      const scrub = clamp((Math.abs(currentSegment.curve) - GRIP_UNDERSTEER_CURVE) / 1.8, 0, 1);
+      state.speed += (-MAX_SPEED / 9) * scrub * dt;
+      // Subtle OutRun 2 steering-limit chassis tremor telling you pure grip is saturating
+      if (!headless && scrub > 0.25) {
+        state.shake = Math.max(state.shake, 0.055 * scrub);
+      }
     } else if (state.driftDir !== 0 && intoDrift > 0.35 && curveMatch < 0.25) {
       const deep = Math.max(0, Math.abs(state.driftAngle) - 0.68) / Math.max(0.05, DRIFT_MAX_ANGLE - 0.68);
       state.speed += DRIFT_DRAG * deep * intoDrift * dt;
@@ -2041,10 +2073,12 @@ function stepSimulation(
 
   let targetLatVel: number;
   if (state.driftDir !== 0) {
-    // The line follows the angle: deeper cuts in, straighter runs wide
+    // The line follows the angle: deeper cuts in, counter-steer nudges wide smoothly on the fly
     targetLatVel = state.driftDir * driftLine(intoDrift) * STEER_SPEED * DRIFT_STEER_MULT * activeSpeedFactor;
   } else {
-    targetLatVel = state.steerAmount * STEER_SPEED * activeSpeedFactor;
+    // Stiff high-speed grip handling on tighter bends makes kicking into a drift feel natural & rewarding
+    targetLatVel =
+      state.steerAmount * STEER_SPEED * gripSteerScale(activeSpeedFactor, currentSegment.curve) * activeSpeedFactor;
   }
 
   const centrifugal =
@@ -2537,30 +2571,49 @@ function updateDriftEffects(
       y1: leftWheelY,
       x2: rightWheelX,
       y2: rightWheelY,
-      alpha: Math.min(0.62, Math.abs(state.driftAngle) * 0.62),
+      alpha: Math.min(0.78, 0.26 + Math.abs(state.driftAngle) * 0.56),
     });
 
-    const wheelCoords: Array<[number, number]> = [
-      [leftWheelX, leftWheelY],
-      [rightWheelX, rightWheelY],
+    // OutRun 2 volumetric twin-wheel billowing tyre smoke streams trailing along the skid marks!
+    const wheelCoords: Array<[number, number, number]> = [
+      [leftWheelX, leftWheelY, 1.0],
+      [rightWheelX, rightWheelY, 1.0],
     ];
+    if (anchors.frontTire && Math.abs(state.driftAngle) > 0.55) {
+      wheelCoords.push([
+        place.x + anchors.frontTire.x * place.scaleX,
+        place.groundY + anchors.frontTire.y * place.scaleY,
+        0.72,
+      ]);
+    }
     const chargeTier = driftLevel(state.driftCharge);
-    const smokeChance = Math.min(0.98, 0.72 + state.driftDepth * 0.22 + chargeTier * 0.05);
-    const smokeScale = 1 + state.driftDepth * 0.45 + chargeTier * 0.12;
-    for (const [wx, wy] of wheelCoords) {
-      if (Math.random() < smokeChance) {
-        const pushOut = -Math.sign(state.visualYaw || 1) * (50 + Math.random() * 58);
-        state.particles.push({
-          x: wx + (Math.random() - 0.5) * 14,
-          y: wy + (Math.random() - 0.5) * 6,
-          vx: pushOut + (Math.random() - 0.5) * 32,
-          vy: 28 + Math.random() * 44,
-          size: (6 + Math.random() * 7) * smokeScale,
-          life: 0,
-          maxLife: 0.28 + Math.random() * 0.24 + state.driftDepth * 0.08,
-          kind: 'smoke',
-          color: chargeTier >= 3 && Math.random() < 0.22 ? '#ffd2ec' : Math.random() > 0.45 ? '#e8e4f7' : '#b7b0cf',
-        });
+    const slipIntensity = clamp((Math.abs(state.driftAngle) - 0.18) / 0.72, 0.25, 1);
+    const puffsPerWheel = slipIntensity > 0.55 ? 2 : 1;
+    const smokeScale = (0.95 + slipIntensity * 0.5 + state.driftDepth * 0.35) * (1 + chargeTier * 0.08);
+    // Perspective travel vector matching the twin dark skid marks streaming back past the camera
+    const smokeSweepX = -state.lateralVelocity * 38 - roadCurve * speedRatio * 26;
+    const smokeSpeedY = 145 + speedRatio * 145;
+    for (const [wx, wy, weight] of wheelCoords) {
+      for (let p = 0; p < puffsPerWheel; p++) {
+        if (Math.random() < (0.82 + slipIntensity * 0.18) * weight) {
+          const outward = (wx - cx) * 0.42;
+          state.particles.push({
+            x: wx + (Math.random() - 0.5) * 16,
+            y: wy + 2 + (Math.random() - 0.5) * 8,
+            vx: outward + smokeSweepX * 0.85 + (Math.random() - 0.5) * 42,
+            vy: smokeSpeedY * (0.72 + Math.random() * 0.45),
+            size: (20 + Math.random() * 14) * smokeScale * weight,
+            life: 0,
+            maxLife: 0.44 + Math.random() * 0.26 + state.driftDepth * 0.1,
+            kind: 'smoke',
+            color:
+              chargeTier >= 3 && Math.random() < 0.18
+                ? '#ffe0f1'
+                : Math.random() > 0.4
+                  ? '#f2f1f8'
+                  : '#cfd0dc',
+          });
+        }
       }
     }
 
@@ -2653,13 +2706,16 @@ function updateDriftEffects(
     p.y += p.vy * dt;
     if (p.kind === 'spark') {
       p.vy += 340 * dt;
+    } else if (p.kind === 'smoke') {
+      p.size += dt * 78;
+      p.vx *= Math.exp(-1.1 * dt);
     } else {
       p.size += dt * 14;
     }
   }
 
-  if (state.particles.length > 110) {
-    state.particles.splice(0, state.particles.length - 110);
+  if (state.particles.length > 240) {
+    state.particles.splice(0, state.particles.length - 240);
   }
 }
 
