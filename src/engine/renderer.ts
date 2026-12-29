@@ -4291,8 +4291,10 @@ function renderPlayerCar(
   }
 
   // Super mode: a light beam runs back from each rear tyre towards the camera (widening
-  // with perspective), and the tyres glow. Pink left, cyan right; fades out as it ends.
-  if (state.superTimer > 0) {
+  // with perspective), and the tyres glow. Pink left, cyan right; hidden while sliding so
+  // only the tyre smoke shows, and right back on when boosting / straightened out.
+  const isSliding = state.driftDir !== 0 || (Math.abs(state.driftAngle) > 0.19 && state.boostTimer <= 0)
+  if (state.superTimer > 0 && !isSliding) {
     const fade =
       Math.min(1, state.superTimer) *
       (0.65 + 0.15 * Math.sin(state.time * 30) + 0.4 * state.beatPulse)
@@ -4603,7 +4605,8 @@ function renderLightStreaks(
   ctx: DrawContext,
   state: GameState,
 ): void {
-  if (state.lightStreaks.length === 0) return
+  const isSliding = state.driftDir !== 0 || (Math.abs(state.driftAngle) > 0.19 && state.boostTimer <= 0)
+  if (state.lightStreaks.length === 0 || isSliding) return
   ctx.globalCompositeOperation = 'lighter'
   for (const s of state.lightStreaks) {
     const a = Math.min(1, (s.life / s.maxLife) * 1.6)

@@ -2429,6 +2429,13 @@ function updateLightStreaks(
   dt: number,
   speedRatio: number,
 ): void {
+  const isSliding = state.driftDir !== 0 || (Math.abs(state.driftAngle) > 0.19 && state.boostTimer <= 0);
+  if (isSliding) {
+    state.lightStreaks.length = 0;
+    state.streakBurst = 0;
+    return;
+  }
+
   for (let i = state.lightStreaks.length - 1; i >= 0; i--) {
     const s = state.lightStreaks[i];
     s.r *= Math.exp(s.growth * dt);
