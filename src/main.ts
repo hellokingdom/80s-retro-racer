@@ -240,8 +240,9 @@ async function bootstrap(): Promise<void> {
   const savedDriftStyle: DriftStyle =
     localStorage.getItem('beatRacer.driftStyle') === 'classic' ? 'classic' : 'outrun';
   let performanceMode = localStorage.getItem('beatRacer.perfMode') === '1';
+  const CAMERA_MODES = ['low', 'med', 'high'] as const;
   const savedCamera = localStorage.getItem('beatRacer.camera');
-  setCameraPerspective(savedCamera === 'high' ? 'high' : 'low');
+  setCameraPerspective(savedCamera === 'high' || savedCamera === 'med' ? savedCamera : 'low');
 
   const state: GameState = {
     routeId: 'trunk',
@@ -784,11 +785,12 @@ async function bootstrap(): Promise<void> {
           {
             id: 'camera',
             label: 'CAMERA ANGLE',
-            onLabel: 'LOW',
-            offLabel: 'HIGH',
+            choices: ['LOW', 'MED', 'HIGH'],
             get: () => CAMERA_PERSPECTIVE === 'low',
-            set: (on) => {
-              const mode = on ? 'low' : 'high';
+            set: () => {},
+            getIndex: () => Math.max(0, CAMERA_MODES.indexOf(CAMERA_PERSPECTIVE)),
+            setIndex: (index) => {
+              const mode = CAMERA_MODES[index] ?? 'low';
               setCameraPerspective(mode);
               localStorage.setItem('beatRacer.camera', mode);
             },
@@ -1024,7 +1026,7 @@ async function bootstrap(): Promise<void> {
       if (state.phase === 'options') {
         if (direction === 'up') optionsScreen?.move(-1);
         else if (direction === 'down') optionsScreen?.move(1);
-        else optionsScreen?.toggleSelected();
+        else optionsScreen?.toggleSelected(direction === 'left' ? -1 : 1);
         return;
       }
       if (state.phase === 'carSelect') {

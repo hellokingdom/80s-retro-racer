@@ -160,10 +160,11 @@ export function renderFrame(
   )
   const cameraPitch = clamp(carSlope * 0.65, -0.26, 0.26)
   const residualSlope = carSlope - cameraPitch
+  const maxUpShift = Math.round(58 - (BASE_HORIZON_SHIFT / 72) * 24)
   const hillHorizonShift = clamp(
     cameraPitch * CAMERA_DEPTH * (SCREEN_HEIGHT / 2),
     -58,
-    BASE_HORIZON_SHIFT > 0 ? 34 : 58,
+    maxUpShift,
   )
   const horizonShift = BASE_HORIZON_SHIFT + hillHorizonShift
 
@@ -4107,7 +4108,8 @@ function renderPlayerCar(
   const anchors = sprites.car.anchors[frameIdx]
 
   // Keep the car planted on the tarmac across hills & crests (subtle nose pitch only, never floating up)
-  const hillLift = clamp(-residualSlope * (BASE_HORIZON_SHIFT > 0 ? 8 : 14), BASE_HORIZON_SHIFT > 0 ? -2 : -6, 6)
+  const lowRatio = clamp(BASE_HORIZON_SHIFT / 72, 0, 1)
+  const hillLift = clamp(-residualSlope * lerp(14, 8, lowRatio), lerp(-6, -2, lowRatio), 6)
   const basePlace = playerCarPlacement(state.visualYaw, state.driftDepth, car.width, car.height)
   const scaleX = basePlace.scaleX * burnout.scaleMult
   const scaleY = basePlace.scaleY * burnout.scaleMult

@@ -11,6 +11,10 @@ export interface OptionItem {
   /** Optional custom labels for the two state keys (default: ON / OFF) */
   onLabel?: string;
   offLabel?: string;
+  /** Optional 3+ state choices rendered as side-by-side keys (overrides boolean get/set) */
+  choices?: readonly string[];
+  getIndex?: () => number;
+  setIndex?: (index: number) => void;
 }
 
 export interface OptionsScreen {
@@ -19,7 +23,7 @@ export interface OptionsScreen {
   isOpen: () => boolean;
   refresh: () => void;
   move: (delta: -1 | 1) => void;
-  toggleSelected: () => void;
+  toggleSelected: (delta?: -1 | 1) => void;
   confirm: () => void;
   back: () => void;
 }
@@ -155,17 +159,32 @@ export function createOptionsScreen(
       }
       g.globalAlpha = disabled ? 0.45 : 1;
       pixelText(g, r.item.label, ROW_X + 14, y + 6, sel ? 'white' : 'cyan');
-      // Two state keys (default ON / OFF, or custom mode labels like OUTRUN / CLASSIC), current one lit
-      const onLbl = r.item.onLabel ?? 'ON';
-      const offLbl = r.item.offLabel ?? 'OFF';
-      const custom = r.item.onLabel !== undefined || r.item.offLabel !== undefined;
-      const keyW = custom ? 48 : 28;
-      const gap = 4;
-      const kx = ROW_X + ROW_W - (keyW * 2 + gap + 4);
-      drawKey(g, kx, y + 4, keyW, 14, on);
-      drawKey(g, kx + keyW + gap, y + 4, keyW, 14, !on);
-      pixelText(g, onLbl, kx + keyW / 2, y + 7, on ? 'white' : 'dim', 1, 'center');
-      pixelText(g, offLbl, kx + keyW + gap + keyW / 2, y + 7, on ? 'dim' : 'white', 1, 'center');
+      if (r.item.choices && r.item.getIndex) {
+        const choices = r.item.choices;
+        const active = r.item.getIndex();
+        const gap = 3;
+        const keyW = choices.length >= 3 ? 32 : 48;
+        const totalW = choices.length * keyW + (choices.length - 1) * gap;
+        const kx = ROW_X + ROW_W - (totalW + 4);
+        for (let ci = 0; ci < choices.length; ci++) {
+          const x = kx + ci * (keyW + gap);
+          const lit = ci === active;
+          drawKey(g, x, y + 4, keyW, 14, lit);
+          pixelText(g, choices[ci], x + keyW / 2, y + 7, lit ? 'white' : 'dim', 1, 'center');
+        }
+      } else {
+        // Two state keys (default ON / OFF, or custom mode labels like OUTRUN / CLASSIC), current one lit
+        const onLbl = r.item.onLabel ?? 'ON';
+        const offLbl = r.item.offLabel ?? 'OFF';
+        const custom = r.item.onLabel !== undefined || r.item.offLabel !== undefined;
+        const keyW = custom ? 48 : 28;
+        const gap = 4;
+        const kx = ROW_X + ROW_W - (keyW * 2 + gap + 4);
+        drawKey(g, kx, y + 4, keyW, 14, on);
+        drawKey(g, kx + keyW + gap, y + 4, keyW, 14, !on);
+        pixelText(g, onLbl, kx + keyW / 2, y + 7, on ? 'white' : 'dim', 1, 'center');
+        pixelText(g, offLbl, kx + keyW + gap + keyW / 2, y + 7, on ? 'dim' : 'white', 1, 'center');
+      }
       g.globalAlpha = 1;
     });
 
@@ -191,10 +210,18 @@ export function createOptionsScreen(
     draw(performance.now());
   };
 
-  const toggleIndex = (idx: number): void => {
+  const toggleIndex = (idx: number, delta: -1 | 1 = 1): void => {
     const row = rows[idx];
     if (!row || (row.item.disabled?.() ?? false)) return;
     selected = idx;
+    if (row.item.choices && row.item.getIndex && row.item.setIndex) {
+      const len = row.item.choices.length;
+      const next = (row.item.getIndex() + delta + len) % len;
+      row.item.setIndex(next);
+      sync();
+      sound(delta > 0 ? 'on' : 'off');
+      return;
+    }
     const next = !row.item.get();
     row.item.set(next);
     sync();
@@ -269,7 +296,7 @@ export function createOptionsScreen(
       sync();
       sound('move');
     },
-    toggleSelected: () => toggleIndex(selected),
+    toggleSelected: (delta = 1) => toggleIndex(selected, delta),
     confirm: () => {
       sound('confirm');
       actions.onConfirm();

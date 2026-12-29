@@ -31,8 +31,8 @@ export function setViewportMetrics(
 /** Fixed simulation step (60 Hz) */
 export const FIXED_DT = 1 / 60;
 
-/** Camera perspective presets: 'low' (classic OutRun pitch matched to Ferrari sprite) vs 'high' (original sweeping cam) */
-export type CameraPerspective = 'low' | 'high';
+/** Camera perspective presets: 'low' (classic OutRun), 'med' (halfway), 'high' (original sweeping cam) */
+export type CameraPerspective = 'low' | 'med' | 'high';
 export let CAMERA_PERSPECTIVE: CameraPerspective = 'low';
 export let FOV_DEGREES = 58;
 export let BASE_HORIZON_SHIFT = 72; // shifts flat-road horizon to y = 342 (~63% down)
@@ -42,13 +42,17 @@ export let CAMERA_DEPTH = 1 / Math.tan(((FOV_DEGREES / 2) * Math.PI) / 180);
 export let PLAYER_Z = 1000 * CAMERA_DEPTH;
 export let SHADOW_CAM_DIST_M = 9.5;
 
-/** Switches the live 3D road camera perspective between low (OutRun) and high (original sweeping view). */
+/** Switches the live 3D road camera perspective between low (OutRun), med (halfway), and high (original). */
 export function setCameraPerspective(mode: CameraPerspective): void {
   CAMERA_PERSPECTIVE = mode;
   if (mode === 'low') {
     FOV_DEGREES = 58;
     BASE_HORIZON_SHIFT = 72;
     SHADOW_CAM_DIST_M = 9.5;
+  } else if (mode === 'med') {
+    FOV_DEGREES = 79;
+    BASE_HORIZON_SHIFT = 36;
+    SHADOW_CAM_DIST_M = 7.45;
   } else {
     FOV_DEGREES = 100;
     BASE_HORIZON_SHIFT = 0;
