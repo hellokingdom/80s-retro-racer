@@ -31,13 +31,33 @@ export function setViewportMetrics(
 /** Fixed simulation step (60 Hz) */
 export const FIXED_DT = 1 / 60;
 
-/** Perspective camera setup (low classic-OutRun chase cam matched to the Ferrari sprite pitch) */
-export const FOV_DEGREES = 58;
-export const BASE_HORIZON_SHIFT = 72; // shifts flat-road horizon to y = 342 (~63% down)
-export const CAMERA_HEIGHT = 1000 * ((SCREEN_HEIGHT / 2 - BASE_HORIZON_SHIFT) / (SCREEN_HEIGHT / 2));
-export const CAMERA_DEPTH = 1 / Math.tan(((FOV_DEGREES / 2) * Math.PI) / 180);
+/** Camera perspective presets: 'low' (classic OutRun pitch matched to Ferrari sprite) vs 'high' (original sweeping cam) */
+export type CameraPerspective = 'low' | 'high';
+export let CAMERA_PERSPECTIVE: CameraPerspective = 'low';
+export let FOV_DEGREES = 58;
+export let BASE_HORIZON_SHIFT = 72; // shifts flat-road horizon to y = 342 (~63% down)
+export let CAMERA_HEIGHT = 1000 * ((SCREEN_HEIGHT / 2 - BASE_HORIZON_SHIFT) / (SCREEN_HEIGHT / 2));
+export let CAMERA_DEPTH = 1 / Math.tan(((FOV_DEGREES / 2) * Math.PI) / 180);
 // Exact world Z where the flat road meets the bottom of the screen (keeps scale = 1/1000 at car)
-export const PLAYER_Z = 1000 * CAMERA_DEPTH;
+export let PLAYER_Z = 1000 * CAMERA_DEPTH;
+export let SHADOW_CAM_DIST_M = 9.5;
+
+/** Switches the live 3D road camera perspective between low (OutRun) and high (original sweeping view). */
+export function setCameraPerspective(mode: CameraPerspective): void {
+  CAMERA_PERSPECTIVE = mode;
+  if (mode === 'low') {
+    FOV_DEGREES = 58;
+    BASE_HORIZON_SHIFT = 72;
+    SHADOW_CAM_DIST_M = 9.5;
+  } else {
+    FOV_DEGREES = 100;
+    BASE_HORIZON_SHIFT = 0;
+    SHADOW_CAM_DIST_M = 5.4;
+  }
+  CAMERA_HEIGHT = 1000 * ((SCREEN_HEIGHT / 2 - BASE_HORIZON_SHIFT) / (SCREEN_HEIGHT / 2));
+  CAMERA_DEPTH = 1 / Math.tan(((FOV_DEGREES / 2) * Math.PI) / 180);
+  PLAYER_Z = 1000 * CAMERA_DEPTH;
+}
 
 /** Road geometry constants (wide classic OutRun-style 3-lane arcade boulevard) */
 export const ROAD_HALF_WIDTH = 2480;
@@ -256,8 +276,6 @@ export const CAR_YAW_SHIFT = 64;
 /** Perspective pull-back during a drift: punchy OutRun 2 depth as the tail kicks wide */
 export const CAR_DRIFT_YAW_DEPTH = 0.056;
 export const CAR_DRIFT_HOLD_DEPTH = 0.068;
-/** Horizon Y reference for true pinhole perspective lockstep as the car pulls deeper into the road */
-const CAR_PERSPECTIVE_HORIZON_Y = SCREEN_HEIGHT * 0.5 + BASE_HORIZON_SHIFT;
 /**
  * Mini-turbo levels, like Mario Kart's blue / orange / pink sparks: hold the drift longer
  * (and steer into it to charge faster) for a longer boost on release.
@@ -317,7 +335,8 @@ export function playerCarPlacement(
   const shiftX = -visualYaw * (CAR_YAW_SHIFT + holdPull * 12) * zoom;
   const x = Math.round(SCREEN_WIDTH / 2 - w / 2 + shiftX);
   const baseBottomY = SCREEN_HEIGHT + 18;
-  const bottomY = CAR_PERSPECTIVE_HORIZON_Y + (baseBottomY - CAR_PERSPECTIVE_HORIZON_Y) * zoom;
+  const horizonY = SCREEN_HEIGHT * 0.5 + BASE_HORIZON_SHIFT;
+  const bottomY = horizonY + (baseBottomY - horizonY) * zoom;
   const groundY = Math.round(bottomY - h);
   return { x, groundY, w, h, scaleX, scaleY };
 }

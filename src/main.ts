@@ -29,6 +29,7 @@ import {
   BOOST_MAX_SPEED,
   BRAKING,
   CAMERA_DEPTH,
+  CAMERA_PERSPECTIVE,
   CENTRIFUGAL_FORCE,
   COUNTDOWN_SECONDS,
   DECEL,
@@ -73,6 +74,7 @@ import {
   SCREEN_HEIGHT,
   SCREEN_WIDTH,
   SEGMENT_LENGTH,
+  setCameraPerspective,
   setViewportMetrics,
   STEER_SPEED,
   streakVanishingPoint,
@@ -238,6 +240,8 @@ async function bootstrap(): Promise<void> {
   const savedDriftStyle: DriftStyle =
     localStorage.getItem('beatRacer.driftStyle') === 'classic' ? 'classic' : 'outrun';
   let performanceMode = localStorage.getItem('beatRacer.perfMode') === '1';
+  const savedCamera = localStorage.getItem('beatRacer.camera');
+  setCameraPerspective(savedCamera === 'high' ? 'high' : 'low');
 
   const state: GameState = {
     routeId: 'trunk',
@@ -775,6 +779,18 @@ async function bootstrap(): Promise<void> {
             set: (on) => {
               ctx.setCrt(on);
               autoQuality.manual = true;
+            },
+          },
+          {
+            id: 'camera',
+            label: 'CAMERA ANGLE',
+            onLabel: 'LOW',
+            offLabel: 'HIGH',
+            get: () => CAMERA_PERSPECTIVE === 'low',
+            set: (on) => {
+              const mode = on ? 'low' : 'high';
+              setCameraPerspective(mode);
+              localStorage.setItem('beatRacer.camera', mode);
             },
           },
           {

@@ -67,6 +67,7 @@ import {
   SCREEN_HEIGHT,
   SCREEN_WIDTH,
   SEGMENT_LENGTH,
+  SHADOW_CAM_DIST_M,
   SPRITE_WORLD_SCALE,
   streakVanishingPoint,
 } from './constants'
@@ -159,7 +160,11 @@ export function renderFrame(
   )
   const cameraPitch = clamp(carSlope * 0.65, -0.26, 0.26)
   const residualSlope = carSlope - cameraPitch
-  const hillHorizonShift = clamp(cameraPitch * CAMERA_DEPTH * (SCREEN_HEIGHT / 2), -52, 34)
+  const hillHorizonShift = clamp(
+    cameraPitch * CAMERA_DEPTH * (SCREEN_HEIGHT / 2),
+    -58,
+    BASE_HORIZON_SHIFT > 0 ? 34 : 58,
+  )
   const horizonShift = BASE_HORIZON_SHIFT + hillHorizonShift
 
   // 1 & 2. Sky, Sun, and Parallax Background Layers (smoothly crossfading per biome/course)
@@ -685,7 +690,6 @@ const flagGirlImg = new Image()
 flagGirlImg.decoding = 'async'
 flagGirlImg.src = flagGirlSheetUrl
 
-const FLAG_GIRL_Z = PLAYER_Z * 2.15
 const FLAG_GIRL_OFFSET = -0.58
 const FLAG_GIRL_FRAME_W = 260
 const FLAG_GIRL_FRAME_H = 260
@@ -712,14 +716,15 @@ function renderStartFlagGirl(
   if (state.phase !== 'countdown' && state.phase !== 'racing') return
   if (!flagGirlImg.complete || flagGirlImg.naturalWidth === 0) return
 
-  const camZ = FLAG_GIRL_Z - state.position
+  const flagGirlZ = PLAYER_Z * 2.15
+  const camZ = flagGirlZ - state.position
   if (pass === 'far' && camZ < PLAYER_Z) return
   if (pass === 'near' && (camZ >= PLAYER_Z || camZ <= CAMERA_DEPTH * 220)) return
   if (camZ > SEGMENT_LENGTH * 90) return
 
   const scale = CAMERA_DEPTH / camZ
-  const segIdx = Math.min(segments.length - 1, Math.max(0, Math.floor(FLAG_GIRL_Z / SEGMENT_LENGTH)))
-  const segPct = (FLAG_GIRL_Z % SEGMENT_LENGTH) / SEGMENT_LENGTH
+  const segIdx = Math.min(segments.length - 1, Math.max(0, Math.floor(flagGirlZ / SEGMENT_LENGTH)))
+  const segPct = (flagGirlZ % SEGMENT_LENGTH) / SEGMENT_LENGTH
   const seg = segments[segIdx]
   const groundWorldY = seg ? lerp(seg.p1.world.y, seg.p2.world.y, segPct) : 0
 
@@ -3622,7 +3627,6 @@ const CAR_3D_WHEELS: ReadonlyArray<{ x: number; z: number; rx: number; rz: numbe
 /** Straight-ahead sprite rear-track pixel width (y08 rightTire.x - leftTire.x = 254.5 - 83.8) */
 const REAR_TRACK_SPRITE_PX = 170.7
 const REAR_TRACK_METERS = 1.68
-const SHADOW_CAM_DIST_M = 9.5
 
 interface ShadowPt {
   x: number
@@ -4103,7 +4107,7 @@ function renderPlayerCar(
   const anchors = sprites.car.anchors[frameIdx]
 
   // Keep the car planted on the tarmac across hills & crests (subtle nose pitch only, never floating up)
-  const hillLift = clamp(-residualSlope * 8, -2, 6)
+  const hillLift = clamp(-residualSlope * (BASE_HORIZON_SHIFT > 0 ? 8 : 14), BASE_HORIZON_SHIFT > 0 ? -2 : -6, 6)
   const basePlace = playerCarPlacement(state.visualYaw, state.driftDepth, car.width, car.height)
   const scaleX = basePlace.scaleX * burnout.scaleMult
   const scaleY = basePlace.scaleY * burnout.scaleMult
