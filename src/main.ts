@@ -1032,11 +1032,10 @@ async function bootstrap(): Promise<void> {
   padUi = new PadUi(input, touchRoot);
 
   /**
-   * Automatic quality, in steps: antialiasing on at full resolution, then antialiasing off,
-   * then low resolution (bloom and the CRT effect are off by default and only L and C turn
-   * them on). If the frame rate stays below AUTO_LOW_FPS for a while, step down; after a
-   * long stretch at full speed, try a step up. If a step up is too slow again soon after,
-   * stay at the lower step for the rest of the session. Pressing L, C, R or X turns this off.
+   * Automatic quality, in steps: antialiasing on at full resolution, then antialiasing off
+   * (resolution stays locked at high unless toggled manually with R; bloom and CRT stay off
+   * unless toggled with L/C). If the frame rate stays below AUTO_LOW_FPS for a while, step
+   * down; after a long stretch at full speed, try stepping back up. Pressing L, C, R or X turns this off.
    */
   const AUTO_LOW_FPS = 50;
   const AUTO_DROP_AFTER = 1500;
@@ -1044,7 +1043,6 @@ async function bootstrap(): Promise<void> {
   const QUALITY_STEPS = [
     { aa: true, resolution: 'high', hint: '' },
     { aa: false, resolution: 'high', hint: 'ANTIALIASING OFF FOR SMOOTHER FRAMES (X TO CHANGE)' },
-    { aa: false, resolution: 'low', hint: 'LOW RESOLUTION FOR SMOOTHER FRAMES (R TO CHANGE)' },
   ] as const;
   const autoQuality = { manual: false, step: 0, best: 0, slowSince: 0, fastSince: 0, raisedAt: -Infinity };
   const setQualityStep = (step: number): void => {
