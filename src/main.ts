@@ -1413,7 +1413,7 @@ async function bootstrap(): Promise<void> {
         state.barPulse = 1;
         state.barCount += 1;
       }
-      if (state.superTimer > 0) state.streakBurst = 1;
+      if (state.boostTimer > 0 && state.driftDir === 0) state.streakBurst = 1;
     }
     state.micStatus = mic.status;
     state.micLevel = mic.level;
@@ -2429,8 +2429,7 @@ function updateLightStreaks(
   dt: number,
   speedRatio: number,
 ): void {
-  const isSliding = state.driftDir !== 0 || (Math.abs(state.driftAngle) > 0.19 && state.boostTimer <= 0);
-  if (isSliding) {
+  if (state.driftDir !== 0) {
     state.lightStreaks.length = 0;
     state.streakBurst = 0;
     return;
@@ -2443,7 +2442,7 @@ function updateLightStreaks(
     if (s.life <= 0) state.lightStreaks.splice(i, 1);
   }
 
-  if (state.superTimer <= 0 || speedRatio < 0.15) return;
+  if (state.boostTimer <= 0 || speedRatio < 0.15) return;
   const { vpX, vpY } = streakVanishingPoint(lx, ly, rx, ry, state.visualYaw);
   const tyres: Array<[number, number, 0 | 1]> = [
     [lx, ly, 0],
