@@ -646,12 +646,16 @@ export interface SpriteAtlas {
   moon: HTMLCanvasElement;
   /** 3D-projected 17-angle × 2-wheel-frame high-detail sports car sprite set */
   car: CarSpriteSet;
+  /** Elevated chase-cam 17-angle Ferrari sprite set (for MED & HIGH camera perspectives) */
+  carHigh: CarSpriteSet;
   /** 16-frame full 360° 3D barrel-roll crash flip sprite set */
   carCrash: CrashSpriteSet;
   /** 16-frame full 360° OutRun-style forward vertical bonnet-down flip sprite set */
   carCrashFlip: CrashSpriteSet;
   /** The car for traffic, in each of the TRAFFIC_PAINTS (white, black, yellow...) */
   trafficCars: CarSpriteSet[];
+  /** Elevated chase-cam traffic Ferraris (for MED & HIGH camera perspectives) */
+  trafficCarsHigh: CarSpriteSet[];
   /** Slower, rarer vintage camper bus traffic sets (classic red + two-tone variants) */
   trafficCampers: CarSpriteSet[];
   /** Rare slow outer-lane 80s Turbo Cola cab-over box truck */

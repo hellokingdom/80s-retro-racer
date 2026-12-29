@@ -277,9 +277,9 @@ export function driftTargetAngle(intoDrift: number, driftDepth = 0): number {
 export const GRIP_YAW_SCALE = 28 / 42;
 /** Screen pixels the car shifts sideways (opposite yaw) at full drift so its nose dives ~45° into the apex */
 export const CAR_YAW_SHIFT = 64;
-/** Perspective pull-back during a drift: punchy OutRun 2 depth as the tail kicks wide */
-export const CAR_DRIFT_YAW_DEPTH = 0.056;
-export const CAR_DRIFT_HOLD_DEPTH = 0.068;
+/** Perspective pull-back during a drift (0 = car stays full constant scale while drifting) */
+export const CAR_DRIFT_YAW_DEPTH = 0;
+export const CAR_DRIFT_HOLD_DEPTH = 0;
 /**
  * Mini-turbo levels, like Mario Kart's blue / orange / pink sparks: hold the drift longer
  * (and steer into it to charge faster) for a longer boost on release.
@@ -327,20 +327,14 @@ export function playerCarPlacement(
   spriteW: number,
   spriteH: number,
 ): { x: number; groundY: number; w: number; h: number; scaleX: number; scaleY: number } {
-  const absYaw = Math.min(1, Math.abs(visualYaw));
-  const yawPull = absYaw * absYaw * 0.65 + absYaw * 0.35;
   const holdPull = Math.min(1, Math.max(0, driftDepth));
-  const pull = yawPull * CAR_DRIFT_YAW_DEPTH + holdPull * CAR_DRIFT_HOLD_DEPTH;
-  const zoom = 1 - pull;
-  const scaleX = CAR_WIDTH_SCALE * zoom;
-  const scaleY = CAR_HEIGHT_SCALE * zoom;
+  const scaleX = CAR_WIDTH_SCALE;
+  const scaleY = CAR_HEIGHT_SCALE;
   const w = spriteW * scaleX;
   const h = spriteH * scaleY;
-  const shiftX = -visualYaw * (CAR_YAW_SHIFT + holdPull * 12) * zoom;
+  const shiftX = -visualYaw * (CAR_YAW_SHIFT + holdPull * 12);
   const x = Math.round(SCREEN_WIDTH / 2 - w / 2 + shiftX);
-  const baseBottomY = SCREEN_HEIGHT + 18;
-  const horizonY = SCREEN_HEIGHT * 0.5 + BASE_HORIZON_SHIFT;
-  const bottomY = horizonY + (baseBottomY - horizonY) * zoom;
+  const bottomY = SCREEN_HEIGHT + 18;
   const groundY = Math.round(bottomY - h);
   return { x, groundY, w, h, scaleX, scaleY };
 }

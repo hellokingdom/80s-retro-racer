@@ -8,7 +8,7 @@ import {
 } from './carSprite';
 import { loadCamperSpriteSets } from './camperSprite';
 import { loadColaTruckSpriteSet } from './colaTruckSprite';
-import { loadFerrariSpriteSet, sliceTrafficFerrariSpriteSet } from './ferrariSprite';
+import { loadFerrariHighSpriteSet, loadFerrariSpriteSet, sliceTrafficFerrariSpriteSet } from './ferrariSprite';
 import { loadFerrariCrashFlipSet, loadFerrariCrashRollSet } from './ferrariCrashSprite';
 import { loadMiamiHdSprites, MIAMI_PALM_MIRROR_PAIRS, mirrorSpriteCanvas } from './miamiSprites';
 import { loadWorldHdSprites } from './worldSprites';
@@ -1817,8 +1817,9 @@ function sunsetMarquee(): HTMLCanvasElement {
 
 /** Build all retro sprites on offscreen canvases (loading Nano Banana 3 HD sprite sheets) */
 export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
-  const [car, carCrash, carCrashFlip, trafficCampers, trafficTruck, miamiHd, worldHd] = await Promise.all([
+  const [car, carHigh, carCrash, carCrashFlip, trafficCampers, trafficTruck, miamiHd, worldHd] = await Promise.all([
     loadFerrariSpriteSet(),
+    loadFerrariHighSpriteSet(),
     loadFerrariCrashRollSet(),
     loadFerrariCrashFlipSet(),
     loadCamperSpriteSets(),
@@ -2054,6 +2055,7 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
 
   // Traffic reuses the same Ferrari sprite art (inner yaw angles), in other paints
   const trafficBase = sliceTrafficFerrariSpriteSet(car);
+  const trafficBaseHigh = sliceTrafficFerrariSpriteSet(carHigh);
 
   const backdrops = buildAllBackdrops();
 
@@ -2065,9 +2067,11 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
     hills: backdrops.miami.hills,
     backdrops,
     car,
+    carHigh,
     carCrash,
     carCrashFlip,
     trafficCars: buildPaintedCarSpriteSets(trafficBase, TRAFFIC_PAINTS),
+    trafficCarsHigh: buildPaintedCarSpriteSets(trafficBaseHigh, TRAFFIC_PAINTS),
     trafficCampers,
     trafficTruck,
     trafficCarGreen: buildGreenPorscheSpriteSet(),

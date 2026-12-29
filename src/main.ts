@@ -180,20 +180,24 @@ async function bootstrap(): Promise<void> {
   await nextFrame();
   const sprites = await buildSpriteAtlas();
   // Keep factory player car & 3D crash canvases unpacked so runtime paint selection can recolor them cleanly
-  const basePlayerCar = sprites.car;
+  const basePlayerCarLow = sprites.car;
+  const basePlayerCarHigh = sprites.carHigh;
+  const trafficCarsLow = sprites.trafficCars;
+  const trafficCarsHigh = sprites.trafficCarsHigh;
   const baseCrashRoll = sprites.carCrash;
   const baseCrashFlip = sprites.carCrashFlip;
   const paintedPlayerCache = new Map<
     string,
-    { car: CarSpriteSet; crashRoll: CrashSpriteSet; crashFlip: CrashSpriteSet }
+    { carLow: CarSpriteSet; carHigh: CarSpriteSet; crashRoll: CrashSpriteSet; crashFlip: CrashSpriteSet }
   >();
   const getPaintedPlayerAssets = (
     paint: PlayerCarPaint,
-  ): { car: CarSpriteSet; crashRoll: CrashSpriteSet; crashFlip: CrashSpriteSet } => {
+  ): { carLow: CarSpriteSet; carHigh: CarSpriteSet; crashRoll: CrashSpriteSet; crashFlip: CrashSpriteSet } => {
     let entry = paintedPlayerCache.get(paint.id);
     if (!entry) {
       entry = {
-        car: buildPaintedCarSpriteSet(basePlayerCar, paint),
+        carLow: buildPaintedCarSpriteSet(basePlayerCarLow, paint),
+        carHigh: buildPaintedCarSpriteSet(basePlayerCarHigh, paint),
         crashRoll: buildPaintedCrashSpriteSet(baseCrashRoll, paint),
         crashFlip: buildPaintedCrashSpriteSet(baseCrashFlip, paint),
       };
@@ -202,16 +206,24 @@ async function bootstrap(): Promise<void> {
     return entry;
   };
   const savedPaintId = localStorage.getItem('beatRacer.carPaint') ?? PLAYER_CAR_PAINTS[0].id;
-  const initialPaint =
+  let activePaint =
     PLAYER_CAR_PAINTS.find((p) => p.id === savedPaintId) ?? PLAYER_CAR_PAINTS[0];
+  const syncCameraCarAssets = (): void => {
+    const assets = getPaintedPlayerAssets(activePaint);
+    const useElevated = CAMERA_PERSPECTIVE !== 'low';
+    sprites.car = useElevated ? assets.carHigh : assets.carLow;
+    sprites.trafficCars = useElevated ? trafficCarsHigh : trafficCarsLow;
+  };
   const applyCarPaint = (paint: PlayerCarPaint): void => {
+    activePaint = paint;
     const assets = getPaintedPlayerAssets(paint);
-    sprites.car = assets.car;
+    const useElevated = CAMERA_PERSPECTIVE !== 'low';
+    sprites.car = useElevated ? assets.carHigh : assets.carLow;
     sprites.carCrash = assets.crashRoll;
     sprites.carCrashFlip = assets.crashFlip;
     localStorage.setItem('beatRacer.carPaint', paint.id);
   };
-  applyCarPaint(initialPaint);
+  applyCarPaint(activePaint);
 
   // Most sprites onto a few shared GPU pages so they draw in long batches (backdrop layers
   // stay separate: they're also copied into offscreen canvases for beat RGB split/glitch)
@@ -221,10 +233,12 @@ async function bootstrap(): Promise<void> {
       sprites.mountains,
       sprites.hills,
       sprites.backdrops,
-      basePlayerCar,
+      basePlayerCarLow,
+      basePlayerCarHigh,
       baseCrashRoll,
       baseCrashFlip,
       sprites.car,
+      sprites.carHigh,
       sprites.carCrash,
       sprites.carCrashFlip,
     ]),
@@ -243,6 +257,7 @@ async function bootstrap(): Promise<void> {
   const CAMERA_MODES = ['low', 'med', 'high'] as const;
   const savedCamera = localStorage.getItem('beatRacer.camera');
   setCameraPerspective(savedCamera === 'high' || savedCamera === 'med' ? savedCamera : 'low');
+  syncCameraCarAssets();
 
   const state: GameState = {
     routeId: 'trunk',
@@ -719,8 +734,11 @@ async function bootstrap(): Promise<void> {
   });
 
   carSelectScreen = bezel
-    ? createCarSelectScreen(bezel, initialPaint.id, {
-        getSpriteForPaint: (paint) => getPaintedPlayerAssets(paint).car,
+    ? createCarSelectScreen(bezel, activePaint.id, {
+        getSpriteForPaint: (paint) => {
+          const assets = getPaintedPlayerAssets(paint);
+          return CAMERA_PERSPECTIVE !== 'low' ? assets.carHigh : assets.carLow;
+        },
         onSelectPaint: (paint) => applyCarPaint(paint),
         onConfirm: (paint) => {
           applyCarPaint(paint);
@@ -792,6 +810,7 @@ async function bootstrap(): Promise<void> {
             setIndex: (index) => {
               const mode = CAMERA_MODES[index] ?? 'low';
               setCameraPerspective(mode);
+              syncCameraCarAssets();
               localStorage.setItem('beatRacer.camera', mode);
             },
           },
@@ -1805,10 +1824,10 @@ function stepSimulation(
       state.driftPeakThrottle = throttle;
       state.driftCenterCoastTime = 0;
       state.brakeTapAge = 99;
-      // OutRun 2 weight-transfer snap: whip the Ferrari straight into a bold ~42–45° drift!
-      state.driftDepth = Math.max(state.driftDepth, 0.42);
-      state.driftAngle = dir * Math.max(Math.abs(state.driftAngle), outrunStyle ? 0.90 : 0.92);
-      state.visualYawVel = dir * (outrunStyle ? 14.5 : 15.0);
+      // Smooth OutRun 2 weight-transfer kick so the Ferrari sweeps cleanly through all 17 yaw frames
+      state.driftDepth = Math.max(state.driftDepth, 0.25);
+      state.driftAngle = dir * Math.max(Math.abs(state.driftAngle), 0.36);
+      state.visualYawVel = dir * 3.8;
       if (outrunStyle) {
         // Bleed entry steering velocity so kicking into a drift from the centre lane doesn't yank you off-line
         state.lateralVelocity *= 0.35;
@@ -1855,9 +1874,9 @@ function stepSimulation(
       // Keep charge + reward chaining S-bends with an extra charge kick & track depth!
       state.driftCharge = clamp(state.driftCharge * 0.92 + 0.14, 0, 1);
       state.driftDepth = Math.max(state.driftDepth * 0.82, 0.22);
-      // Whip the tail snappily into the new direction and kill opposing slide momentum
-      state.driftAngle = nextDir * Math.max(0.72, Math.abs(state.driftAngle) * 0.85);
-      state.visualYawVel = nextDir * 12.5;
+      // Whip the tail cleanly across centre through every yaw frame into the new direction
+      state.driftAngle = nextDir * Math.max(0.45, Math.abs(state.driftAngle) * 0.55);
+      state.visualYawVel = nextDir * 5.2;
       state.lateralVelocity *= 0.25;
       if (state.phase === 'racing') {
         state.driftCalloutText = `CHAIN X${state.driftChain}!`;
@@ -1961,7 +1980,7 @@ function stepSimulation(
           state.driftAngle *= throttleStraighten ? 0.25 : 0.4;
           state.driftDepth *= 0.35;
           if (throttleStraighten) {
-            state.visualYawVel = -prevDir * Math.max(5.0, Math.abs(state.visualYaw) * 11);
+            state.visualYawVel = -prevDir * Math.max(3.2, Math.abs(state.visualYaw) * 6.5);
           }
         }
       }
@@ -1985,8 +2004,8 @@ function stepSimulation(
       // Counter-steering briskly unwinds the Ferrari's nose back toward 0° so angle always matches tyre grip
       const angleRate =
         countering && Math.abs(targetDriftAngle) < Math.abs(state.driftAngle)
-          ? 8.5 + Math.max(0, -intoDrift - 0.2) * 5.0
-          : 9.5;
+          ? 7.5 + Math.max(0, -intoDrift - 0.2) * 4.5
+          : 7.5;
       state.driftAngle += (targetDriftAngle - state.driftAngle) * Math.min(1, dt * angleRate);
     } else {
       // Classic carving mode: matching bend supports deeper angle while counter-steer unwinds gradually
@@ -2209,9 +2228,9 @@ function stepSimulation(
         ? clamp(state.driftAngle + state.steerAmount * 0.06, -1, 1)
         : clamp((headingFromSteer + slipFromLateral) * GRIP_YAW_SCALE, -0.52 * GRIP_YAW_SCALE, 0.52 * GRIP_YAW_SCALE);
 
-    // Snappy, lively spring in a drift for crisp kicks & swaps, and tight snap-back when straightening up
-    const stiffness = state.driftDir !== 0 ? 142 : 155;
-    const damping = state.driftDir !== 0 ? 14.5 : 20;
+    // Smooth critically-damped yaw spring so every intermediate rotation frame reads cleanly
+    const stiffness = state.driftDir !== 0 ? 74 : 92;
+    const damping = state.driftDir !== 0 ? 15.0 : 18.0;
     const yawAccel = (targetYaw - state.visualYaw) * stiffness - state.visualYawVel * damping;
     state.visualYawVel += yawAccel * dt;
     state.visualYaw = clamp(state.visualYaw + state.visualYawVel * dt, -1, 1);

@@ -51,6 +51,7 @@ import {
   BASE_SCREEN_WIDTH,
   CAMERA_DEPTH,
   CAMERA_HEIGHT,
+  CAMERA_PERSPECTIVE,
   CAR_HEIGHT_SCALE,
   CAR_WIDTH_SCALE,
   COUNTDOWN_SECONDS,
@@ -3805,7 +3806,8 @@ function renderPlayerCarGroundLayer(
   const rearMidY = (rearL.y + rearR.y) * 0.5 + 1.5
   const vpX = SCREEN_WIDTH * 0.5 + clamp(roadCurve * 26, -75, 75)
   const vpY = SCREEN_HEIGHT * 0.5 + horizonShift
-  const pxPerMeter = (REAR_TRACK_SPRITE_PX * scaleX) / REAR_TRACK_METERS
+  const rearTrackPx = CAMERA_PERSPECTIVE === 'low' ? REAR_TRACK_SPRITE_PX : 176.8
+  const pxPerMeter = (rearTrackPx * scaleX) / REAR_TRACK_METERS
 
   // World-space origin of the offscreen feathered shadow buffer (centered on car's footprint)
   const bufOriginX = rearMidX - SHADOW_BUF_W / (2 * SHADOW_BUF_SCALE)
