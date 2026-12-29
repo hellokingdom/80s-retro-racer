@@ -2,8 +2,8 @@ import type { GameState, Track } from '../types';
 import {
   CENTRIFUGAL_FORCE,
   driftCentrifugalMult,
+  driftProfile,
   DRIFT_MIN_SPEED_RATIO,
-  DRIFT_STEER_MULT,
   gripCentrifugal,
   gripSteerScale,
   invertDriftLine,
@@ -107,16 +107,21 @@ export function computeAutopilot(state: GameState, track: Track): AutopilotComma
 
   // Invert lateral model: lateralVelocity -> (targetLatVel - centrifugal)
   const centrifugal = drifting
-    ? speedFactor * speedFactor * current.curve * CENTRIFUGAL_FORCE * driftCentrifugalMult(current.curve, state.driftDir)
+    ? speedFactor *
+      speedFactor *
+      current.curve *
+      CENTRIFUGAL_FORCE *
+      driftCentrifugalMult(current.curve, state.driftDir, state.driftStyle)
     : gripCentrifugal(current.curve, speedFactor);
   const needed = desiredLatVel + centrifugal;
 
   let steer: number;
   if (drifting) {
-    // Invert Ridge Racer carving arc so autopilot still tracks the exact racing line cleanly
-    const gain = STEER_SPEED * DRIFT_STEER_MULT * Math.max(0.05, speedFactor);
+    // Invert active drift line curve so autopilot tracks the exact racing line cleanly in either style
+    const p = driftProfile(state.driftStyle);
+    const gain = STEER_SPEED * p.steerMult * Math.max(0.05, speedFactor);
     const line = (needed / gain) * state.driftDir;
-    steer = invertDriftLine(line) * state.driftDir;
+    steer = invertDriftLine(line, state.driftStyle) * state.driftDir;
   } else {
     steer = needed / (STEER_SPEED * gripSteerScale(speedFactor, current.curve) * speedFactor);
   }

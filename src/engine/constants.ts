@@ -1,3 +1,5 @@
+import type { DriftStyle } from '../types';
+
 /** Base 16:9 design resolution (960x540); SCREEN_WIDTH expands dynamically on ultrawide displays (Hor+) */
 export const BASE_SCREEN_WIDTH = 960;
 export const MAX_SCREEN_WIDTH = 1400;
@@ -112,14 +114,55 @@ export const DRIFT_STRAIGHTEN_DROP = 0.14;
 export const DRIFT_COAST_STRAIGHTEN_TIME = 0.16;
 /** Brief brake tap duration (seconds) treated as a light weight-transfer kick rather than heavy braking */
 export const DRIFT_BRAKE_KICK_TIME = 0.18;
-/** Neutral drift holds your current lane (0 lateral bias) instead of yanking you into the inside ditch */
-export const DRIFT_CARVE_BIAS = 0;
-const DRIFT_INWARD_GAIN = 0.62;
-const DRIFT_COUNTER_GAIN = 0.42;
+export interface DriftProfile {
+  carveBias: number;
+  inwardGain: number;
+  counterGain: number;
+  steerMult: number;
+  centrifugalMult: number;
+  centrifugalFloor: number;
+  catchAngle: number;
+  catchSteer: number;
+}
+
+/**
+ * Two selectable drift styles in Options:
+ * - `outrun`: lane-holding neutral slide, smooth entry ease-in, angle-coupled counter-steer (no crab-sliding)
+ * - `classic`: previous free-carving arc with natural inward bias and full immediate lateral slide
+ */
+export const DRIFT_PROFILES: Record<DriftStyle, DriftProfile> = {
+  outrun: {
+    carveBias: 0,
+    inwardGain: 0.62,
+    counterGain: 0.42,
+    steerMult: 1.0,
+    centrifugalMult: 0.12,
+    centrifugalFloor: 0,
+    catchAngle: 0.28,
+    catchSteer: 0.45,
+  },
+  classic: {
+    carveBias: 0.22,
+    inwardGain: 0.86,
+    counterGain: 0.82,
+    steerMult: 1.32,
+    centrifugalMult: 0.18,
+    centrifugalFloor: 0.04,
+    catchAngle: 0.24,
+    catchSteer: 0.55,
+  },
+};
+
+export function driftProfile(style: DriftStyle = 'outrun'): DriftProfile {
+  return DRIFT_PROFILES[style];
+}
+
+/** Neutral drift holds your current lane (0 lateral bias) in 'outrun' mode */
+export const DRIFT_CARVE_BIAS = DRIFT_PROFILES.outrun.carveBias;
 /** Sideways speed scale inside a drift, as a multiple of STEER_SPEED */
-export const DRIFT_STEER_MULT = 1.0;
-/** Baseline centrifugal multiplier during a drift (drops to 0 when matching a real curve so you hold your lane) */
-export const DRIFT_CENTRIFUGAL_MULT = 0.12;
+export const DRIFT_STEER_MULT = DRIFT_PROFILES.outrun.steerMult;
+/** Baseline centrifugal multiplier during a drift */
+export const DRIFT_CENTRIFUGAL_MULT = DRIFT_PROFILES.outrun.centrifugalMult;
 /** Sharp-curve threshold above which gripping cars stiffen and understeer wide unless you brake or drift */
 export const GRIP_UNDERSTEER_CURVE = 1.4;
 /** Speed scrubbed at deep inward lock on straights (matching a curve sheds drag cleanly!) */
@@ -151,9 +194,10 @@ export function driftCurveMatch(curve: number, driftDir: -1 | 0 | 1): number {
   return Math.min(1, Math.max(0, (curve * driftDir - 0.3) / 1.7));
 }
 
-/** Centrifugal multiplier while drifting: drops from 0.12 cleanly to 0 when carving a matching bend */
-export function driftCentrifugalMult(curve: number, driftDir: -1 | 0 | 1): number {
-  return DRIFT_CENTRIFUGAL_MULT * (1 - driftCurveMatch(curve, driftDir));
+/** Centrifugal multiplier while drifting: drops toward the profile floor when carving a matching bend */
+export function driftCentrifugalMult(curve: number, driftDir: -1 | 0 | 1, style: DriftStyle = 'outrun'): number {
+  const p = DRIFT_PROFILES[style];
+  return p.centrifugalMult - driftCurveMatch(curve, driftDir) * (p.centrifugalMult - p.centrifugalFloor);
 }
 /**
  * Charge per second (peaks in the 70-95% slip sweet spot).
@@ -168,22 +212,22 @@ export const DRIFT_GROOVE = [4, 8, 14] as const;
 export const PERFECT_BOOST_WINDOW = 0.125;
 
 /**
- * Lane-preserving arcade drift line for steering input into the drift (-1 full counter .. +1 full lock in):
- * - 0 (centred): holds your current lane smoothly (0 bias) while the drift cancels the curve's outward push.
- * - +1 (steer in): smoothly tucks toward the inside apex (+0.62) without yanking you across lanes on entry.
- * - -1 (counter-steer): gently opens your line (-0.42, gated by straightness) while unwinding the nose to 0°.
+ * Drift lateral line curve for steering input into the drift (-1 full counter .. +1 full lock in),
+ * parameterized by the selected drift style (`outrun` vs `classic`).
  */
-export function driftLine(intoDrift: number): number {
+export function driftLine(intoDrift: number, style: DriftStyle = 'outrun'): number {
+  const p = DRIFT_PROFILES[style];
   return intoDrift >= 0
-    ? DRIFT_CARVE_BIAS + intoDrift * DRIFT_INWARD_GAIN
-    : DRIFT_CARVE_BIAS + intoDrift * DRIFT_COUNTER_GAIN;
+    ? p.carveBias + intoDrift * p.inwardGain
+    : p.carveBias + intoDrift * p.counterGain;
 }
 
-/** Exact inverse of driftLine(intoDrift), used by the racing-line autopilot */
-export function invertDriftLine(line: number): number {
-  return line >= DRIFT_CARVE_BIAS
-    ? (line - DRIFT_CARVE_BIAS) / DRIFT_INWARD_GAIN
-    : (line - DRIFT_CARVE_BIAS) / DRIFT_COUNTER_GAIN;
+/** Exact inverse of driftLine(intoDrift, style), used by the racing-line autopilot */
+export function invertDriftLine(line: number, style: DriftStyle = 'outrun'): number {
+  const p = DRIFT_PROFILES[style];
+  return line >= p.carveBias
+    ? (line - p.carveBias) / p.inwardGain
+    : (line - p.carveBias) / p.counterGain;
 }
 
 /** Slip angle for a steering input into the drift (-1..+1), holding an immediate ~40–45° OutRun 2 slide */

@@ -35,7 +35,6 @@ import {
   DRIFT_BRAKE_KICK_TIME,
   DRIFT_BRAKE_SWAP_GRACE,
   DRIFT_BRAKE_TAP_WINDOW,
-  DRIFT_CATCH_ANGLE,
   DRIFT_COAST_STRAIGHTEN_TIME,
   DRIFT_ENTRY_STEER,
   DRIFT_GROOVE,
@@ -47,6 +46,7 @@ import {
   driftCentrifugalMult,
   driftCurveMatch,
   driftLine,
+  driftProfile,
   driftTargetAngle,
   gripCentrifugal,
   gripSteerScale,
@@ -56,7 +56,6 @@ import {
   DRIFT_CHARGE_RATE,
   DRIFT_DRAG,
   DRIFT_MIN_SPEED_RATIO,
-  DRIFT_STEER_MULT,
   DRIFT_SWITCH_STEER,
   DRIFT_SWITCH_TIME,
   FINISH_HOLD_SECONDS,
@@ -120,7 +119,7 @@ import { generateCourse } from './engine/courseGen';
 import { routeMapFor } from './engine/routeMap';
 import type { LibraryTrack } from './spotify/library';
 import { buildDemoTrack, buildTrack, setParFinish } from './engine/track';
-import type { GameState, InputState, RouteId, SpriteAtlas, Track } from './types';
+import type { DriftStyle, GameState, InputState, RouteId, SpriteAtlas, Track } from './types';
 
 async function bootstrap(): Promise<void> {
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
@@ -235,6 +234,9 @@ async function bootstrap(): Promise<void> {
   await loading.finish();
   let track = defaultTrack;
 
+  const savedDriftStyle: DriftStyle =
+    localStorage.getItem('beatRacer.driftStyle') === 'classic' ? 'classic' : 'outrun';
+
   const state: GameState = {
     routeId: 'trunk',
     forkChoice: 'right',
@@ -244,6 +246,7 @@ async function bootstrap(): Promise<void> {
     lateralVelocity: 0,
     speed: 0,
     steerAmount: 0,
+    driftStyle: savedDriftStyle,
     driftDir: 0,
     driftAngle: 0,
     driftByBrake: false,
@@ -770,6 +773,17 @@ async function bootstrap(): Promise<void> {
             set: (on) => {
               ctx.setCrt(on);
               autoQuality.manual = true;
+            },
+          },
+          {
+            id: 'driftStyle',
+            label: 'DRIFT STYLE',
+            onLabel: 'OUTRUN',
+            offLabel: 'CLASSIC',
+            get: () => state.driftStyle === 'outrun',
+            set: (on) => {
+              state.driftStyle = on ? 'outrun' : 'classic';
+              localStorage.setItem('beatRacer.driftStyle', state.driftStyle);
             },
           },
         ],
@@ -1733,6 +1747,10 @@ function stepSimulation(
   state.brakeWasHeld = wantsBrake;
   const brakeTap = state.brakeTapAge < DRIFT_BRAKE_TAP_WINDOW;
 
+  const style = state.driftStyle;
+  const profile = driftProfile(style);
+  const outrunStyle = style === 'outrun';
+
   if (state.driftDir === 0) {
     state.brakeExitArmed = false;
     state.driftChain = 0;
@@ -1750,12 +1768,14 @@ function stepSimulation(
       state.driftPeakThrottle = throttle;
       state.driftCenterCoastTime = 0;
       state.brakeTapAge = 99;
-      // OutRun 2 weight-transfer snap: whip the Ferrari straight into a bold ~42–45° drift right in your lane!
+      // OutRun 2 weight-transfer snap: whip the Ferrari straight into a bold ~42–45° drift!
       state.driftDepth = Math.max(state.driftDepth, 0.42);
-      state.driftAngle = dir * Math.max(Math.abs(state.driftAngle), 0.90);
-      state.visualYawVel = dir * 14.5;
-      // Bleed entry steering velocity so kicking into a drift from the centre lane doesn't yank you off-line
-      state.lateralVelocity *= 0.35;
+      state.driftAngle = dir * Math.max(Math.abs(state.driftAngle), outrunStyle ? 0.90 : 0.92);
+      state.visualYawVel = dir * (outrunStyle ? 14.5 : 15.0);
+      if (outrunStyle) {
+        // Bleed entry steering velocity so kicking into a drift from the centre lane doesn't yank you off-line
+        state.lateralVelocity *= 0.35;
+      }
     }
   } else {
     state.driftAge += dt;
@@ -1837,8 +1857,8 @@ function stepSimulation(
         state.driftByBrake &&
         !state.brakeExitArmed &&
         !brakeTap &&
-        oppSteer >= 0.45 &&
-        Math.abs(state.driftAngle) <= DRIFT_CATCH_ANGLE;
+        oppSteer >= profile.catchSteer &&
+        Math.abs(state.driftAngle) <= profile.catchAngle;
 
       const held = !throttleStraighten && (state.driftByBrake ? !(brakeBreakOut || tyreCatch) : wantsDrift);
       if (!(canDrift && held)) {
@@ -1898,7 +1918,7 @@ function stepSimulation(
         state.driftPeakThrottle = 0;
         state.driftCenterCoastTime = 0;
         state.brakeTapAge = 99;
-        if (throttleStraighten || tyreCatch) {
+        if (throttleStraighten || (outrunStyle && tyreCatch)) {
           // Crisp snap back straight: kill lingering sideways slide and pull the chassis squarely back to centre
           state.lateralVelocity *= throttleStraighten ? 0.22 : 0.45;
           state.driftAngle *= throttleStraighten ? 0.25 : 0.4;
@@ -1915,24 +1935,38 @@ function stepSimulation(
   const intoDrift = state.driftDir !== 0 ? clamp(state.steerAmount * state.driftDir, -1, 1) : 0;
   const curveMatch = driftCurveMatch(currentSegment.curve, state.driftDir);
   if (state.driftDir !== 0) {
-    const countering = intoDrift < -0.15;
-    const strongCounter = intoDrift < -0.45;
-
-    // Deeper skid the longer you hold it; counter-steering smoothly pulls the car back forward toward grip
-    const depthRate = strongCounter
-      ? -(1.3 + Math.max(0, -intoDrift - 0.45) * 0.9)
-      : countering
-        ? -0.55
-        : 0.48 + Math.max(0, intoDrift) * 0.4 + curveMatch * 0.22;
-    state.driftDepth = clamp(state.driftDepth + depthRate * dt, 0, 1);
-
     const targetDriftAngle = state.driftDir * driftTargetAngle(intoDrift, state.driftDepth);
-    // Counter-steering briskly unwinds the Ferrari's nose back toward 0° so angle always matches tyre grip
-    const angleRate =
-      countering && Math.abs(targetDriftAngle) < Math.abs(state.driftAngle)
-        ? 8.5 + Math.max(0, -intoDrift - 0.2) * 5.0
-        : 9.5;
-    state.driftAngle += (targetDriftAngle - state.driftAngle) * Math.min(1, dt * angleRate);
+    if (outrunStyle) {
+      const countering = intoDrift < -0.15;
+      const strongCounter = intoDrift < -0.45;
+      const depthRate = strongCounter
+        ? -(1.3 + Math.max(0, -intoDrift - 0.45) * 0.9)
+        : countering
+          ? -0.55
+          : 0.48 + Math.max(0, intoDrift) * 0.4 + curveMatch * 0.22;
+      state.driftDepth = clamp(state.driftDepth + depthRate * dt, 0, 1);
+      // Counter-steering briskly unwinds the Ferrari's nose back toward 0° so angle always matches tyre grip
+      const angleRate =
+        countering && Math.abs(targetDriftAngle) < Math.abs(state.driftAngle)
+          ? 8.5 + Math.max(0, -intoDrift - 0.2) * 5.0
+          : 9.5;
+      state.driftAngle += (targetDriftAngle - state.driftAngle) * Math.min(1, dt * angleRate);
+    } else {
+      // Classic carving mode: matching bend supports deeper angle while counter-steer unwinds gradually
+      const curveSupport = clamp((currentSegment.curve * state.driftDir - 0.6) / 2.2, 0, 1);
+      const strongCounter = intoDrift < -0.55;
+      const depthRate = strongCounter
+        ? -(0.85 + (1 - curveSupport) * 0.55)
+        : intoDrift >= -0.2
+          ? 0.48 + Math.max(0, intoDrift) * 0.4 + curveMatch * 0.22
+          : -0.3;
+      state.driftDepth = clamp(state.driftDepth + depthRate * dt, 0, 1);
+      const angleRate =
+        strongCounter && Math.abs(targetDriftAngle) < Math.abs(state.driftAngle)
+          ? 4.6 - curveSupport * 2.2
+          : 9.5;
+      state.driftAngle += (targetDriftAngle - state.driftAngle) * Math.min(1, dt * angleRate);
+    }
 
     // Reward real corner drifting & deep 42° sideways angles (curves charge up to 1.55x faster than straights!)
     const absSlip = Math.abs(state.driftAngle);
@@ -2076,17 +2110,21 @@ function stepSimulation(
 
   let targetLatVel: number;
   if (state.driftDir !== 0) {
-    const baseDriftLat = state.driftDir * driftLine(intoDrift) * STEER_SPEED * DRIFT_STEER_MULT * activeSpeedFactor;
-    if (intoDrift >= 0) {
-      // Ease inward tuck over the first ~0.24s so initiating a drift holds your lane instead of yanking you off-line
-      const entryT = clamp(state.driftAge / 0.24, 0, 1);
-      const entryEase = 0.28 + 0.72 * (entryT * entryT * (3 - 2 * entryT));
-      targetLatVel = baseDriftLat * entryEase;
+    const baseDriftLat = state.driftDir * driftLine(intoDrift, style) * STEER_SPEED * profile.steerMult * activeSpeedFactor;
+    if (outrunStyle) {
+      if (intoDrift >= 0) {
+        // Ease inward tuck over the first ~0.24s so initiating a drift holds your lane instead of yanking you off-line
+        const entryT = clamp(state.driftAge / 0.24, 0, 1);
+        const entryEase = 0.28 + 0.72 * (entryT * entryT * (3 - 2 * entryT));
+        targetLatVel = baseDriftLat * entryEase;
+      } else {
+        // While steeply rotated, counter-steering unwinds the nose first instead of crab-sliding against the tyres;
+        // outward movement opens up smoothly as the nose straightens toward 0°!
+        const straightness = clamp(1 - (Math.abs(state.driftAngle) - 0.25) / 0.75, 0.22, 1.0);
+        targetLatVel = baseDriftLat * straightness;
+      }
     } else {
-      // While steeply rotated, counter-steering unwinds the nose first instead of crab-sliding against the tyres;
-      // outward movement opens up smoothly as the nose straightens toward 0°!
-      const straightness = clamp(1 - (Math.abs(state.driftAngle) - 0.25) / 0.75, 0.22, 1.0);
-      targetLatVel = baseDriftLat * straightness;
+      targetLatVel = baseDriftLat;
     }
   } else {
     // Stiff high-speed grip handling on tighter bends makes kicking into a drift feel natural & rewarding
@@ -2100,7 +2138,7 @@ function stepSimulation(
         activeSpeedFactor *
         currentSegment.curve *
         CENTRIFUGAL_FORCE *
-        driftCentrifugalMult(currentSegment.curve, state.driftDir)
+        driftCentrifugalMult(currentSegment.curve, state.driftDir, style)
       : gripCentrifugal(currentSegment.curve, activeSpeedFactor);
 
   const responseRate = state.driftDir !== 0 ? 15 : 19;

@@ -243,6 +243,9 @@ export type RouteId =
 /** Which road to take at a fork */
 export type ForkChoice = 'left' | 'right';
 
+/** Selectable drift handling model: 'outrun' (lane-holding, angle-coupled) or 'classic' (previous carving arc) */
+export type DriftStyle = 'outrun' | 'classic';
+
 export interface Route {
   id: RouteId;
   segments: RoadSegment[];
@@ -426,6 +429,8 @@ export interface GameState {
   speed: number;
   /** Smoothly ramped steering input (-1..+1) */
   steerAmount: number;
+  /** Selected drift handling style ('outrun' lane-holding vs 'classic' carving) */
+  driftStyle: DriftStyle;
   /** Active drift lock direction (-1 = drifting left, 0 = grip, +1 = drifting right) */
   driftDir: -1 | 0 | 1;
   /** Tail-out slip angle while drifting (-1..+1 of the player car's 42° frames) */

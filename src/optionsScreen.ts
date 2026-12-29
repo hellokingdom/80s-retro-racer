@@ -1,6 +1,6 @@
 import { PAL, TRIM_PINK, ditherRect, drawKey, drawPanel, makeCanvas, pixelText } from './pixelUi';
 
-export type OptionId = 'fullscreen' | 'touchControls' | 'music' | 'sfx' | 'crt';
+export type OptionId = 'fullscreen' | 'touchControls' | 'music' | 'sfx' | 'crt' | 'driftStyle';
 
 export interface OptionItem {
   id: OptionId;
@@ -8,6 +8,9 @@ export interface OptionItem {
   get: () => boolean;
   set: (on: boolean) => void;
   disabled?: () => boolean;
+  /** Optional custom labels for the two state keys (default: ON / OFF) */
+  onLabel?: string;
+  offLabel?: string;
 }
 
 export interface OptionsScreen {
@@ -55,23 +58,21 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, te
 
 /** Layout of the options window, in art pixels (the canvas is drawn at this size and scaled up) */
 const W = 320;
-const H = 200;
 const ROW_X = 14;
 const ROW_W = W - ROW_X * 2;
 const ROW_TOP = 40;
 const ROW_H = 22;
 const ROW_GAP = 4;
-const KEY_Y = 172;
 const KEY_H = 18;
 const OK_KEY = { x: 62, w: 92 };
 const BACK_KEY = { x: 166, w: 92 };
 
 /** Positions a hit button over an art-pixel rect of the window, in percent */
-function place(node: HTMLElement, x: number, y: number, w: number, h: number): void {
+function place(node: HTMLElement, x: number, y: number, w: number, h: number, winH: number): void {
   node.style.left = `${(x / W) * 100}%`;
-  node.style.top = `${(y / H) * 100}%`;
+  node.style.top = `${(y / winH) * 100}%`;
   node.style.width = `${(w / W) * 100}%`;
-  node.style.height = `${(h / H) * 100}%`;
+  node.style.height = `${(h / winH) * 100}%`;
 }
 
 /**
@@ -93,7 +94,11 @@ export function createOptionsScreen(
   overlay.setAttribute('role', 'dialog');
   overlay.setAttribute('aria-label', 'Game Options');
 
+  const KEY_Y = ROW_TOP + items.length * (ROW_H + ROW_GAP) + 2;
+  const H = KEY_Y + KEY_H + 10;
+
   const dash = el('div', 'options-dash');
+  dash.style.aspectRatio = `${W} / ${H}`;
   const canvas = makeCanvas(W, H);
   canvas.className = 'pixel-window';
   const g = canvas.getContext('2d')!;
@@ -150,12 +155,17 @@ export function createOptionsScreen(
       }
       g.globalAlpha = disabled ? 0.45 : 1;
       pixelText(g, r.item.label, ROW_X + 14, y + 6, sel ? 'white' : 'cyan');
-      // ON / OFF keys, the current one lit
-      const kx = ROW_X + ROW_W - 64;
-      drawKey(g, kx, y + 4, 28, 14, on);
-      drawKey(g, kx + 32, y + 4, 28, 14, !on);
-      pixelText(g, 'ON', kx + 14, y + 7, on ? 'white' : 'dim', 1, 'center');
-      pixelText(g, 'OFF', kx + 46, y + 7, on ? 'dim' : 'white', 1, 'center');
+      // Two state keys (default ON / OFF, or custom mode labels like OUTRUN / CLASSIC), current one lit
+      const onLbl = r.item.onLabel ?? 'ON';
+      const offLbl = r.item.offLabel ?? 'OFF';
+      const custom = r.item.onLabel !== undefined || r.item.offLabel !== undefined;
+      const keyW = custom ? 48 : 28;
+      const gap = 4;
+      const kx = ROW_X + ROW_W - (keyW * 2 + gap + 4);
+      drawKey(g, kx, y + 4, keyW, 14, on);
+      drawKey(g, kx + keyW + gap, y + 4, keyW, 14, !on);
+      pixelText(g, onLbl, kx + keyW / 2, y + 7, on ? 'white' : 'dim', 1, 'center');
+      pixelText(g, offLbl, kx + keyW + gap + keyW / 2, y + 7, on ? 'dim' : 'white', 1, 'center');
       g.globalAlpha = 1;
     });
 
@@ -197,7 +207,7 @@ export function createOptionsScreen(
     btn.type = 'button';
     btn.setAttribute('role', 'switch');
     btn.setAttribute('aria-label', item.label);
-    place(btn, ROW_X, ROW_TOP + idx * (ROW_H + ROW_GAP), ROW_W, ROW_H);
+    place(btn, ROW_X, ROW_TOP + idx * (ROW_H + ROW_GAP), ROW_W, ROW_H, H);
     btn.addEventListener('pointerenter', () => {
       if (selected !== idx) {
         selected = idx;
@@ -216,7 +226,7 @@ export function createOptionsScreen(
   const confirmHit = el('button', 'pixel-hit');
   confirmHit.type = 'button';
   confirmHit.setAttribute('aria-label', 'Confirm options');
-  place(confirmHit, OK_KEY.x, KEY_Y, OK_KEY.w, KEY_H);
+  place(confirmHit, OK_KEY.x, KEY_Y, OK_KEY.w, KEY_H, H);
   confirmHit.addEventListener('click', () => {
     sound('confirm');
     confirmHit.blur();
@@ -226,7 +236,7 @@ export function createOptionsScreen(
   const backHit = el('button', 'pixel-hit');
   backHit.type = 'button';
   backHit.setAttribute('aria-label', 'Back');
-  place(backHit, BACK_KEY.x, KEY_Y, BACK_KEY.w, KEY_H);
+  place(backHit, BACK_KEY.x, KEY_Y, BACK_KEY.w, KEY_H, H);
   backHit.addEventListener('click', () => {
     sound('back');
     backHit.blur();
