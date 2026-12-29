@@ -559,18 +559,24 @@ interface CarSynth {
   oscOct: OscillatorNode;
   engineFilter: BiquadFilterNode;
   engineGain: GainNode;
-  // Tire skid (dual resonant slip-stick formants + asphalt scrub)
+  // Tire skid (dual resonant slip-stick formants + asphalt scrub + tonal full-skid screech)
   skidBp1: BiquadFilterNode;
   skidBp2: BiquadFilterNode;
   skidBp2Gain: GainNode;
   skidGain: GainNode;
+  screechOsc1: OscillatorNode;
+  screechOsc2: OscillatorNode;
+  screechFilter: BiquadFilterNode;
+  screechFmGain: GainNode;
+  screechGain: GainNode;
   // Off-road gravel / dirt shoulder rumble
   gravelLp: BiquadFilterNode;
   gravelGain: GainNode;
-  // Tracked state for smooth RPM, gear shift pops & turbo whoosh
+  // Tracked state for smooth RPM, gear shift pops, turbo whoosh & skid entry chirp
   rpm: number;
   prevGear: number;
   wasBoosting: boolean;
+  wasFullSkid: boolean;
   wobblePhase: number;
 }
 
@@ -669,6 +675,55 @@ function ensureCarSynth(ac: AudioContext): CarSynth {
   noiseSrc.connect(skidScrub).connect(skidScrubGain).connect(skidGain);
   skidGain.connect(ac.destination);
 
+  // Tonal full-skid tyre screech: two slightly detuned oscillators frequency-modulated by
+  // band-limited noise + rapid slip-stick chatter for authentic OutRun 2 screaming rubber
+  const screechOsc1 = ac.createOscillator();
+  const screechOsc2 = ac.createOscillator();
+  screechOsc1.type = 'triangle';
+  screechOsc2.type = 'sawtooth';
+  screechOsc1.frequency.value = 1120;
+  screechOsc2.frequency.value = 1142;
+
+  const screechOsc2Mix = ac.createGain();
+  screechOsc2Mix.gain.value = 0.48;
+
+  // Noise + LFO pitch-jitter modulator turns pure tones into gritty stick-slip rubber squeal
+  const screechFmNoiseBp = ac.createBiquadFilter();
+  screechFmNoiseBp.type = 'bandpass';
+  screechFmNoiseBp.frequency.value = 260;
+  screechFmNoiseBp.Q.value = 0.9;
+
+  const screechFmGain = ac.createGain();
+  screechFmGain.gain.value = 65;
+
+  const screechChatterLfo = ac.createOscillator();
+  const screechChatterGain = ac.createGain();
+  screechChatterLfo.type = 'sine';
+  screechChatterLfo.frequency.value = 18.5;
+  screechChatterGain.gain.value = 28;
+  screechChatterLfo.connect(screechChatterGain);
+  screechChatterGain.connect(screechOsc1.frequency);
+  screechChatterGain.connect(screechOsc2.frequency);
+  screechChatterLfo.start();
+
+  noiseSrc.connect(screechFmNoiseBp).connect(screechFmGain);
+  screechFmGain.connect(screechOsc1.frequency);
+  screechFmGain.connect(screechOsc2.frequency);
+
+  const screechFilter = ac.createBiquadFilter();
+  screechFilter.type = 'bandpass';
+  screechFilter.frequency.value = 1200;
+  screechFilter.Q.value = 3.2;
+
+  const screechGain = ac.createGain();
+  screechGain.gain.value = 0;
+
+  screechOsc1.connect(screechFilter);
+  screechOsc2.connect(screechOsc2Mix).connect(screechFilter);
+  screechFilter.connect(screechGain).connect(ac.destination);
+  screechOsc1.start();
+  screechOsc2.start();
+
   // Off-road gravel / dirt shoulder rumble
   const gravelLp = ac.createBiquadFilter();
   gravelLp.type = 'lowpass';
@@ -693,11 +748,17 @@ function ensureCarSynth(ac: AudioContext): CarSynth {
     skidBp2,
     skidBp2Gain,
     skidGain,
+    screechOsc1,
+    screechOsc2,
+    screechFilter,
+    screechFmGain,
+    screechGain,
     gravelLp,
     gravelGain,
     rpm: 0.16,
     prevGear: 1,
     wasBoosting: false,
+    wasFullSkid: false,
     wobblePhase: 0,
   };
   return carSynth;
@@ -729,13 +790,39 @@ function playTurboWhoosh(ac: AudioContext): void {
   src.stop(t0 + 0.36);
 }
 
+/** Sharp OutRun 2 rubber traction-break chirp on the rising edge of a full skid */
+function playSkidEntryChirp(ac: AudioContext, baseFreq: number): void {
+  const t0 = ac.currentTime;
+  const osc = ac.createOscillator();
+  osc.type = 'sawtooth';
+  osc.frequency.setValueAtTime(baseFreq * 0.84, t0);
+  osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.12, t0 + 0.09);
+  osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.98, t0 + 0.18);
+
+  const bp = ac.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.frequency.setValueAtTime(baseFreq * 1.05, t0);
+  bp.Q.value = 4.5;
+
+  const amp = ac.createGain();
+  amp.gain.setValueAtTime(0.0001, t0);
+  amp.gain.linearRampToValueAtTime(0.048, t0 + 0.02);
+  amp.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.19);
+
+  osc.connect(bp).connect(amp).connect(ac.destination);
+  osc.start(t0);
+  osc.stop(t0 + 0.2);
+}
+
 /** Immediately fades continuous engine and skid voices to silence. */
 export function silenceCarAudio(): void {
   if (!carSynth) return;
   const now = carSynth.ac.currentTime;
   carSynth.engineGain.gain.setTargetAtTime(0, now, 0.04);
   carSynth.skidGain.gain.setTargetAtTime(0, now, 0.03);
+  carSynth.screechGain.gain.setTargetAtTime(0, now, 0.025);
   carSynth.gravelGain.gain.setTargetAtTime(0, now, 0.03);
+  carSynth.wasFullSkid = false;
 }
 
 /** 5-speed Ferrari gearbox thresholds matching the HUD (km/h) */
@@ -819,7 +906,7 @@ export function updateCarAudio(input: CarAudioInput): void {
     0.6;
   s.engineGain.gain.setTargetAtTime(engineVol, now, 0.045);
 
-  // --- Tire Skidding (drifting + hard tarmac braking) ---
+  // --- Tire Skidding (asphalt scrub + tonal screaming rubber in full skid) ---
   const driftSlip =
     !input.offRoad && !input.crashed && speedRatio > 0.26
       ? Math.max(0, Math.min(1, (input.absDrift - 0.15) / 0.52)) *
@@ -827,28 +914,56 @@ export function updateCarAudio(input: CarAudioInput): void {
       : 0;
   const brakeSlip =
     !input.offRoad && !input.crashed && input.braking && speedRatio > 0.35
-      ? 0.34 * Math.max(0, Math.min(1, (speedRatio - 0.35) / 0.55))
+      ? 0.36 * Math.max(0, Math.min(1, (speedRatio - 0.35) / 0.55))
       : 0;
   const skidLevel = Math.max(driftSlip, brakeSlip);
 
+  // Full-skid tonal screech kicks in sharply once the rear end swings past ~22° and screams at 45°!
+  const fullSkid =
+    !input.offRoad && !input.crashed && speedRatio > 0.3
+      ? Math.max(0, Math.min(1, (input.absDrift - 0.46) / 0.44)) *
+        Math.max(0, Math.min(1, (speedRatio - 0.28) / 0.45))
+      : 0;
+
   const f1 =
-    860 +
+    920 +
     Math.min(1.15, speedRatio) * 320 +
-    Math.min(1, input.absDrift) * 200 +
-    Math.min(1, input.driftDepth) * 190 +
+    Math.min(1, input.absDrift) * 220 +
+    Math.min(1, input.driftDepth) * 180 +
     input.driftTier * 55;
   s.skidBp1.frequency.setTargetAtTime(f1, now, 0.03);
   s.skidBp2.frequency.setTargetAtTime(f1 * 1.88, now, 0.03);
   s.skidBp2Gain.gain.setTargetAtTime(
-    0.18 + driftSlip * driftSlip * (0.48 + Math.min(1, input.driftDepth) * 0.28 + input.driftTier * 0.08),
+    0.22 + driftSlip * driftSlip * (0.55 + Math.min(1, input.driftDepth) * 0.3 + input.driftTier * 0.08),
     now,
     0.035,
   );
   s.skidGain.gain.setTargetAtTime(
-    skidLevel * (0.062 + Math.min(1, input.driftDepth) * 0.018),
+    skidLevel * (0.09 + Math.min(1, input.driftDepth) * 0.035 + fullSkid * 0.025),
     now,
-    0.035,
+    0.03,
   );
+
+  // Tonal dual-oscillator rubber squeal + noise-FM grit
+  const fScreech =
+    940 +
+    Math.min(1.15, speedRatio) * 240 +
+    Math.min(1, input.absDrift) * 170 +
+    Math.min(1, input.driftDepth) * 110 +
+    input.driftTier * 40;
+  s.screechOsc1.frequency.setTargetAtTime(fScreech, now, 0.025);
+  s.screechOsc2.frequency.setTargetAtTime(fScreech * 1.019, now, 0.025);
+  s.screechFilter.frequency.setTargetAtTime(fScreech * 1.06, now, 0.025);
+  s.screechFmGain.gain.setTargetAtTime(55 + fullSkid * 50, now, 0.03);
+
+  const inFullSkid = fullSkid >= 0.4;
+  if (inFullSkid && !s.wasFullSkid) {
+    playSkidEntryChirp(ac, fScreech);
+  }
+  s.wasFullSkid = inFullSkid;
+
+  const screechVol = fullSkid > 0.01 ? (0.024 + fullSkid * 0.03 + Math.min(1, input.driftDepth) * 0.01) * fullSkid : 0;
+  s.screechGain.gain.setTargetAtTime(screechVol, now, 0.025);
 
   // --- Off-road Gravel / Dirt Shoulder Rumble ---
   const gravelLevel =
