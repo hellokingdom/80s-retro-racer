@@ -159,10 +159,9 @@ export function driftCentrifugalMult(curve: number, driftDir: -1 | 0 | 1): numbe
  * Charge per second (peaks in the 70-95% slip sweet spot).
  */
 export const DRIFT_CHARGE_RATE = 1.1;
-/** Committed opposite steering needed to swing a drift into the opposite direction (S-curves) */
-export const DRIFT_SWITCH_STEER = 0.65;
-/** How long firm opposite lock must be held while weight transfers across centre before locking the new drift */
-export const DRIFT_SWITCH_TIME = 0.18;
+/** Counter-steering a button drift this hard for this long flicks it the other way, charge kept (a shorter tap just runs wide) */
+export const DRIFT_SWITCH_STEER = 0.55;
+export const DRIFT_SWITCH_TIME = 0.22;
 /** Groove for releasing a drift at each mini-turbo level (feeds the score tiers) */
 export const DRIFT_GROOVE = [4, 8, 14] as const;
 /** Timing window (seconds from nearest beat) for an on-beat PERFECT BOOST drift release */

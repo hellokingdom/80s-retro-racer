@@ -1739,9 +1739,8 @@ function stepSimulation(
     state.driftAge = 0;
     state.driftPeakThrottle = 0;
     state.driftCenterCoastTime = 0;
-    if (canDrift && (wantsDrift || wantsBrake || brakeTap) && Math.abs(rawSteer) >= DRIFT_ENTRY_STEER) {
+    if (canDrift && (wantsDrift || brakeTap) && Math.abs(rawSteer) >= DRIFT_ENTRY_STEER) {
       const dir = rawSteer > 0 ? 1 : -1;
-      const longTrailBrake = wantsBrake && !wantsDrift && state.brakeHoldTime > DRIFT_BRAKE_KICK_TIME;
       state.driftDir = dir;
       state.driftChain = 1;
       state.driftAge = 0;
@@ -1751,69 +1750,56 @@ function stepSimulation(
       state.driftPeakThrottle = throttle;
       state.driftCenterCoastTime = 0;
       state.brakeTapAge = 99;
-      if (longTrailBrake) {
-        // Long/trail-braking into a bend smoothly breaks rear traction and rotates progressively with the brake
-        state.driftDepth = Math.max(state.driftDepth, 0.18);
-        state.driftAngle = dir * Math.max(Math.abs(state.driftAngle), 0.44);
-        state.visualYawVel += dir * 6.5;
-      } else {
-        // Quick OutRun 2 brake-tap weight-transfer snap: whip straight into a bold ~42–45° drift!
-        state.driftDepth = Math.max(state.driftDepth, 0.42);
-        state.driftAngle = dir * Math.max(Math.abs(state.driftAngle), 0.92);
-        state.visualYawVel = dir * 15.0;
-      }
+      // OutRun 2 weight-transfer snap: whip the Ferrari straight into a bold ~42–45° drift on tap!
+      state.driftDepth = Math.max(state.driftDepth, 0.42);
+      state.driftAngle = dir * Math.max(Math.abs(state.driftAngle), 0.92);
+      state.visualYawVel = dir * 15.0;
     }
   } else {
     state.driftAge += dt;
     const oppSteer = -rawSteer * state.driftDir;
-    const stickCentered = Math.abs(rawSteer) <= DRIFT_STRAIGHTEN_STEER;
     state.driftPeakThrottle = Math.max(state.driftPeakThrottle, throttle);
-    const hadThrottle = state.driftPeakThrottle >= 0.35;
-    const throttleLifted =
-      hadThrottle &&
-      (throttle <= 0.05 ||
-        throttle <= Math.min(DRIFT_STRAIGHTEN_THROTTLE, state.driftPeakThrottle - DRIFT_STRAIGHTEN_DROP));
-
     // Pressing the drift button mid-drift hands it over to the button
     if (wantsDrift) {
       state.driftByBrake = false;
       state.brakeExitArmed = false;
     }
 
-    // Mid-drift brake while steering IN deepens hairpin rotation (OutRun 2 style) instead of cancelling!
-    // Only a brake press with the stick centred arms a brake-tap breakout.
-    if (freshBrakePress && !state.autopilot && stickCentered) {
+    // A fresh brake press mid-drift arms either a skid-direction swap or a brake+gas breakout
+    if (freshBrakePress && !state.autopilot) {
       state.brakeExitArmed = true;
-    } else if (wantsBrake && rawSteer * state.driftDir > 0.15) {
-      state.brakeExitArmed = false;
     }
 
-    // Deliberate OutRun 2 S-curve direction swap: hold committed opposite steering (>= 0.65) while
-    // prompting weight transfer (brief gas lift, brake tap/hold, or drift button) so the tail swings
-    // physically across centre instead of flipping on a tiny thumb nudge.
-    const swapPrompted = throttleLifted || wantsBrake || brakeTap || wantsDrift;
-    const windingSwap = !state.autopilot && canDrift && swapPrompted && oppSteer >= DRIFT_SWITCH_STEER;
-    state.counterSteerTime = windingSwap ? state.counterSteerTime + dt : Math.max(0, state.counterSteerTime - dt * 2.5);
-    const doSwap = windingSwap && state.counterSteerTime >= DRIFT_SWITCH_TIME;
+    // 1. Snappy brake-tap direction swap: press brake + push stick the other way (before/while hitting gas)
+    const brakeSwap =
+      !state.autopilot && canDrift && (state.brakeExitArmed || brakeTap) && oppSteer >= DRIFT_ENTRY_STEER;
+    // 2. Button-drift counter-flick swap
+    const counter = wantsDrift && oppSteer >= DRIFT_SWITCH_STEER;
+    state.counterSteerTime = counter ? state.counterSteerTime + dt : 0;
+    const buttonSwap =
+      !state.driftByBrake &&
+      !state.autopilot &&
+      canDrift &&
+      counter &&
+      state.counterSteerTime >= DRIFT_SWITCH_TIME;
 
-    if (doSwap) {
+    if (brakeSwap || buttonSwap) {
       const nextDir: -1 | 1 = state.driftDir > 0 ? -1 : 1;
       state.driftDir = nextDir;
       state.driftChain = Math.max(2, state.driftChain + 1);
-      state.driftAge = 0;
       state.driftBackfireAge = 0;
       state.driftByBrake = !wantsDrift;
       state.counterSteerTime = 0;
       state.brakeExitArmed = false;
       state.driftCenterCoastTime = 0;
       state.brakeTapAge = 99;
-      // Keep charge + reward chaining S-bends with an extra charge kick
+      // Keep charge + reward chaining S-bends with an extra charge kick & track depth!
       state.driftCharge = clamp(state.driftCharge * 0.92 + 0.14, 0, 1);
-      state.driftDepth = Math.max(state.driftDepth * 0.6, 0.2);
-      // Swing continuously through centre with real pendulum momentum instead of teleporting across zero
-      state.driftAngle = nextDir * Math.max(0.18, Math.min(0.36, Math.abs(state.driftAngle) * 0.45));
-      state.visualYawVel = nextDir * 11.5;
-      state.lateralVelocity *= 0.2;
+      state.driftDepth = Math.max(state.driftDepth * 0.82, 0.22);
+      // Whip the tail snappily into the new direction and kill opposing slide momentum
+      state.driftAngle = nextDir * Math.max(0.72, Math.abs(state.driftAngle) * 0.85);
+      state.visualYawVel = nextDir * 12.5;
+      state.lateralVelocity *= 0.25;
       if (state.phase === 'racing') {
         state.driftCalloutText = `CHAIN X${state.driftChain}!`;
         state.driftCalloutKind = 'chain';
@@ -1822,8 +1808,14 @@ function stepSimulation(
     } else {
       // Three natural ways to straighten out of a drift (all fire your earned mini-turbo):
       // 1. Center the stick + ease off the throttle a little -> instant crisp snap back straight!
-      // 2. Brake tap with stick centred + back on gas -> instant on-demand breakout
-      // 3. Committed counter-steer on full gas -> unwinds the tail until the rear tyres catch!
+      // 2. Brake + gas (without pushing stick opposite) -> instant on-demand breakout (great for on-beat boost!)
+      // 3. Ridge Racer tyre hook-up -> holding committed counter-steer unwinds the tail until the rear tyres catch!
+      const stickCentered = Math.abs(rawSteer) <= DRIFT_STRAIGHTEN_STEER;
+      const hadThrottle = state.driftPeakThrottle >= 0.35;
+      const throttleLifted =
+        hadThrottle &&
+        (throttle <= 0.05 ||
+          throttle <= Math.min(DRIFT_STRAIGHTEN_THROTTLE, state.driftPeakThrottle - DRIFT_STRAIGHTEN_DROP));
       const coastCentered = !hadThrottle && stickCentered && !wantsBrake;
       state.driftCenterCoastTime = coastCentered ? state.driftCenterCoastTime + dt : 0;
       const throttleStraighten =
@@ -1842,7 +1834,6 @@ function stepSimulation(
       const tyreCatch =
         state.driftByBrake &&
         !state.brakeExitArmed &&
-        !windingSwap &&
         !brakeTap &&
         oppSteer >= 0.55 &&
         Math.abs(state.driftAngle) <= DRIFT_CATCH_ANGLE;
@@ -1919,37 +1910,26 @@ function stepSimulation(
   // Steering into the drift (-1 full counter .. +1 full lock in) sets the slip angle & sustained depth
   const intoDrift = state.driftDir !== 0 ? clamp(state.steerAmount * state.driftDir, -1, 1) : 0;
   const curveMatch = driftCurveMatch(currentSegment.curve, state.driftDir);
-  const trailBrakingIn = state.driftDir !== 0 && wantsBrake && intoDrift > 0.1;
   if (state.driftDir !== 0) {
     // Curve alignment: matching bend helps keep the tail out; straights / opposite bends let counter-steer catch faster
     const curveSupport = clamp((currentSegment.curve * state.driftDir - 0.6) / 2.2, 0, 1);
     const strongCounter = intoDrift < -0.55;
-    const swapWinding = state.counterSteerTime > 0.02;
 
-    // Deeper skid the longer you hold it (holding brake while steering in rotates the nose deeper!);
-    // strong counter-steer or winding up an S-curve swap unwinds the tail toward centre.
-    const depthRate = strongCounter || swapWinding
-      ? -(1.05 + (1 - curveSupport) * 0.6)
-      : trailBrakingIn
-        ? 0.9 + Math.max(0, intoDrift) * 0.55
-        : intoDrift >= -0.2
-          ? 0.48 + Math.max(0, intoDrift) * 0.4 + curveMatch * 0.22
-          : -0.3;
+    // Deeper skid the longer you hold it; strong counter-steer glides the car back forward toward grip
+    const depthRate = strongCounter
+      ? -(0.85 + (1 - curveSupport) * 0.55)
+      : intoDrift >= -0.2
+        ? 0.48 + Math.max(0, intoDrift) * 0.4 + curveMatch * 0.22
+        : -0.3;
     state.driftDepth = clamp(state.driftDepth + depthRate * dt, 0, 1);
 
-    const rawTargetAngle = swapWinding
-      ? state.driftDir * 0.12
-      : state.driftDir *
-        Math.min(DRIFT_MAX_ANGLE, driftTargetAngle(intoDrift, state.driftDepth) + (trailBrakingIn ? 0.08 : 0));
-    // Curve-aware unwind speed: swift pendulum swing across centre during a swap, progressive build when trail-braking
-    const angleRate = swapWinding
-      ? 11.5
-      : strongCounter && Math.abs(rawTargetAngle) < Math.abs(state.driftAngle)
+    const targetDriftAngle = state.driftDir * driftTargetAngle(intoDrift, state.driftDepth);
+    // Curve-aware unwind speed: quick catch when exiting onto a straight, forgiving inside a sharp bend
+    const angleRate =
+      strongCounter && Math.abs(targetDriftAngle) < Math.abs(state.driftAngle)
         ? 4.6 - curveSupport * 2.2
-        : trailBrakingIn
-          ? 5.8
-          : 9.5;
-    state.driftAngle += (rawTargetAngle - state.driftAngle) * Math.min(1, dt * angleRate);
+        : 9.5;
+    state.driftAngle += (targetDriftAngle - state.driftAngle) * Math.min(1, dt * angleRate);
 
     // Reward real corner drifting & deep 42° sideways angles (curves charge up to 1.55x faster than straights!)
     const absSlip = Math.abs(state.driftAngle);
@@ -2093,11 +2073,8 @@ function stepSimulation(
 
   let targetLatVel: number;
   if (state.driftDir !== 0) {
-    // The line follows the angle: deeper cuts in, counter-steer nudges wide smoothly on the fly;
-    // holding brake while steering in adds extra apex rotation bite for tight hairpins!
-    const brakeBite = trailBrakingIn ? 1.12 : 1.0;
-    targetLatVel =
-      state.driftDir * driftLine(intoDrift) * STEER_SPEED * DRIFT_STEER_MULT * brakeBite * activeSpeedFactor;
+    // The line follows the angle: deeper cuts in, counter-steer nudges wide smoothly on the fly
+    targetLatVel = state.driftDir * driftLine(intoDrift) * STEER_SPEED * DRIFT_STEER_MULT * activeSpeedFactor;
   } else {
     // Stiff high-speed grip handling on tighter bends makes kicking into a drift feel natural & rewarding
     targetLatVel =
@@ -2169,7 +2146,7 @@ function stepSimulation(
   const boostPunch =
     state.boostTimer > 0 ? 0.044 * clamp(state.boostTimer / Math.max(0.1, state.boostDuration), 0, 1) : 0;
   const perfectPunch =
-    state.perfectBoostAge < 0.35 ? 0.028 * (1 - state.perfectBoostAge / 0.35) : 0;
+    state.perfectBoostAge < 0.55 ? 0.048 * Math.pow(1 - state.perfectBoostAge / 0.55, 1.4) : 0;
   const launchPunch =
     state.phase === 'racing' && state.raceTime < 0.45 ? 0.032 * (1 - state.raceTime / 0.45) : 0;
   const speedCruiseZoom = clamp((activeSpeedFactor - 0.55) * 0.045, 0, 0.028);

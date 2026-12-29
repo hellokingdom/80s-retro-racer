@@ -179,7 +179,11 @@ export function renderFrame(
     hazeRgb[i] = lerp(lerp(hazeRgb[i], OVERCAST_LOW[i], weather.wet), SNOW_HAZE_RGB[i], weather.snow)
   }
   const gpu = ctx as Partial<GpuContext>
-  gpu.setScreenFx?.(weather.heat, SCREEN_HEIGHT * 0.5 + horizonShift, state.time)
+  const perfectWarp =
+    state.phase === 'racing' && !state.crash && state.perfectBoostAge < 0.75
+      ? Math.min(1, state.perfectBoostAge / 0.06) * Math.pow(1 - state.perfectBoostAge / 0.75, 1.65)
+      : 0
+  gpu.setScreenFx?.(weather.heat, SCREEN_HEIGHT * 0.5 + horizonShift, state.time, perfectWarp)
   // Subtle OutRun 2 horizon camera roll on deep skids + forward zoom punch on turbo exit
   // Applied to the 3D world only so the arcade HUD stays rock-steady and razor-sharp.
   const roll = state.cameraRoll
@@ -4517,30 +4521,34 @@ function renderSpeedLines(
 ): void {
   if (state.phase !== 'racing' || state.crash) return
   const speedRatio = clamp(state.speed / MAX_SPEED, 0, 1.25)
-  const boostExtra = state.boostTimer > 0 ? 0.55 : 0
-  const intensity = clamp((speedRatio - 0.65) / 0.35 + boostExtra, 0, 1.35)
+  const perfectWarp =
+    state.perfectBoostAge < 0.75
+      ? Math.min(1, state.perfectBoostAge / 0.06) * Math.pow(1 - state.perfectBoostAge / 0.75, 1.65)
+      : 0
+  const boostExtra = (state.boostTimer > 0 ? 0.55 : 0) + perfectWarp * 0.85
+  const intensity = clamp((speedRatio - 0.65) / 0.35 + boostExtra, 0, 1.65)
   if (intensity <= 0.02) return
 
   const vpX = SCREEN_WIDTH * 0.5 + clamp(roadCurve * 24, -65, 65)
-  const vpY = SCREEN_HEIGHT * 0.5 + horizonShift
-  const count = state.boostTimer > 0 ? 28 : 18
-  const speedFreq = 5.5 + speedRatio * 4.5 + (state.boostTimer > 0 ? 4 : 0)
+  const vpY = SCREEN_HEIGHT * (0.5 + perfectWarp * 0.08) + horizonShift
+  const count = perfectWarp > 0.05 ? 44 : state.boostTimer > 0 ? 28 : 18
+  const speedFreq = 5.5 + speedRatio * 4.5 + (state.boostTimer > 0 ? 4 : 0) + perfectWarp * 6
 
   ctx.save()
   ctx.globalCompositeOperation = 'lighter'
   for (let i = 0; i < count; i++) {
-    // Distribute lines around the outer perimeter (concentrated on left/right sides & upper corners)
+    // Distribute lines around the outer perimeter (full 360° tunnel ring during Perfect Boost!)
     const side = i % 2 === 0 ? -1 : 1
     const h = hash01(i * 19.7 + 3.1)
-    // Angle spans mostly left & right flanks (±0.65 rad from horizontal) so center road stays 100% clean
-    const spread = (h - 0.5) * 1.18
+    const spreadSpan = perfectWarp > 0.05 && i >= 26 ? 2.4 : 1.18
+    const spread = (h - 0.5) * spreadSpan
     const angle = side > 0 ? spread : Math.PI - spread
     const dirX = Math.cos(angle)
     const dirY = Math.sin(angle)
 
     const phase = (state.time * speedFreq + hash01(i * 7.3)) % 1
-    const r0 = 265 + phase * phase * 260
-    const len = (55 + intensity * 95) * (0.45 + phase * 0.9)
+    const r0 = (265 - perfectWarp * 48) + phase * phase * 260
+    const len = (55 + intensity * 105) * (0.45 + phase * 0.9)
     const r1 = r0 + len
     const x0 = vpX + dirX * r0
     const y0 = vpY + dirY * r0
@@ -4548,11 +4556,11 @@ function renderSpeedLines(
     const y1 = vpY + dirY * r1
 
     const fade = Math.sin(phase * Math.PI) * Math.min(1, intensity)
-    const alpha = (state.boostTimer > 0 ? 0.34 : 0.19) * fade
+    const alpha = (perfectWarp > 0.05 ? 0.44 : state.boostTimer > 0 ? 0.34 : 0.19) * fade
     if (alpha < 0.015) continue
 
     const colour =
-      state.boostTimer > 0
+      state.boostTimer > 0 || perfectWarp > 0.05
         ? i % 3 === 0
           ? '255, 233, 107'
           : i % 2 === 0
@@ -4562,7 +4570,12 @@ function renderSpeedLines(
           ? '190, 248, 255'
           : '255, 255, 255'
     ctx.strokeStyle = `rgba(${colour}, ${alpha.toFixed(3)})`
-    ctx.lineWidth = state.boostTimer > 0 ? 1.8 + phase * 1.6 : 1.1 + phase * 1.0
+    ctx.lineWidth =
+      perfectWarp > 0.05
+        ? 2.2 + phase * 2.2
+        : state.boostTimer > 0
+          ? 1.8 + phase * 1.6
+          : 1.1 + phase * 1.0
     ctx.beginPath()
     ctx.moveTo(x0, y0)
     ctx.lineTo(x1, y1)
