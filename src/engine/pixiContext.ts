@@ -86,7 +86,7 @@ export interface GpuContext extends DrawContext {
    * Screen effects for this frame: heat shimmer (0..1) in the air above the road, which
    * starts just below the horizon at `horizonY` (screen units)
    */
-  setScreenFx(shimmer: number, horizonY: number, time: number, boostWarp?: number, driftFocus?: number): void;
+  setScreenFx(shimmer: number, horizonY: number, time: number, boostWarp?: number): void;
   /** Fills a convex four-cornered shape with the current fill, without building a path */
   fillQuad(x0: number, y0: number, x1: number, y1: number, x2: number, y2: number, x3: number, y3: number): void;
   /** Draws an image multiplied by a colour (e.g. 0xff0000 keeps only its red channel) */
@@ -314,7 +314,6 @@ uniform float uShimmer;
 uniform float uHorizon;
 uniform float uTime;
 uniform float uBoostWarp;
-uniform float uDriftFocus;
 out vec4 finalColor;
 
 // Sharp bilinear: game pixels stay crisp squares, only their edges blend (over about one
@@ -347,21 +346,17 @@ void main(void) {
     uv.x += wobble * band * uShimmer * 2.2 / uSrcSize.x;
   }
 
-  // Car-centred radial focus corridor: darkens edges during a drift, then pulses purple/blue
-  // with edge warp & speed blur on a Perfect Boost release!
-  float edgeMask = 0.0;
+  // Perfect Boost momentary edge distortion & focus corridor centered on the car/road
   float edgeRadius = 0.0;
   float boostEdge = 0.0;
   vec2 boostDir = vec2(0.0);
-  if (uBoostWarp > 0.001 || uDriftFocus > 0.001) {
+  if (uBoostWarp > 0.001) {
     vec2 focus = vec2(0.5, 0.62);
     vec2 rel = uv - focus;
     edgeRadius = length(vec2(rel.x * 1.15, rel.y));
-    edgeMask = smoothstep(0.22, 0.68, edgeRadius);
     boostEdge = smoothstep(0.24, 0.66, edgeRadius) * uBoostWarp;
     boostDir = rel;
-    float warpAmt = boostEdge * 0.055 + edgeMask * uDriftFocus * 0.014;
-    uv = clamp(uv - rel * warpAmt, 0.001, 0.999);
+    uv = clamp(uv - rel * (boostEdge * 0.055), 0.001, 0.999);
   }
 
   // Colour fringing, stronger towards the edges (boosted into an RGB speed split on Perfect Boost)
@@ -408,12 +403,9 @@ void main(void) {
   // scanlines, so it softens them like a real tube)
   col += texture(uBloom, uv).rgb * uBloomStrength;
 
-  // Vignette + drift edge darkening (focus tension) -> electric purple & blue edge pulse on Perfect Boost!
+  // Vignette + electric purple & blue edge pulse on Perfect Boost
   float v = 16.0 * uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y);
   col *= mix(1.0 - 0.28 * uVignette, 1.0, pow(clamp(v, 0.0, 1.0), 0.35));
-  if (uDriftFocus > 0.001) {
-    col *= 1.0 - edgeMask * uDriftFocus * 0.44;
-  }
   if (boostEdge > 0.001) {
     float ang = atan(boostDir.y, boostDir.x);
     float wave = 0.5 + 0.5 * sin(ang * 2.0 - uTime * 9.0 + edgeRadius * 5.0);
@@ -565,7 +557,6 @@ class CrtPass {
     uHorizon: { value: 0.5, type: 'f32' },
     uTime: { value: 0, type: 'f32' },
     uBoostWarp: { value: 0, type: 'f32' },
-    uDriftFocus: { value: 0, type: 'f32' },
   });
   private readonly shader: Shader;
 
@@ -593,14 +584,13 @@ class CrtPass {
     outScale: number,
     crt: boolean,
     bloom: TextureSource | null,
-    fx: { shimmer: number; horizon: number; time: number; boostWarp: number; driftFocus: number },
+    fx: { shimmer: number; horizon: number; time: number; boostWarp: number },
   ): void {
     const u = this.uniforms.uniforms;
     u.uShimmer = fx.shimmer;
     u.uHorizon = fx.horizon;
     u.uTime = fx.time % 1000;
     u.uBoostWarp = fx.boostWarp;
-    u.uDriftFocus = fx.driftFocus;
     u.uSrcSize[0] = scene.pixelWidth;
     u.uSrcSize[1] = scene.pixelHeight;
     const pxPerRow = (SCREEN_HEIGHT * outScale) / scene.pixelHeight;
@@ -1178,13 +1168,12 @@ export class PixiContext implements GpuContext {
     f.a = Math.min(1, Math.max(0, amount));
   }
 
-  private screenFx = { shimmer: 0, horizon: 0.5, time: 0, boostWarp: 0, driftFocus: 0 };
-  setScreenFx(shimmer: number, horizonY: number, time: number, boostWarp = 0, driftFocus = 0): void {
+  private screenFx = { shimmer: 0, horizon: 0.5, time: 0, boostWarp: 0 };
+  setScreenFx(shimmer: number, horizonY: number, time: number, boostWarp = 0): void {
     this.screenFx.shimmer = shimmer;
     this.screenFx.horizon = horizonY / SCREEN_HEIGHT;
     this.screenFx.time = time;
     this.screenFx.boostWarp = Math.max(0, Math.min(1, boostWarp));
-    this.screenFx.driftFocus = Math.max(0, Math.min(1, driftFocus));
   }
 
   save(): void {
@@ -2015,14 +2004,7 @@ export class PixiContext implements GpuContext {
   private present(): void {
     this.presentQueued = false;
     this.drawCalls = 0;
-    if (
-      this.crtOn ||
-      this.bloomOn ||
-      this.aaOn ||
-      this.screenFx.shimmer > 0 ||
-      this.screenFx.boostWarp > 0.001 ||
-      this.screenFx.driftFocus > 0.001
-    ) {
+    if (this.crtOn || this.bloomOn || this.aaOn || this.screenFx.shimmer > 0 || this.screenFx.boostWarp > 0.001) {
       // Draw the frame at game resolution (4x multisampled with antialiasing on), then
       // through the final pass (CRT and / or bloom) at screen resolution
       this.sceneRT ??= RenderTexture.create({

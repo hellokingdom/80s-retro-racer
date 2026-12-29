@@ -183,11 +183,7 @@ export function renderFrame(
     state.phase === 'racing' && !state.crash && state.perfectBoostAge < 0.8
       ? Math.min(1, state.perfectBoostAge / 0.055) * Math.pow(1 - state.perfectBoostAge / 0.8, 1.55)
       : 0
-  const driftFocus =
-    state.phase === 'racing' && !state.crash
-      ? clamp(Math.abs(state.driftAngle) * 0.55 + state.driftDepth * 0.45, 0, 1) * (1 - perfectWarp)
-      : 0
-  gpu.setScreenFx?.(weather.heat, SCREEN_HEIGHT * 0.5 + horizonShift, state.time, perfectWarp, driftFocus)
+  gpu.setScreenFx?.(weather.heat, SCREEN_HEIGHT * 0.5 + horizonShift, state.time, perfectWarp)
   // Subtle OutRun 2 horizon camera roll on deep skids + forward zoom punch on turbo exit
   // Applied to the 3D world only so the arcade HUD stays rock-steady and razor-sharp.
   const roll = state.cameraRoll
