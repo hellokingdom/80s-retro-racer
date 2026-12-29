@@ -3458,32 +3458,47 @@ function renderSkidMarks(
   }
 }
 
-/** Cached soft billowing multi-lobe smoke puff sprite (OutRun 2 volumetric tyre smoke) */
+/** Cached 3D-shaded billowing cumulus smoke puff sprite (OutRun 2 volumetric tyre smoke) */
 let smokePuffCanvas: HTMLCanvasElement | null = null
 let smokePuffPinkCanvas: HTMLCanvasElement | null = null
 function getSmokePuff(tintedPink = false): HTMLCanvasElement {
   if (tintedPink && smokePuffPinkCanvas) return smokePuffPinkCanvas
   if (!tintedPink && smokePuffCanvas) return smokePuffCanvas
+  const size = 128
   const c = document.createElement('canvas')
-  c.width = 64
-  c.height = 64
+  c.width = size
+  c.height = size
   const g = c.getContext('2d')!
-  const rgb = tintedPink ? '255, 214, 238' : '236, 238, 244'
-  const lobes: Array<[number, number, number, number]> = [
-    [32, 32, 30, 0.58],
-    [22, 34, 21, 0.36],
-    [42, 30, 22, 0.36],
-    [31, 23, 20, 0.32],
-    [35, 41, 19, 0.28],
-  ]
-  for (const [lx, ly, lr, a] of lobes) {
-    const grad = g.createRadialGradient(lx, ly, 2, lx, ly, lr)
-    grad.addColorStop(0, `rgba(${rgb}, ${a})`)
-    grad.addColorStop(0.55, `rgba(${rgb}, ${(a * 0.48).toFixed(3)})`)
+  const shadowRgb = tintedPink ? '194, 146, 178' : '148, 154, 174'
+  const midRgb = tintedPink ? '248, 206, 232' : '226, 230, 240'
+  const litRgb = tintedPink ? '255, 242, 250' : '255, 255, 255'
+
+  const drawLobe = (lx: number, ly: number, lr: number, rgb: string, a: number): void => {
+    const grad = g.createRadialGradient(lx, ly, lr * 0.08, lx, ly, lr)
+    grad.addColorStop(0, `rgba(${rgb}, ${a.toFixed(3)})`)
+    grad.addColorStop(0.55, `rgba(${rgb}, ${(a * 0.52).toFixed(3)})`)
     grad.addColorStop(1, `rgba(${rgb}, 0)`)
     g.fillStyle = grad
-    g.fillRect(0, 0, 64, 64)
+    g.fillRect(0, 0, size, size)
   }
+
+  // Shaded underside belly for 3D cloud volume
+  drawLobe(68, 80, 44, shadowRgb, 0.42)
+  drawLobe(48, 78, 36, shadowRgb, 0.34)
+  drawLobe(84, 72, 34, shadowRgb, 0.32)
+
+  // Soft billowing cumulus mid-body lobes
+  drawLobe(64, 62, 46, midRgb, 0.56)
+  drawLobe(42, 64, 34, midRgb, 0.44)
+  drawLobe(86, 60, 36, midRgb, 0.44)
+  drawLobe(56, 44, 34, midRgb, 0.42)
+  drawLobe(76, 48, 32, midRgb, 0.38)
+
+  // Sunlit upper-left crown highlights so overlapping puffs read as distinct 3D billows
+  drawLobe(52, 44, 28, litRgb, 0.54)
+  drawLobe(70, 48, 24, litRgb, 0.42)
+  drawLobe(40, 56, 22, litRgb, 0.34)
+
   if (tintedPink) smokePuffPinkCanvas = c
   else smokePuffCanvas = c
   return c
@@ -3497,18 +3512,28 @@ function renderParticles(
   const puff = getSmokePuff(false)
   const pinkPuff = getSmokePuff(true)
   for (const p of state.particles) {
-    const isFront = p.kind === 'spark'
+    const isFront = p.kind === 'spark' || Boolean(p.front)
     if ((layer === 'front') !== isFront) continue
 
     const progress = p.life / p.maxLife
     if (p.kind === 'smoke') {
-      // Soft volumetric OutRun 2 cloud puff: ramps in smoothly at the tyre, billows wide and fades out
-      const fadeIn = Math.min(1, progress / 0.14)
-      const fadeOut = Math.pow(clamp(1 - progress, 0, 1), 1.25)
-      ctx.globalAlpha = fadeIn * fadeOut * 0.72
-      const s = Math.max(8, Math.round(p.size))
+      // Volumetric OutRun 2 cloud puff: emerges smoothly at the tyre, rises & billows wide behind the car
+      const fadeIn = Math.min(1, progress / 0.12)
+      const fadeOut = Math.pow(clamp(1 - progress, 0, 1), 1.35)
+      ctx.globalAlpha = fadeIn * fadeOut * 0.68
+      const w = Math.max(10, p.size * 1.12)
+      const h = Math.max(10, p.size)
       const img = p.color === '#ffe0f1' ? pinkPuff : puff
-      ctx.drawImage(img, Math.round(p.x - s / 2), Math.round(p.y - s / 2), s, s)
+      // Gentle curl & horizontal mirror variety while keeping sunlit crown on top and shaded belly underneath
+      const seed = (p.maxLife * 31.7) % 1
+      const flipX = seed > 0.5 ? -1 : 1
+      const tilt = (seed - 0.5) * 0.45 + (p.vx >= 0 ? 1 : -1) * progress * 0.25
+      ctx.save()
+      ctx.translate(p.x, p.y)
+      ctx.rotate(tilt)
+      ctx.scale(flipX, 1)
+      ctx.drawImage(img, -w / 2, -h / 2, w, h)
+      ctx.restore()
       continue
     }
 

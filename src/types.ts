@@ -296,6 +296,8 @@ export interface DriftParticle {
   maxLife: number;
   kind: 'smoke' | 'spark' | 'dust';
   color: string;
+  /** Draw in front of the player car (e.g. rear-tyre smoke trailing toward the chase camera) */
+  front?: boolean;
 }
 
 export interface SkidMark {
