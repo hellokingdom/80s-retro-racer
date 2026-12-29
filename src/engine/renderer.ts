@@ -4382,13 +4382,17 @@ function renderDriftCallout(ctx: DrawContext, state: GameState): void {
       ? flash
         ? 'gold'
         : 'pink'
-      : state.driftCalloutKind === 'nearMiss'
+      : state.driftCalloutKind === 'apex'
         ? flash
-          ? 'cyan'
-          : 'gold'
-        : flash
-          ? 'orange'
-          : 'gold'
+          ? 'gold'
+          : 'white'
+        : state.driftCalloutKind === 'nearMiss'
+          ? flash
+            ? 'cyan'
+            : 'gold'
+          : flash
+            ? 'orange'
+            : 'gold'
   ctx.globalAlpha = clamp(alpha, 0, 1)
   drawArcadeText(ctx, state.driftCalloutText, cx, cy, pal, 0.92 * pop, 'center')
   ctx.globalAlpha = 1
@@ -5433,18 +5437,51 @@ function renderBranchProgress(ctx: DrawContext, state: GameState, track: Track):
 }
 
 /** Approaching a fork: the left road is the easy one, the right road the hard one */
-function renderForkSign(ctx: DrawContext, state: GameState, track: Track): void {
-  if (state.phase !== 'racing' || !track.children[state.routeId]) return
+function renderForkSign(ctx: DrawContext, state: GameState, track: Track): boolean {
+  if (state.phase !== 'racing' || !track.children[state.routeId]) return false
   const route = track.routes[state.routeId]
   const start = forkStartOf(route.segments)
-  if (start < 0) return
+  if (start < 0) return false
   const here = Math.floor(state.position / SEGMENT_LENGTH)
   const seg = route.segments[here]
-  if (here < start - FORK_SIGN_AHEAD || (seg && seg.fork > 0.5)) return
+  if (here < start - FORK_SIGN_AHEAD || (seg && seg.fork > 0.5)) return false
   const y = 128
   const leaning = state.playerX < -0.5 ? -1 : state.playerX > 0.5 ? 1 : 0
   drawArcadeText(ctx, '◀ EASY', SCREEN_WIDTH / 2 - 150, y, leaning < 0 ? 'green' : 'white', 1, 'center')
   drawArcadeText(ctx, 'HARD ▶▶▶', SCREEN_WIDTH / 2 + 150, y, leaning > 0 ? 'red' : 'white', 1, 'center')
+  return true
+}
+
+/** Approaching a sharp bend / hairpin: flashes a brief OutRun-style corner sightline cue until you drift into it */
+function renderHairpinCue(ctx: DrawContext, state: GameState, track: Track): void {
+  if (state.phase !== 'racing' || state.autopilot || state.crash) return
+  const here = Math.floor(state.position / SEGMENT_LENGTH)
+  let peak = 0
+  for (let n = 26; n <= 98; n += 4) {
+    const seg = segmentAt(track, state.routeId, here + n, state.forkChoice)
+    if (!seg) break
+    if (Math.abs(seg.curve) > Math.abs(peak)) peak = seg.curve
+  }
+  const absPeak = Math.abs(peak)
+  if (absPeak < 2.45) return
+  const dir: -1 | 1 = peak > 0 ? 1 : -1
+  // Clear the cue as soon as the player commits to drifting into the bend
+  if (state.driftDir === dir) return
+  const flash = Math.floor(state.time * 10) % 2 === 0
+  const hairpin = absPeak >= 3.0
+  const label = hairpin
+    ? dir < 0
+      ? '◀◀ HAIRPIN'
+      : 'HAIRPIN ▶▶'
+    : dir < 0
+      ? '◀◀ SHARP LEFT'
+      : 'SHARP RIGHT ▶▶'
+  const cx = SCREEN_WIDTH / 2
+  const y = 124
+  drawArcadeText(ctx, label, cx, y, hairpin ? (flash ? 'pink' : 'gold') : flash ? 'orange' : 'gold', 0.9, 'center')
+  if (hairpin) {
+    drawArcadeText(ctx, 'DRIFT!', cx, y + 20, flash ? 'cyan' : 'white', 0.64, 'center')
+  }
 }
 
 const DRIFT_PALETTES: readonly HudPalette[] = ['cyan', 'orange', 'pink']
@@ -5477,7 +5514,9 @@ function renderHud(
     renderParLine(ctx, state, track, par)
     renderBranchProgress(ctx, state, track)
   }
-  renderForkSign(ctx, state, track)
+  if (!renderForkSign(ctx, state, track)) {
+    renderHairpinCue(ctx, state, track)
+  }
 
   // Top-centre-right: Beat sync badge + Drift/Turbo gauge (appears while drifting or boosting)
   renderBeatBadge(ctx, state)

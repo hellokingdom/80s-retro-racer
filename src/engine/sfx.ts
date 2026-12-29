@@ -914,6 +914,21 @@ export function playNearMissSfx(): void {
 }
 
 /**
+ * Tactile kerb rumble thump + bright rising arcade chime when clipping the inside apex during a drift.
+ */
+export function playApexClipSfx(): void {
+  const ac = audio(true);
+  if (!ac || ac.state !== 'running') return;
+  // Brief kerb-rumble double thump
+  tone(ac, 118, 0, 0.055, 0.08, 'triangle', 82);
+  tone(ac, 110, 0.045, 0.055, 0.065, 'triangle', 76);
+  // Crisp rising golden arcade triad shimmer
+  tone(ac, 783.99, 0.01, 0.11, 0.045, 'triangle');
+  tone(ac, 1046.5, 0.05, 0.14, 0.05, 'sine');
+  tone(ac, 1567.98, 0.09, 0.2, 0.052, 'sine', 1590);
+}
+
+/**
  * Lush Roland Jupiter-8 octave-fifth power stab + turbo punch for an on-beat PERFECT BOOST exit.
  */
 export function playPerfectBoostSfx(): void {

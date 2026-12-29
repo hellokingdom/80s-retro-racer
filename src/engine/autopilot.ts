@@ -1,9 +1,10 @@
 import type { GameState, Track } from '../types';
 import {
   CENTRIFUGAL_FORCE,
-  DRIFT_CENTRIFUGAL_MULT,
+  driftCentrifugalMult,
   DRIFT_MIN_SPEED_RATIO,
   DRIFT_STEER_MULT,
+  gripCentrifugal,
   invertDriftLine,
   MAX_SPEED,
   SEGMENT_LENGTH,
@@ -104,8 +105,9 @@ export function computeAutopilot(state: GameState, track: Track): AutopilotComma
   const wantsDrift = canDrift && (drifting ? curveAbs > DRIFT_EXIT_CURVE : curveAbs > DRIFT_ENTER_CURVE);
 
   // Invert lateral model: lateralVelocity -> (targetLatVel - centrifugal)
-  const driftMult = drifting ? DRIFT_CENTRIFUGAL_MULT : 1;
-  const centrifugal = speedFactor * speedFactor * current.curve * CENTRIFUGAL_FORCE * driftMult;
+  const centrifugal = drifting
+    ? speedFactor * speedFactor * current.curve * CENTRIFUGAL_FORCE * driftCentrifugalMult(current.curve, state.driftDir)
+    : gripCentrifugal(current.curve, speedFactor);
   const needed = desiredLatVel + centrifugal;
 
   let steer: number;

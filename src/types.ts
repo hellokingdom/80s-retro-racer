@@ -458,12 +458,16 @@ export interface GameState {
   nearMissAge: number;
   /** Side (-1 left, +1 right) the near-missed traffic car passed on */
   nearMissSide: -1 | 0 | 1;
+  /** Seconds since last drift apex kerb clip bonus */
+  apexClipAge: number;
+  /** Cooldown (seconds) before another apex clip can trigger */
+  apexCooldown: number;
   /** Seconds since last on-beat PERFECT BOOST drift release */
   perfectBoostAge: number;
-  /** Short arcade callout shown near the car (CHAIN x2!, CLOSE CALL!, PERFECT BOOST!) */
+  /** Short arcade callout shown near the car (CHAIN x2!, CLOSE CALL!, APEX CLIP!, PERFECT BOOST!) */
   driftCalloutText: string;
   /** Colour palette hint for the drift callout */
-  driftCalloutKind: 'chain' | 'nearMiss' | 'perfectBoost';
+  driftCalloutKind: 'chain' | 'nearMiss' | 'apex' | 'perfectBoost';
   /** Seconds since the drift callout triggered */
   driftCalloutAge: number;
   /** Spring-smoothed car body yaw (-1..+1 -> -42°..+42°) for accurate 3D rotation */

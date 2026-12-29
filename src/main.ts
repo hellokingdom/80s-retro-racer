@@ -39,16 +39,18 @@ import {
   DRIFT_ENTRY_STEER,
   DRIFT_GROOVE,
   DRIFT_LEVELS,
-  DRIFT_NEUTRAL_ANGLE,
   DRIFT_MAX_ANGLE,
   DRIFT_STRAIGHTEN_DROP,
   DRIFT_STRAIGHTEN_STEER,
   DRIFT_STRAIGHTEN_THROTTLE,
+  driftCentrifugalMult,
+  driftCurveMatch,
   driftLine,
   driftTargetAngle,
+  gripCentrifugal,
+  GRIP_UNDERSTEER_CURVE,
   GRIP_YAW_SCALE,
   driftLevel,
-  DRIFT_CENTRIFUGAL_MULT,
   DRIFT_CHARGE_RATE,
   DRIFT_DRAG,
   DRIFT_MIN_SPEED_RATIO,
@@ -77,6 +79,7 @@ import { computeAutopilot } from './engine/autopilot';
 import { HYPER_TIER, resetScore, scoreDrift, tierMultiplier, updateScore } from './engine/score';
 import { PAR_TRACE_STEP, parDelta, parFor, parResult, type TrackPar } from './engine/par';
 import {
+  playApexClipSfx,
   playBeatLineSfx,
   playNearMissSfx,
   playPerfectBoostSfx,
@@ -255,6 +258,8 @@ async function bootstrap(): Promise<void> {
     cameraZoom: 1,
     nearMissAge: 99,
     nearMissSide: 0,
+    apexClipAge: 99,
+    apexCooldown: 0,
     perfectBoostAge: 99,
     driftCalloutText: '',
     driftCalloutKind: 'chain',
@@ -1229,6 +1234,10 @@ async function bootstrap(): Promise<void> {
           playNearMissSfx();
           playVocalCallout(['close_call', 'too_close']);
         }
+        // Inside-kerb apex clip rumble + golden chime
+        if (state.apexClipAge === 0) {
+          playApexClipSfx();
+        }
         // On-beat PERFECT BOOST chord stab + hype
         if (state.perfectBoostAge === 0) {
           playPerfectBoostSfx();
@@ -1544,6 +1553,8 @@ function resetToGrid(state: GameState, headless = false): void {
   state.cameraZoom = 1;
   state.nearMissAge = 99;
   state.nearMissSide = 0;
+  state.apexClipAge = 99;
+  state.apexCooldown = 0;
   state.perfectBoostAge = 99;
   state.driftCalloutText = '';
   state.driftCalloutAge = 99;
@@ -1624,6 +1635,8 @@ function stepSimulation(
   state.phaseTime += dt;
   state.driftBackfireAge += dt;
   state.nearMissAge += dt;
+  state.apexClipAge += dt;
+  state.apexCooldown = Math.max(0, state.apexCooldown - dt);
   state.perfectBoostAge += dt;
   state.driftCalloutAge += dt;
 
@@ -1726,9 +1739,10 @@ function stepSimulation(
       state.driftPeakThrottle = throttle;
       state.driftCenterCoastTime = 0;
       state.brakeTapAge = 99;
-      // Throw the tail out: the body swings past the drift angle and settles back
-      state.driftAngle = dir * Math.max(Math.abs(state.driftAngle), DRIFT_NEUTRAL_ANGLE * 0.8);
-      state.visualYawVel += dir * 6.5;
+      // Throw the tail out decisively: kick deep sideways so the car visibly breaks traction on entry
+      state.driftDepth = Math.max(state.driftDepth, 0.18);
+      state.driftAngle = dir * Math.max(Math.abs(state.driftAngle), 0.70);
+      state.visualYawVel += dir * 10.5;
     }
   } else {
     const oppSteer = -rawSteer * state.driftDir;
@@ -1771,8 +1785,8 @@ function stepSimulation(
       state.driftCharge = clamp(state.driftCharge * 0.92 + 0.14, 0, 1);
       state.driftDepth = Math.max(state.driftDepth * 0.82, 0.22);
       // Whip the tail snappily into the new direction and kill opposing slide momentum
-      state.driftAngle = nextDir * Math.max(0.52, Math.abs(state.driftAngle) * 0.78);
-      state.visualYawVel = nextDir * 9.5;
+      state.driftAngle = nextDir * Math.max(0.72, Math.abs(state.driftAngle) * 0.85);
+      state.visualYawVel = nextDir * 12.5;
       state.lateralVelocity *= 0.25;
       if (state.phase === 'racing') {
         state.driftCalloutText = `CHAIN X${state.driftChain}!`;
@@ -1831,6 +1845,16 @@ function stepSimulation(
           state.boostTimer =
             DRIFT_LEVELS[effLevel - 1].boost * chainBoostMult * (perfectBeat ? 1.2 : 1.0);
           state.boostDuration = state.boostTimer;
+          // Slingshot exit surge when straightening cleanly out of a corner (especially on snap-straight!)
+          if (throttleStraighten || Math.abs(currentSegment.curve) < 1.8) {
+            state.speed = Math.min(
+              BOOST_MAX_SPEED,
+              Math.max(state.speed, MAX_SPEED) + MAX_SPEED * (0.04 + 0.025 * effLevel),
+            );
+            if (effLevel >= 2 || perfectBeat) {
+              state.driftBackfireAge = 0;
+            }
+          }
           if (state.phase === 'racing') {
             const grooveAward = Math.round(
               DRIFT_GROOVE[effLevel - 1] * chainGrooveMult * (perfectBeat ? 1.35 : 1.0),
@@ -1871,6 +1895,7 @@ function stepSimulation(
 
   // Steering into the drift (-1 full counter .. +1 full lock in) sets the slip angle & sustained depth
   const intoDrift = state.driftDir !== 0 ? clamp(state.steerAmount * state.driftDir, -1, 1) : 0;
+  const curveMatch = driftCurveMatch(currentSegment.curve, state.driftDir);
   if (state.driftDir !== 0) {
     // Curve alignment: matching bend helps keep the tail out; straights / opposite bends let counter-steer catch faster
     const curveSupport = clamp((currentSegment.curve * state.driftDir - 0.6) / 2.2, 0, 1);
@@ -1880,7 +1905,7 @@ function stepSimulation(
     const depthRate = strongCounter
       ? -(0.85 + (1 - curveSupport) * 0.55)
       : intoDrift >= -0.2
-        ? 0.42 + Math.max(0, intoDrift) * 0.36
+        ? 0.48 + Math.max(0, intoDrift) * 0.4 + curveMatch * 0.22
         : -0.3;
     state.driftDepth = clamp(state.driftDepth + depthRate * dt, 0, 1);
 
@@ -1889,14 +1914,15 @@ function stepSimulation(
     const angleRate =
       strongCounter && Math.abs(targetDriftAngle) < Math.abs(state.driftAngle)
         ? 4.6 - curveSupport * 2.2
-        : 8.5;
+        : 9.5;
     state.driftAngle += (targetDriftAngle - state.driftAngle) * Math.min(1, dt * angleRate);
 
-    // Sweet-spot angle bonus (deep planted drift angle crackles hottest and charges 35% faster!)
+    // Reward real corner drifting & deep 42° sideways angles (curves charge up to 1.55x faster than straights!)
     const absSlip = Math.abs(state.driftAngle);
-    const inSweetSpot = absSlip >= 0.50 && absSlip <= 0.78;
+    const inSweetSpot = absSlip >= 0.72;
     const sweetMult = inSweetSpot ? 1.35 : 1.0;
-    const chargeRate = DRIFT_CHARGE_RATE * (0.65 + Math.max(0, intoDrift) * 0.65) * sweetMult;
+    const curveMult = 0.72 + curveMatch * 0.83;
+    const chargeRate = DRIFT_CHARGE_RATE * (0.65 + Math.max(0, intoDrift) * 0.65) * sweetMult * curveMult;
     state.driftCharge = clamp(state.driftCharge + chargeRate * dt, 0, 1);
   } else {
     // Snappy straighten-up & smooth forward slingshot back toward the camera
@@ -1945,10 +1971,20 @@ function stepSimulation(
     state.speed += DECEL * dt;
   }
 
-  // Deep inward lock scrubs a bit of speed in tight hairpins; neutral and counter-steering surf drag-free!
-  if (state.driftDir !== 0 && !boosting && intoDrift > 0.35) {
-    const deep = Math.max(0, Math.abs(state.driftAngle) - 0.56) / Math.max(0.05, DRIFT_MAX_ANGLE - 0.56);
-    state.speed += DRIFT_DRAG * deep * intoDrift * dt;
+  // Sharp-corner grip understeer scrubs speed when ploughing through a hairpin without drifting;
+  // drifting a matching curve carries full speed cleanly (only straight-line over-locking scrubs)!
+  if (!boosting && !crashed) {
+    if (
+      state.driftDir === 0 &&
+      Math.abs(currentSegment.curve) > GRIP_UNDERSTEER_CURVE &&
+      state.steerAmount * currentSegment.curve > 0.35
+    ) {
+      const scrub = clamp((Math.abs(currentSegment.curve) - GRIP_UNDERSTEER_CURVE) / 2.0, 0, 1);
+      state.speed += (-MAX_SPEED / 13) * scrub * dt;
+    } else if (state.driftDir !== 0 && intoDrift > 0.35 && curveMatch < 0.25) {
+      const deep = Math.max(0, Math.abs(state.driftAngle) - 0.68) / Math.max(0.05, DRIFT_MAX_ANGLE - 0.68);
+      state.speed += DRIFT_DRAG * deep * intoDrift * dt;
+    }
   }
 
   if (offRoad) {
@@ -2011,11 +2047,16 @@ function stepSimulation(
     targetLatVel = state.steerAmount * STEER_SPEED * activeSpeedFactor;
   }
 
-  const centrifugalMult = state.driftDir !== 0 ? DRIFT_CENTRIFUGAL_MULT : 1.0;
   const centrifugal =
-    activeSpeedFactor * activeSpeedFactor * currentSegment.curve * CENTRIFUGAL_FORCE * centrifugalMult;
+    state.driftDir !== 0
+      ? activeSpeedFactor *
+        activeSpeedFactor *
+        currentSegment.curve *
+        CENTRIFUGAL_FORCE *
+        driftCentrifugalMult(currentSegment.curve, state.driftDir)
+      : gripCentrifugal(currentSegment.curve, activeSpeedFactor);
 
-  const responseRate = state.driftDir !== 0 ? 10 : 19;
+  const responseRate = state.driftDir !== 0 ? 15 : 19;
   // While crashed the car just slides where the impact threw it
   if (!crashed) {
     state.lateralVelocity += (targetLatVel - centrifugal - state.lateralVelocity) * Math.min(1, dt * responseRate);
@@ -2040,15 +2081,15 @@ function stepSimulation(
   } else {
     const headingFromSteer = state.steerAmount * 0.38 * clamp(0.35 + activeSpeedFactor, 0, 1);
     const slipFromLateral = clamp(state.lateralVelocity * 0.11, -0.25, 0.25);
-    // Grip turns the body as far as it always did; a drift caps cleanly at ~33° so the car stays planted
+    // Grip turns the body as far as it always did; a drift unlocks the full ±42° sideways powerslide!
     const targetYaw =
       state.driftDir !== 0
-        ? clamp(state.driftAngle + state.steerAmount * 0.05, -0.82, 0.82)
+        ? clamp(state.driftAngle + state.steerAmount * 0.06, -1, 1)
         : clamp((headingFromSteer + slipFromLateral) * GRIP_YAW_SCALE, -0.52 * GRIP_YAW_SCALE, 0.52 * GRIP_YAW_SCALE);
 
-    // Snappy, lively spring in a drift for crisp swaps, and even tighter snap-back when straightening up
-    const stiffness = state.driftDir !== 0 ? 128 : 155;
-    const damping = state.driftDir !== 0 ? 14 : 20;
+    // Snappy, lively spring in a drift for crisp kicks & swaps, and tight snap-back when straightening up
+    const stiffness = state.driftDir !== 0 ? 142 : 155;
+    const damping = state.driftDir !== 0 ? 14.5 : 20;
     const yawAccel = (targetYaw - state.visualYaw) * stiffness - state.visualYawVel * damping;
     state.visualYawVel += yawAccel * dt;
     state.visualYaw = clamp(state.visualYaw + state.visualYawVel * dt, -1, 1);
@@ -2061,7 +2102,7 @@ function stepSimulation(
   // Subtle OutRun 2 horizon roll leaning into deep skids + forward zoom punch on turbo exit / burnout
   const targetRoll =
     state.phase === 'racing' && !crashed
-      ? clamp(-state.visualYaw * (0.016 + state.driftDepth * 0.026), -0.042, 0.042)
+      ? clamp(-state.visualYaw * (0.02 + state.driftDepth * 0.03), -0.052, 0.052)
       : burnout.active
         ? clamp(-burnout.yaw * 0.018, -0.02, 0.02)
         : 0;
@@ -2120,6 +2161,44 @@ function stepSimulation(
         kind: 'spark',
         color: k % 2 === 0 ? '#2cf6ff' : '#ffe96b',
       });
+    }
+  }
+  // Apex Kerb Clip bonus: skimming the inside rumble strip while drifting a sharp bend!
+  if (
+    state.phase === 'racing' &&
+    !crashed &&
+    !offRoad &&
+    state.driftDir !== 0 &&
+    currentSegment.fork === 0 &&
+    state.apexCooldown <= 0 &&
+    curveMatch >= 0.35
+  ) {
+    const insideReach = state.playerX * state.driftDir;
+    if (insideReach >= 0.76 && insideReach <= 1.03) {
+      state.apexClipAge = 0;
+      state.apexCooldown = 1.35;
+      state.driftCharge = clamp(state.driftCharge + 0.22, 0, 1);
+      state.speed = Math.min(BOOST_MAX_SPEED, state.speed + MAX_SPEED * 0.035);
+      scoreDrift(state, 6);
+      state.driftCalloutText = 'APEX CLIP!';
+      state.driftCalloutKind = 'apex';
+      state.driftCalloutAge = 0;
+      const apPlace = playerCarPlacement(state.visualYaw, state.driftDepth, CAR_CANVAS_WIDTH, CAR_CANVAS_HEIGHT);
+      const ax = apPlace.x + (state.driftDir > 0 ? apPlace.w * 0.82 : apPlace.w * 0.18);
+      const ay = apPlace.groundY + apPlace.h * 0.78;
+      for (let k = 0; k < 16; k++) {
+        state.particles.push({
+          x: ax + (Math.random() - 0.5) * 14,
+          y: ay + (Math.random() - 0.5) * 8,
+          vx: -state.driftDir * (90 + Math.random() * 140) + (Math.random() - 0.5) * 45,
+          vy: -65 - Math.random() * 95,
+          size: 3.5 + Math.random() * 3,
+          life: 0,
+          maxLife: 0.2 + Math.random() * 0.18,
+          kind: 'spark',
+          color: k % 3 === 0 ? '#ffffff' : '#ffe96b',
+        });
+      }
     }
   }
   updateRoadBeats(state, track, dt);
@@ -2510,23 +2589,31 @@ function updateDriftEffects(
       // Spark colour shows the mini-turbo level: white while charging, then blue, orange, pink
       const level = driftLevel(state.driftCharge);
       const charged = level > 0;
-      const sparkCount = level + 1;
+      const deepSweet = Math.abs(state.driftAngle) >= 0.76;
+      const sparkCount = level + (deepSweet ? 2 : 1);
       const [outerX, outerY] =
         state.visualYaw > 0 ? [leftWheelX, leftWheelY] : [rightWheelX, rightWheelY];
+      const [innerX, innerY] =
+        state.visualYaw > 0 ? [rightWheelX, rightWheelY] : [leftWheelX, leftWheelY];
       for (let s = 0; s < sparkCount; s++) {
+        const useInner = deepSweet && s === sparkCount - 1;
+        const sx = useInner ? innerX : outerX;
+        const sy = useInner ? innerY : outerY;
         const sparkColor = charged
           ? Math.random() > 0.3
             ? DRIFT_LEVELS[level - 1].colour
             : '#ffe96b'
-          : '#e8e4f7';
+          : deepSweet
+            ? '#ffe96b'
+            : '#e8e4f7';
         state.particles.push({
-          x: outerX + (Math.random() - 0.5) * 10,
-          y: outerY - 2,
-          vx: -Math.sign(state.visualYaw || 1) * (110 + Math.random() * 145),
-          vy: -50 - Math.random() * 90,
-          size: charged ? 5 : 4,
+          x: sx + (Math.random() - 0.5) * 10,
+          y: sy - 2,
+          vx: -Math.sign(state.visualYaw || 1) * (115 + Math.random() * 155),
+          vy: -55 - Math.random() * 95,
+          size: charged || deepSweet ? 5.2 : 4,
           life: 0,
-          maxLife: 0.16 + Math.random() * 0.14,
+          maxLife: 0.16 + Math.random() * 0.15,
           kind: 'spark',
           color: sparkColor,
         });
