@@ -236,6 +236,7 @@ async function bootstrap(): Promise<void> {
 
   const savedDriftStyle: DriftStyle =
     localStorage.getItem('beatRacer.driftStyle') === 'classic' ? 'classic' : 'outrun';
+  let performanceMode = localStorage.getItem('beatRacer.perfMode') === '1';
 
   const state: GameState = {
     routeId: 'trunk',
@@ -786,6 +787,23 @@ async function bootstrap(): Promise<void> {
               localStorage.setItem('beatRacer.driftStyle', state.driftStyle);
             },
           },
+          {
+            id: 'performanceMode',
+            label: 'PERFORMANCE MODE',
+            get: () => performanceMode,
+            set: (on) => {
+              performanceMode = on;
+              localStorage.setItem('beatRacer.perfMode', on ? '1' : '0');
+              autoQuality.manual = false;
+              autoQuality.best = 0;
+              autoQuality.slowSince = 0;
+              autoQuality.fastSince = 0;
+              autoQuality.raisedAt = -Infinity;
+              if (!on) {
+                setQualityStep(0);
+              }
+            },
+          },
         ],
         {
           onConfirm: () => closeOptions(),
@@ -1032,10 +1050,10 @@ async function bootstrap(): Promise<void> {
   padUi = new PadUi(input, touchRoot);
 
   /**
-   * Automatic quality, in steps: antialiasing on at full resolution, then antialiasing off
-   * (resolution stays locked at high unless toggled manually with R; bloom and CRT stay off
-   * unless toggled with L/C). If the frame rate stays below AUTO_LOW_FPS for a while, step
-   * down; after a long stretch at full speed, try stepping back up. Pressing L, C, R or X turns this off.
+   * Automatic quality (only active when PERFORMANCE MODE is turned ON in Options):
+   * steps down from full resolution + AA -> AA off -> low resolution when FPS stays below
+   * AUTO_LOW_FPS, and steps back up after sustained full speed. When PERFORMANCE MODE is OFF
+   * (default), full resolution and AA stay locked. Pressing L, C, R or X stops auto-stepping.
    */
   const AUTO_LOW_FPS = 50;
   const AUTO_DROP_AFTER = 1500;
@@ -1043,6 +1061,7 @@ async function bootstrap(): Promise<void> {
   const QUALITY_STEPS = [
     { aa: true, resolution: 'high', hint: '' },
     { aa: false, resolution: 'high', hint: 'ANTIALIASING OFF FOR SMOOTHER FRAMES (X TO CHANGE)' },
+    { aa: false, resolution: 'low', hint: 'LOW RESOLUTION FOR SMOOTHER FRAMES (R TO CHANGE)' },
   ] as const;
   const autoQuality = { manual: false, step: 0, best: 0, slowSince: 0, fastSince: 0, raisedAt: -Infinity };
   const setQualityStep = (step: number): void => {
@@ -1055,8 +1074,9 @@ async function bootstrap(): Promise<void> {
   };
   const updateAutoQuality = (now: number): void => {
     const q = autoQuality;
-    // Only judge while the race is on screen (menus and the loading screen don't count)
+    // Only judge while Performance Mode is on and the race is on screen
     if (
+      !performanceMode ||
       q.manual ||
       document.hidden ||
       state.phase === 'menu' ||
