@@ -20,6 +20,7 @@ import {
 } from './menuScreen';
 import { createOptionsScreen, type OptionsScreen } from './optionsScreen';
 import {
+  BASE_HORIZON_SHIFT,
   BASE_SCREEN_WIDTH,
   ACCEL,
   BAR_PULSE_DECAY,
@@ -2342,7 +2343,7 @@ function updateCrashEffects(state: GameState): void {
   if (!c) return;
   const pose = computeCrashPose(c);
   const depthZoom = PLAYER_Z / (PLAYER_Z + pose.worldZ);
-  const horizonY = SCREEN_HEIGHT * 0.5;
+  const horizonY = SCREEN_HEIGHT * 0.5 + BASE_HORIZON_SHIFT;
   const groundX = SCREEN_WIDTH / 2 + pose.screenDx * depthZoom;
   const groundY = horizonY + (SCREEN_HEIGHT - 30 - horizonY) * depthZoom;
   const airPx = pose.worldY * (CAMERA_DEPTH / (PLAYER_Z + pose.worldZ)) * (SCREEN_HEIGHT / 2);
@@ -2505,7 +2506,7 @@ function updateDriftEffects(
 
   updateLightStreaks(state, leftWheelX, leftWheelY, rightWheelX, rightWheelY, dt, speedRatio);
 
-  const horizonY = SCREEN_HEIGHT * 0.48;
+  const horizonY = SCREEN_HEIGHT * 0.5 + BASE_HORIZON_SHIFT;
   const cx = SCREEN_WIDTH / 2;
   const moving = speedRatio > 0.01;
   const baseDy = moving ? (230 + speedRatio * 360) * dt : 0;

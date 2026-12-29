@@ -47,6 +47,7 @@ import type {
   TrafficCar,
 } from '../types'
 import {
+  BASE_HORIZON_SHIFT,
   BASE_SCREEN_WIDTH,
   CAMERA_DEPTH,
   CAMERA_HEIGHT,
@@ -158,7 +159,8 @@ export function renderFrame(
   )
   const cameraPitch = clamp(carSlope * 0.65, -0.26, 0.26)
   const residualSlope = carSlope - cameraPitch
-  const horizonShift = clamp(cameraPitch * CAMERA_DEPTH * (SCREEN_HEIGHT / 2), -58, 58)
+  const hillHorizonShift = clamp(cameraPitch * CAMERA_DEPTH * (SCREEN_HEIGHT / 2), -52, 34)
+  const horizonShift = BASE_HORIZON_SHIFT + hillHorizonShift
 
   // 1 & 2. Sky, Sun, and Parallax Background Layers (smoothly crossfading per biome/course)
   // H: full night whatever the race progress (sky only; the beat ramp still follows progress)
@@ -213,6 +215,8 @@ export function renderFrame(
     clamp(state.boostTimer / 0.25, 0, 1) * 0.09 +
     clamp((speedNorm - 1.0) * 0.25, 0, 0.06)
   const liveCameraDepth = CAMERA_DEPTH / (1 + fovBoost)
+  // Exact pitch that locks the road vanishing line to `SCREEN_HEIGHT/2 + horizonShift` even during FOV boost
+  const effectivePitch = horizonShift / (liveCameraDepth * (SCREEN_HEIGHT / 2))
   const camX = (state.playerX + cameraLateral) * ROAD_HALF_WIDTH
   const camY = playerY + CAMERA_HEIGHT * (1 + fovBoost * 0.72)
   const entries: StrandEntry[] = []
@@ -283,7 +287,7 @@ export function renderFrame(
         SCREEN_WIDTH,
         SCREEN_HEIGHT,
         ROAD_HALF_WIDTH,
-        cameraPitch,
+        effectivePitch,
       )
       projectPoint(
         seg.p2,
@@ -294,7 +298,7 @@ export function renderFrame(
         SCREEN_WIDTH,
         SCREEN_HEIGHT,
         ROAD_HALF_WIDTH,
-        cameraPitch,
+        effectivePitch,
       )
 
       cursor.curveX += cursor.curveDx
@@ -495,7 +499,7 @@ export function renderFrame(
   // 5. Tire Skid Marks, Smoke, Start-Grid Flag Girl, High-Detail 3D-Rotated Car Sprite & Drift Sparks
   renderSkidMarks(ctx, state)
   renderParticles(ctx, state, 'back')
-  renderStartFlagGirl(ctx, state, segments, camX, camY, 'far')
+  renderStartFlagGirl(ctx, state, segments, camX, camY, horizonShift, 'far')
   renderPlayerCar(
     ctx,
     state,
@@ -516,7 +520,6 @@ export function renderFrame(
   for (const { seg, n } of entries) {
     if (
       n < 1 ||
-      n > 6 ||
       seg.p1.camera.z >= PLAYER_Z ||
       seg.p1.camera.z <= CAMERA_DEPTH * 220
     ) {
@@ -528,7 +531,7 @@ export function renderFrame(
     const cars = carsBySeg.get(seg)
     if (cars) renderTraffic(ctx, track, seg, cars, sprites, state)
   }
-  renderStartFlagGirl(ctx, state, segments, camX, camY, 'near')
+  renderStartFlagGirl(ctx, state, segments, camX, camY, horizonShift, 'near')
 
   // Forest mist
   if (state.fogMix > 0.01) {
@@ -682,7 +685,7 @@ const flagGirlImg = new Image()
 flagGirlImg.decoding = 'async'
 flagGirlImg.src = flagGirlSheetUrl
 
-const FLAG_GIRL_Z = PLAYER_Z + 980
+const FLAG_GIRL_Z = PLAYER_Z * 2.15
 const FLAG_GIRL_OFFSET = -0.58
 const FLAG_GIRL_FRAME_W = 260
 const FLAG_GIRL_FRAME_H = 260
@@ -702,6 +705,7 @@ function renderStartFlagGirl(
   segments: readonly RoadSegment[],
   camX: number,
   camY: number,
+  horizonShift: number,
   pass: 'far' | 'near',
 ): void {
   if (state.routeId !== 'trunk') return
@@ -721,7 +725,7 @@ function renderStartFlagGirl(
 
   const worldX = FLAG_GIRL_OFFSET * ROAD_HALF_WIDTH
   const screenX = SCREEN_WIDTH / 2 + scale * (worldX - camX) * (BASE_SCREEN_WIDTH / 2)
-  const screenY = SCREEN_HEIGHT / 2 - scale * (groundWorldY - camY) * (SCREEN_HEIGHT / 2)
+  const screenY = SCREEN_HEIGHT / 2 + horizonShift - scale * (groundWorldY - camY) * (SCREEN_HEIGHT / 2)
 
   // Choose animation frame synced to burnout, 3-2-1 countdown, GO! flag whip, and goodbye wave
   let frame = 0
@@ -1448,7 +1452,8 @@ function renderTraffic(
     const frame = yawToFrameIndex(clamp(yaw / set.maxYawRad, -1, 1), set.count)
     const img = set.frames[frame][wheelFrame]
 
-    const size = scale * CAMERA_HEIGHT
+    // Exact 1:1 scale relative to the player car (size === 1.0 when camZ === PLAYER_Z, regardless of CAMERA_HEIGHT or FOV boost)
+    const size = PLAYER_Z / Math.max(1, camZ)
     const w = img.width * CAR_WIDTH_SCALE * size
     const h = img.height * CAR_HEIGHT_SCALE * size
     if (w < 2 || x + w / 2 < 0 || x - w / 2 > SCREEN_WIDTH) continue
@@ -1756,6 +1761,7 @@ function renderRain(
   const half = SCREEN_WIDTH / 2
   const halfBase = BASE_SCREEN_WIDTH / 2
   const mid = SCREEN_HEIGHT / 2
+  const hor = mid + BASE_HORIZON_SHIFT
   // Added light barely shows on a bright day scene, so the drops are stronger by day
   const daylightBoost = 1 + 1.4 * (1 - nightLevel)
   for (let i = 0; i < n; i++) {
@@ -1772,9 +1778,9 @@ function renderRain(
     const k1 = CAMERA_DEPTH / d.z
     const k0 = CAMERA_DEPTH / z0
     const sx1 = half + k1 * d.x * halfBase
-    const sy1 = mid - k1 * d.y * mid
+    const sy1 = hor - k1 * d.y * mid
     const sx0 = half + k0 * x0 * halfBase
-    const sy0 = mid - k0 * y0 * mid
+    const sy0 = hor - k0 * y0 * mid
     // Nearer drops are thicker and brighter; far ones are faint specks
     const near = clamp(1 - d.z / RAIN_FAR, 0, 1)
     setFill(ctx, 180, 205, 255, (0.06 + 0.3 * near * near) * daylightBoost * wet)
@@ -1838,6 +1844,7 @@ function renderSnow(ctx: DrawContext, state: GameState): void {
   const half = SCREEN_WIDTH / 2
   const halfBase = BASE_SCREEN_WIDTH / 2
   const mid = SCREEN_HEIGHT / 2
+  const hor = mid + BASE_HORIZON_SHIFT
 
   ctx.globalCompositeOperation = 'source-over'
   gpu.setEmissive?.(false)
@@ -1852,7 +1859,7 @@ function renderSnow(ctx: DrawContext, state: GameState): void {
     }
     const k = CAMERA_DEPTH / f.z
     const sx = half + k * f.x * halfBase
-    const sy = mid - k * f.y * mid
+    const sy = hor - k * f.y * mid
     if (sx < -12 || sx > SCREEN_WIDTH + 12 || sy < -12 || sy > SCREEN_HEIGHT + 12) continue
     const near = clamp(1 - f.z / SNOW_FAR, 0, 1)
     const r = (1.1 + 4.4 * near * near) * f.size
@@ -1927,6 +1934,7 @@ function renderLeaves(ctx: DrawContext, state: GameState): void {
   const half = SCREEN_WIDTH / 2
   const halfBase = BASE_SCREEN_WIDTH / 2
   const mid = SCREEN_HEIGHT / 2
+  const hor = mid + BASE_HORIZON_SHIFT
 
   ctx.globalCompositeOperation = 'source-over'
   gpu.setEmissive?.(false)
@@ -1942,7 +1950,7 @@ function renderLeaves(ctx: DrawContext, state: GameState): void {
     }
     const k = CAMERA_DEPTH / l.z
     const sx = half + k * l.x * halfBase
-    const sy = mid - k * l.y * mid
+    const sy = hor - k * l.y * mid
     if (sx < -16 || sx > SCREEN_WIDTH + 16 || sy < -16 || sy > SCREEN_HEIGHT + 16) continue
 
     const near = clamp(1 - l.z / LEAF_FAR, 0, 1)
@@ -2050,7 +2058,7 @@ function roadDepthAtScreenY(roadAt: (n: number) => RoadSegment | undefined, y: n
     // Already past the row: the road nearest us is above it
     if (y1 < y) break
   }
-  return (CAMERA_DEPTH * CAMERA_HEIGHT * (SCREEN_HEIGHT / 2)) / Math.max(1, y - SCREEN_HEIGHT / 2)
+  return (CAMERA_DEPTH * CAMERA_HEIGHT * (SCREEN_HEIGHT / 2)) / Math.max(1, y - (SCREEN_HEIGHT / 2 + BASE_HORIZON_SHIFT))
 }
 
 /** This frame's headlight pool, shared with the night grade so it can lift the dark there */
@@ -3614,7 +3622,7 @@ const CAR_3D_WHEELS: ReadonlyArray<{ x: number; z: number; rx: number; rz: numbe
 /** Straight-ahead sprite rear-track pixel width (y08 rightTire.x - leftTire.x = 254.5 - 83.8) */
 const REAR_TRACK_SPRITE_PX = 170.7
 const REAR_TRACK_METERS = 1.68
-const SHADOW_CAM_DIST_M = 5.4
+const SHADOW_CAM_DIST_M = 9.5
 
 interface ShadowPt {
   x: number
@@ -4094,7 +4102,8 @@ function renderPlayerCar(
   const car = sprites.car.frames[frameIdx][wheelFrame]
   const anchors = sprites.car.anchors[frameIdx]
 
-  const hillLift = clamp(-residualSlope * 14, -6, 6)
+  // Keep the car planted on the tarmac across hills & crests (subtle nose pitch only, never floating up)
+  const hillLift = clamp(-residualSlope * 8, -2, 6)
   const basePlace = playerCarPlacement(state.visualYaw, state.driftDepth, car.width, car.height)
   const scaleX = basePlace.scaleX * burnout.scaleMult
   const scaleY = basePlace.scaleY * burnout.scaleMult
@@ -4130,7 +4139,7 @@ function renderPlayerCar(
     const c = state.crash
     const pose = computeCrashPose(c)
     const depthZoom = PLAYER_Z / (PLAYER_Z + pose.worldZ)
-    const horizonY = SCREEN_HEIGHT * 0.5
+    const horizonY = SCREEN_HEIGHT * 0.5 + horizonShift
     const restTireY = groundY + ((anchors.leftTire.y + anchors.rightTire.y) * 0.5) * scaleY
     // Project ground-contact point (worldY = 0) through the same pinhole horizon perspective
     const groundShadowX = SCREEN_WIDTH / 2 + pose.screenDx * depthZoom

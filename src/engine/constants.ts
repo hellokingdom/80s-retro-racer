@@ -31,17 +31,19 @@ export function setViewportMetrics(
 /** Fixed simulation step (60 Hz) */
 export const FIXED_DT = 1 / 60;
 
-/** Perspective camera setup */
-export const FOV_DEGREES = 100;
-export const CAMERA_HEIGHT = 1000;
+/** Perspective camera setup (low classic-OutRun chase cam matched to the Ferrari sprite pitch) */
+export const FOV_DEGREES = 58;
+export const BASE_HORIZON_SHIFT = 72; // shifts flat-road horizon to y = 342 (~63% down)
+export const CAMERA_HEIGHT = 1000 * ((SCREEN_HEIGHT / 2 - BASE_HORIZON_SHIFT) / (SCREEN_HEIGHT / 2));
 export const CAMERA_DEPTH = 1 / Math.tan(((FOV_DEGREES / 2) * Math.PI) / 180);
-export const PLAYER_Z = CAMERA_HEIGHT * CAMERA_DEPTH;
+// Exact world Z where the flat road meets the bottom of the screen (keeps scale = 1/1000 at car)
+export const PLAYER_Z = 1000 * CAMERA_DEPTH;
 
 /** Road geometry constants (wide classic OutRun-style 3-lane arcade boulevard) */
 export const ROAD_HALF_WIDTH = 2480;
 export const SEGMENT_LENGTH = 200;
 export const RUMBLE_LENGTH = 4; // crisp fast-whipping OutRun light/dark stripe bands
-export const DRAW_DISTANCE = 180; // visible segments ahead
+export const DRAW_DISTANCE = 220; // visible segments ahead
 
 /**
  * World-to-screen scale factor for roadside sprites, calibrated against
@@ -255,7 +257,7 @@ export const CAR_YAW_SHIFT = 64;
 export const CAR_DRIFT_YAW_DEPTH = 0.056;
 export const CAR_DRIFT_HOLD_DEPTH = 0.068;
 /** Horizon Y reference for true pinhole perspective lockstep as the car pulls deeper into the road */
-const CAR_PERSPECTIVE_HORIZON_Y = SCREEN_HEIGHT * 0.5;
+const CAR_PERSPECTIVE_HORIZON_Y = SCREEN_HEIGHT * 0.5 + BASE_HORIZON_SHIFT;
 /**
  * Mini-turbo levels, like Mario Kart's blue / orange / pink sparks: hold the drift longer
  * (and steer into it to charge faster) for a longer boost on release.
