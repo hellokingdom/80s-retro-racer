@@ -67,7 +67,7 @@ import {
   SCREEN_WIDTH,
   SEGMENT_LENGTH,
   SPRITE_WORLD_SCALE,
-  STREAK_VP_ABOVE,
+  streakVanishingPoint,
 } from './constants'
 import { COVER_PIXELS } from '../spotify/pixelArt'
 import { courseKm } from './courseGen'
@@ -4292,8 +4292,7 @@ function renderPlayerCar(
       x: carX + tyre.x * scaleX,
       y: carY + tyre.y * scaleY,
     }))
-    const vpX = (tyres[0].x + tyres[1].x) / 2
-    const vpY = Math.min(tyres[0].y, tyres[1].y) - STREAK_VP_ABOVE
+    const { vpX, vpY } = streakVanishingPoint(tyres[0].x, tyres[0].y, tyres[1].x, tyres[1].y, state.visualYaw)
     ctx.globalCompositeOperation = 'lighter'
     tyres.forEach((t, i) => {
       const dx = t.x - vpX

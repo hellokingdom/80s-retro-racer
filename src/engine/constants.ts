@@ -372,6 +372,24 @@ export const BAR_PULSE_DECAY = 3;
 export const STREAK_VP_ABOVE = 70;
 
 /**
+ * 3D-rotated vanishing point for the super-mode coloured tyre beams & beat streaks.
+ * Shifts horizontally along the horizon with the car's yaw angle (`±42°`) so the beams
+ * rotate cleanly in 3D perspective behind the tyres during a drift.
+ */
+export function streakVanishingPoint(
+  lx: number,
+  ly: number,
+  rx: number,
+  ry: number,
+  visualYaw: number,
+): { vpX: number; vpY: number } {
+  const yawRad = visualYaw * ((42 * Math.PI) / 180);
+  const vpX = (lx + rx) / 2 + Math.tan(yawRad) * 185;
+  const vpY = Math.min(ly, ry) - (STREAK_VP_ABOVE + Math.abs(visualYaw) * 32);
+  return { vpX, vpY };
+}
+
+/**
  * Tree sprites have two sets of looks: green shades (variants 0..TREE_SHADES-1) for most
  * biomes, then autumn colours (the next TREE_AUTUMN variants) for the Autumn Roads biome.
  */

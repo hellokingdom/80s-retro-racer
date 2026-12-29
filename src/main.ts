@@ -75,7 +75,7 @@ import {
   SEGMENT_LENGTH,
   setViewportMetrics,
   STEER_SPEED,
-  STREAK_VP_ABOVE,
+  streakVanishingPoint,
 } from './engine/constants';
 import { computeAutopilot } from './engine/autopilot';
 import { HYPER_TIER, resetScore, scoreDrift, tierMultiplier, updateScore } from './engine/score';
@@ -2384,8 +2384,7 @@ function updateLightStreaks(
   }
 
   if (state.superTimer <= 0 || speedRatio < 0.15) return;
-  const vpX = (lx + rx) / 2;
-  const vpY = Math.min(ly, ry) - STREAK_VP_ABOVE;
+  const { vpX, vpY } = streakVanishingPoint(lx, ly, rx, ry, state.visualYaw);
   const tyres: Array<[number, number, 0 | 1]> = [
     [lx, ly, 0],
     [rx, ry, 1],
@@ -2398,8 +2397,8 @@ function updateLightStreaks(
     const r0 = Math.hypot(x - vpX, y - vpY);
     const count = Math.floor(STREAK_RATE * dt + Math.random()) + burst;
     for (let k = 0; k < count && state.lightStreaks.length < MAX_STREAKS; k++) {
-      // Fan slightly around the tyre's line; steering swings the fan
-      const angle = baseAngle + (Math.random() - 0.5) * 0.35 - state.lateralVelocity * 0.06;
+      // Fan tightly around the 3D-rotated tyre beam line
+      const angle = baseAngle + (Math.random() - 0.5) * 0.28;
       const life = 0.3 + Math.random() * 0.25;
       state.lightStreaks.push({
         vpX,
