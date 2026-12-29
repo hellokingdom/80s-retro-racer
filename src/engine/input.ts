@@ -179,7 +179,8 @@ export class InputController {
    * - `ui`: the on-screen cursor is open (see PadUi). The d-pad / stick move it, A presses
    *   the button under it, B or View closes it, and nothing drives the car.
    *
-   * Racing: left stick (analog) or d-pad steer, RT or A gas, LT or X brake, RB, LB or B drift.
+   * Racing: left stick (analog) or d-pad steer, RT gas, LT or X brake, RB or LB drift,
+   * A toggles the map / track info drawer, B opens Options.
    * Start is Enter (restart, race again), View opens the cursor, L3 toggles the autopilot.
    */
   pollGamepads(menu: boolean, finished = false, ui = false): void {
@@ -245,8 +246,9 @@ export class InputController {
       }
       // A on the finish screen races again, like Enter
       if (pressedNow(9) || (finished && pressedNow(0))) this.callbacks.onRestart?.();
-      // B while racing toggles the expanded route/split detail panel
-      if (!menu && !finished && pressedNow(1)) this.callbacks.onToggleMap?.();
+      // While racing: A toggles the map / track info drawer, B brings up Options
+      if (!menu && !finished && pressedNow(0)) this.callbacks.onToggleMap?.();
+      if (!menu && !finished && pressedNow(1)) this.callbacks.onToggleOptions?.();
       if (pressedNow(8)) this.callbacks.onPadUi?.('toggle');
       if (pressedNow(10)) this.callbacks.onToggleAutopilot?.();
     }
@@ -256,9 +258,8 @@ export class InputController {
     const drive = !menu && !ui;
     const rtBtn = gp.buttons[7];
     const rtVal = rtBtn ? (rtBtn.value > 0 ? rtBtn.value : rtBtn.pressed ? 1 : 0) : 0;
-    const aGas = held(0) ? 1 : 0;
-    pad.gas = drive && (rtVal > 0.3 || aGas > 0);
-    pad.throttle = drive ? Math.max(rtVal, aGas) : 0;
+    pad.gas = drive && rtVal > 0.3;
+    pad.throttle = drive ? rtVal : 0;
     pad.brake = drive && (held(6) || held(2));
     pad.drift = drive && (held(5) || held(4));
     pad.left = drive && (dpadLeft || stick < -0.5);

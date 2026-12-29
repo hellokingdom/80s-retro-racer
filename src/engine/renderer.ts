@@ -5849,7 +5849,7 @@ function renderNextSplitsHud(ctx: DrawContext, state: GameState, track: Track): 
         : 'FINAL SPLIT'
     drawArcadeText(ctx, title, x + 8, y + 6, 'cyan', 0.5, 'left')
   }
-  drawArcadeText(ctx, '[B] HIDE', x + w - 8, y + 6, 'dim', 0.48, 'right')
+  drawArcadeText(ctx, '[A] HIDE', x + w - 8, y + 6, 'dim', 0.48, 'right')
 
   const bx = x + 10
   const by = y + headerH + 6
