@@ -486,6 +486,9 @@ export function renderFrame(
   }
   const projected = new Set(entries.map((e) => e.seg))
 
+  // Reset per-frame Stage 1 sunbeam pass-through tracker
+  frameShaftPass = 0
+
   // 4. Back-to-Front Roadside Sprites and traffic ahead of the player car
   for (const { seg, n } of entries) {
     if (n < 1 || seg.p1.camera.z < PLAYER_Z) continue
@@ -493,7 +496,7 @@ export function renderFrame(
     // Scenery fades in out of the distance instead of popping in at the draw limit
     sceneryAlpha = smoothstep01((DRAW_DISTANCE - n) / SCENERY_FADE_SEGMENTS)
     if (seg.bridgeStep !== undefined) renderBridgeCables(ctx, seg, seg.bridgeStep)
-    if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state, coastalPass ? n : -1)
+    if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state, coastalPass ? n : -1, atmosphere, n)
     sceneryAlpha = 1
     if (seg.pickups.length > 0) renderSegmentPickups(ctx, seg, sprites, state)
     const cars = carsBySeg.get(seg)
@@ -533,12 +536,14 @@ export function renderFrame(
       continue
     }
     if (seg.bridgeStep !== undefined) renderBridgeCables(ctx, seg, seg.bridgeStep)
-    if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state, coastalPass ? n : -1)
+    if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state, coastalPass ? n : -1, atmosphere, n)
     if (seg.pickups.length > 0) renderSegmentPickups(ctx, seg, sprites, state)
     const cars = carsBySeg.get(seg)
     if (cars) renderTraffic(ctx, track, seg, cars, sprites, state)
   }
   renderStartFlagGirl(ctx, state, segments, camX, camY, horizonShift, 'near')
+  // Stage 1 gamified sunbeam blast-through specular sheen & arcade lens glint
+  renderShaftPassFlash(ctx, state)
 
   // Forest mist
   if (state.fogMix > 0.01) {
@@ -2303,12 +2308,413 @@ function renderBridgeCables(ctx: DrawContext, seg: RoadSegment, step: number): v
   ctx.restore()
 }
 
+/** Stage 1 palm-lined zones that receive sunlit volumetric light shafts between trees */
+const STAGE_ONE_SHAFT_ZONES: ReadonlySet<string> = new Set([
+  'OCEAN DRIVE',
+  'SUNSET PROMENADE',
+  'PALM CANOPY',
+])
+
+let dayShaftCanvas: HTMLCanvasElement | null = null
+let sunsetShaftCanvas: HTMLCanvasElement | null = null
+let hyperShaftCanvas: HTMLCanvasElement | null = null
+let roadSunPoolCanvas: HTMLCanvasElement | null = null
+let sunGlintCanvas: HTMLCanvasElement | null = null
+let carSheenCanvas: HTMLCanvasElement | null = null
+
+/** Per-frame tracker for blasting through a Stage 1 light shaft */
+let frameShaftPass = 0
+let frameShaftSide = 1
+let shaftFlashLevel = 0
+let shaftFlashPhase = 0
+let lastShaftFlashTime = 0
+
+/**
+ * Cached 128×256 crisp arcade sunbeam shaft texture: sharp trapezoidal primary shaft
+ * with blazing inner core + crisp parallel frond-sliver ray and subtle outer glow.
+ */
+function getLightShaftSprite(variant: 'day' | 'sunset' | 'hyper'): HTMLCanvasElement {
+  if (variant === 'day' && dayShaftCanvas) return dayShaftCanvas
+  if (variant === 'sunset' && sunsetShaftCanvas) return sunsetShaftCanvas
+  if (variant === 'hyper' && hyperShaftCanvas) return hyperShaftCanvas
+
+  const w = 128
+  const h = 256
+  const c = document.createElement('canvas')
+  c.width = w
+  c.height = h
+  const g = c.getContext('2d')!
+  const img = g.createImageData(w, h)
+  const d = img.data
+
+  const edgeR = 255
+  const edgeG = variant === 'hyper' ? 158 : variant === 'sunset' ? 190 : 236
+  const edgeB = variant === 'hyper' ? 216 : variant === 'sunset' ? 104 : 168
+  const coreR = 255
+  const coreG = variant === 'hyper' ? 244 : variant === 'sunset' ? 244 : 254
+  const coreB = variant === 'hyper' ? 236 : variant === 'sunset' ? 212 : 234
+
+  for (let y = 0; y < h; y++) {
+    const v = y / (h - 1)
+    // Emerges cleanly from inside the palm canopy and terminates right at the roadside tarmac
+    const vIn = smoothstep01(v / 0.1)
+    const vOut = Math.pow(smoothstep01((1 - v) / 0.22), 0.9) * lerp(1, 0.58, v)
+    const vFade = vIn * vOut
+    // Crisp tight sunbeam fanning gently from the canopy gap down to the verge
+    const halfW = lerp(0.18, 0.42, v)
+    for (let x = 0; x < w; x++) {
+      const u = (x / (w - 1) - 0.5) / halfW
+      if (Math.abs(u) >= 1.25) continue
+
+      // 1. Primary sharp-edged trapezoidal sunbeam shaft
+      const mainEdge = smoothstep01((0.36 - Math.abs(u + 0.18)) / 0.075)
+      const mainCore = Math.exp(-Math.pow((u + 0.18) / 0.16, 2))
+      const mainBeam = mainEdge * (0.64 + 0.36 * mainCore)
+
+      // 2. Razor-clean parallel sliver ray separated by a crisp frond gap
+      const sliverEdge = smoothstep01((0.14 - Math.abs(u - 0.46)) / 0.055)
+      const sliverBeam = sliverEdge * 0.72
+
+      // 3. Subtle outer volumetric aura so the crisp rays sit naturally in the air
+      const aura = Math.exp(-u * u * 4.2) * 0.22
+
+      const beam = clamp(Math.max(mainBeam, sliverBeam) + aura * (1 - mainEdge * 0.5), 0, 1)
+      const a = clamp(vFade * beam, 0, 1)
+      if (a <= 0.002) continue
+
+      // Hot white-gold inner core transitioning to golden/synthwave outer beam
+      const hot = clamp(mainEdge * mainCore * 0.85 + sliverEdge * 0.45, 0, 1)
+      const idx = (y * w + x) * 4
+      d[idx] = Math.round(lerp(edgeR, coreR, hot))
+      d[idx + 1] = Math.round(lerp(edgeG, coreG, hot))
+      d[idx + 2] = Math.round(lerp(edgeB, coreB, hot))
+      d[idx + 3] = Math.round(a * 255)
+    }
+  }
+  g.putImageData(img, 0, 0)
+  if (variant === 'day') dayShaftCanvas = c
+  else if (variant === 'sunset') sunsetShaftCanvas = c
+  else hyperShaftCanvas = c
+  return c
+}
+
+/** Crisp angled dual-stripe tarmac sun-band where a light shaft slices across the asphalt */
+function getRoadSunPoolSprite(): HTMLCanvasElement {
+  if (roadSunPoolCanvas) return roadSunPoolCanvas
+  const w = 160
+  const h = 36
+  const c = document.createElement('canvas')
+  c.width = w
+  c.height = h
+  const g = c.getContext('2d')!
+
+  // Primary crisp golden road band
+  const g1 = g.createLinearGradient(0, 0, w, 0)
+  g1.addColorStop(0, 'rgba(255, 224, 148, 0)')
+  g1.addColorStop(0.16, 'rgba(255, 240, 188, 0.72)')
+  g1.addColorStop(0.42, 'rgba(255, 252, 228, 0.94)')
+  g1.addColorStop(0.58, 'rgba(255, 232, 168, 0.55)')
+  g1.addColorStop(0.66, 'rgba(255, 224, 148, 0.06)')
+  g1.addColorStop(0.74, 'rgba(255, 248, 214, 0.75)')
+  g1.addColorStop(0.84, 'rgba(255, 236, 176, 0.58)')
+  g1.addColorStop(1, 'rgba(255, 224, 148, 0)')
+  g.fillStyle = g1
+  g.beginPath()
+  g.moveTo(16, h * 0.18)
+  g.lineTo(w - 4, h * 0.18)
+  g.lineTo(w - 18, h * 0.84)
+  g.lineTo(2, h * 0.84)
+  g.closePath()
+  g.fill()
+
+  // Soft vertical edge feather so the band sits cleanly on the asphalt
+  g.globalCompositeOperation = 'destination-in'
+  const vg = g.createLinearGradient(0, 0, 0, h)
+  vg.addColorStop(0, 'rgba(255,255,255,0)')
+  vg.addColorStop(0.26, 'rgba(255,255,255,1)')
+  vg.addColorStop(0.74, 'rgba(255,255,255,1)')
+  vg.addColorStop(1, 'rgba(255,255,255,0)')
+  g.fillStyle = vg
+  g.fillRect(0, 0, w, h)
+  roadSunPoolCanvas = c
+  return c
+}
+
+/** Crisp horizontal anamorphic sun-glint star sprite for Stage 1 shaft blast-throughs */
+function getSunGlintSprite(): HTMLCanvasElement {
+  if (sunGlintCanvas) return sunGlintCanvas
+  const w = 256
+  const h = 96
+  const c = document.createElement('canvas')
+  c.width = w
+  c.height = h
+  const g = c.getContext('2d')!
+  const cx = w / 2
+  const cy = h / 2
+
+  // Razor-thin horizontal arcade anamorphic streak
+  const streak = g.createLinearGradient(0, cy, w, cy)
+  streak.addColorStop(0, 'rgba(255, 220, 150, 0)')
+  streak.addColorStop(0.32, 'rgba(255, 236, 186, 0.35)')
+  streak.addColorStop(0.5, 'rgba(255, 255, 245, 0.95)')
+  streak.addColorStop(0.68, 'rgba(255, 236, 186, 0.35)')
+  streak.addColorStop(1, 'rgba(255, 220, 150, 0)')
+  g.fillStyle = streak
+  g.fillRect(0, cy - 2, w, 4)
+
+  // Warm central sun-glint bloom dot
+  const orb = g.createRadialGradient(cx, cy, 1, cx, cy, h * 0.48)
+  orb.addColorStop(0, 'rgba(255, 255, 245, 0.95)')
+  orb.addColorStop(0.25, 'rgba(255, 236, 180, 0.48)')
+  orb.addColorStop(0.6, 'rgba(255, 198, 120, 0.12)')
+  orb.addColorStop(1, 'rgba(255, 180, 100, 0)')
+  g.fillStyle = orb
+  g.fillRect(cx - h * 0.5, 0, h, h)
+
+  sunGlintCanvas = c
+  return c
+}
+
+/** Cached soft-feathered golden-white specular slash for sweeping across the car */
+function getCarSheenSprite(): HTMLCanvasElement {
+  if (carSheenCanvas) return carSheenCanvas
+  const w = 64
+  const h = 128
+  const c = document.createElement('canvas')
+  c.width = w
+  c.height = h
+  const g = c.getContext('2d')!
+  const grad = g.createLinearGradient(0, 0, w, 0)
+  grad.addColorStop(0, 'rgba(255, 232, 168, 0)')
+  grad.addColorStop(0.32, 'rgba(255, 244, 206, 0.45)')
+  grad.addColorStop(0.5, 'rgba(255, 255, 244, 1)')
+  grad.addColorStop(0.68, 'rgba(255, 244, 206, 0.45)')
+  grad.addColorStop(1, 'rgba(255, 232, 168, 0)')
+  g.fillStyle = grad
+  g.fillRect(0, 0, w, h)
+  g.globalCompositeOperation = 'destination-in'
+  const vg = g.createLinearGradient(0, 0, 0, h)
+  vg.addColorStop(0, 'rgba(255,255,255,0)')
+  vg.addColorStop(0.24, 'rgba(255,255,255,1)')
+  vg.addColorStop(0.76, 'rgba(255,255,255,1)')
+  vg.addColorStop(1, 'rgba(255,255,255,0)')
+  g.fillStyle = vg
+  g.fillRect(0, 0, w, h)
+  carSheenCanvas = c
+  return c
+}
+
+/**
+ * Sporadic, crisp, beat-reactive arcade light shafts slicing diagonally between Stage 1
+ * coastal palms across the road. Grouped into dramatic 1–3 shaft pockets separated by open
+ * stretches, with unified sun-side alignment and pass-through flash triggers.
+ */
+function renderTreeLightShaft(
+  ctx: DrawContext,
+  seg: RoadSegment,
+  segN: number,
+  offset: number,
+  spriteX: number,
+  spriteY: number,
+  destW: number,
+  destH: number,
+  clip: number,
+  visibleRatio: number,
+  state: GameState,
+  atmosphere: Atmosphere,
+): void {
+  if (!STAGE_ONE_SHAFT_ZONES.has(seg.zoneName)) return
+  if (Math.abs(offset) > 2.35 || destH < 20 || visibleRatio < 0.45) return
+
+  // Fades cleanly at night or during heavy rain
+  const sunVis =
+    smoothstep01((atmosphere.sunAltitude + 0.1) / 0.35) *
+    (1 - 0.85 * weather.wet) *
+    (1 - nightLevel * 0.92)
+  if (sunVis <= 0.02) return
+
+  // Sporadic block/cluster gating: dramatic 2–3 palm pockets separated by clean road stretches
+  const BLOCK_LEN = 48
+  const block = Math.floor(seg.index / BLOCK_LEN)
+  const local = seg.index - block * BLOCK_LEN
+  // Guarantee an iconic opening sunbeam pocket right after the start line, then sporadic bursts
+  const isWelcomePocket = block === 1 && seg.zoneName === 'OCEAN DRIVE'
+  const blockChance = seg.zoneName === 'PALM CANOPY' ? 0.46 : 0.34
+  if (!isWelcomePocket && hash01(block * 19.37 + 3.1) >= blockChance) return
+
+  const winStart = isWelcomePocket ? 6 : 6 + Math.floor(hash01(block * 7.3 + 1.9) * 16)
+  const winLen = seg.zoneName === 'OCEAN DRIVE' ? 23 : 17
+  if (local < winStart || local > winStart + winLen) return
+
+  // Unified sun direction per pocket so shafts slice in crisp parallel diagonals (no X-clutter)
+  const side = Math.sign(offset) || 1
+  const pocketSide =
+    seg.zoneName === 'PALM CANOPY'
+      ? hash01(block * 11.3 + 1.7) < 0.72
+        ? 1
+        : -1
+      : 1
+  if (side !== pocketSide) return
+
+  // Beat-reactive arcade flare & Super Mode boost
+  const boost = superBoost(state)
+  const beatFlare = 1 + 0.48 * state.beatPulse + 0.24 * state.barPulse + 0.22 * boost
+  const sunsetMix = smoothstep01((0.55 - atmosphere.sunAltitude) / 0.45)
+
+  // Trigger subtle roadside glint as you rip past an active shaft pocket
+  const camZ = seg.p1.camera.z
+  if (camZ > PLAYER_Z * 0.58 && camZ < PLAYER_Z * 1.48) {
+    const passWeight =
+      clamp(1 - Math.abs(camZ - PLAYER_Z * 1.0) / (PLAYER_Z * 0.48), 0, 1) *
+      sunVis *
+      Math.min(1.25, beatFlare)
+    if (passWeight > frameShaftPass) {
+      frameShaftPass = passWeight
+      frameShaftSide = side
+    }
+  }
+
+  const farFade = smoothstep01((DRAW_DISTANCE * 0.74 - segN) / 26)
+  const nearFade = smoothstep01((camZ - PLAYER_Z * 0.56) / (PLAYER_Z * 0.95))
+  const zoneStrength = seg.zoneName === 'PALM CANOPY' ? 0.43 : 0.37
+  const alpha = clamp(
+    sunVis * farFade * nearFade * visibleRatio * sceneryAlpha * zoneStrength * beatFlare,
+    0,
+    0.68,
+  )
+  if (alpha < 0.014) return
+
+  const h2 = hash01(seg.index * 7.1 + offset * 3.3)
+  const h3 = hash01(seg.index * 3.9 + offset * 9.1)
+
+  // Anchor strictly INSIDE the palm canopy (never poking up into the open sky above the tree)
+  // and sweep smoothly inward toward the car as the tree approaches and whips past
+  const topX = spriteX - side * destW * (0.04 + h3 * 0.08)
+  const topY = spriteY - destH * (0.7 + h2 * 0.12)
+  const groundY = Math.min(spriteY, clip)
+  const verticalDrop = groundY - topY
+  if (verticalDrop < 10) return
+
+  // Perspective sweep: ~35° down the road, opening smoothly to ~48° pointing toward the car as you pass
+  const proximity = smoothstep01(1 - (camZ - PLAYER_Z) / (PLAYER_Z * 8.5))
+  const absAngle = lerp(0.58, 0.84, proximity) + h2 * 0.06
+  const angle = side * absAngle
+  const shaftLen = (verticalDrop / Math.cos(absAngle)) * 1.04
+  const shaftW = destW * (0.34 + h2 * 0.13)
+
+  const variant: 'day' | 'sunset' | 'hyper' =
+    boost > 0.25 && state.beatCount % 2 === 1
+      ? 'hyper'
+      : sunsetMix > 0.48
+        ? 'sunset'
+        : 'day'
+  const shaftImg = getLightShaftSprite(variant)
+  const poolImg = getRoadSunPoolSprite()
+  const emissive = clamp(0.22 + 0.24 * state.beatPulse + 0.14 * boost, 0.16, 0.62)
+
+  ctx.save()
+  ctx.globalCompositeOperation = 'lighter'
+  ;(ctx as Partial<GpuContext>).setEmissive?.(emissive)
+
+  // 1. Crisp diagonal shaft emerging out from behind the tree canopy onto the side of the road
+  ctx.globalAlpha = alpha
+  ctx.translate(topX, topY)
+  ctx.rotate(angle)
+  ctx.drawImage(shaftImg, -shaftW * 0.5, 0, shaftW, shaftLen)
+  ctx.restore()
+
+  // 2. Subtle sunlit highlight right along the verge / outer lane where the shaft meets the ground
+  if (spriteY <= clip + 2) {
+    const landX = topX - Math.sin(angle) * shaftLen * 0.94
+    const poolW = shaftW * 0.82
+    const poolH = Math.max(3, shaftW * 0.15)
+    ctx.save()
+    ctx.globalCompositeOperation = 'lighter'
+    ;(ctx as Partial<GpuContext>).setEmissive?.(emissive * 0.5)
+    ctx.globalAlpha = clamp(alpha * 0.28, 0, 0.26)
+    ctx.translate(landX, spriteY)
+    if (side < 0) ctx.scale(-1, 1)
+    ctx.drawImage(poolImg, -poolW * 0.5, -poolH * 0.55, poolW, poolH)
+    ctx.restore()
+  }
+
+  ctx.globalAlpha = 1
+  ctx.globalCompositeOperation = 'source-over'
+  ;(ctx as Partial<GpuContext>).setEmissive?.(true)
+}
+
+/**
+ * Gamified roadside blast-through payoff when passing a Stage 1 tree light shaft:
+ * draws a crisp tree-side edge sun-glint plus a fleeting golden sheen across the Ferrari
+ * whenever you hug the sunlit outer lane beside the palms.
+ */
+function renderShaftPassFlash(ctx: DrawContext, state: GameState): void {
+  const dt = clamp(state.time - lastShaftFlashTime, 0, 0.05)
+  lastShaftFlashTime = state.time
+
+  if (frameShaftPass > shaftFlashLevel) {
+    shaftFlashLevel = lerp(shaftFlashLevel, frameShaftPass, 0.58)
+    shaftFlashPhase = 0
+  } else {
+    shaftFlashLevel = Math.max(0, shaftFlashLevel - dt * 6.2)
+    shaftFlashPhase = Math.min(1, shaftFlashPhase + dt * 6.2)
+  }
+
+  if (shaftFlashLevel < 0.015) return
+
+  const intensity = clamp(shaftFlashLevel, 0, 1)
+  const side = frameShaftSide
+  const glint = getSunGlintSprite()
+
+  ctx.save()
+  ctx.globalCompositeOperation = 'lighter'
+  ;(ctx as Partial<GpuContext>).setEmissive?.(0.32 + 0.22 * intensity)
+
+  // 1. Crisp anamorphic glint tucked right at canopy height on the tree side of the screen
+  const gx = side > 0 ? SCREEN_WIDTH * 0.93 : SCREEN_WIDTH * 0.07
+  const gy = SCREEN_HEIGHT * 0.36
+  const gw = 190 + intensity * 110
+  const gh = 68 + intensity * 30
+  ctx.globalAlpha = intensity * 0.33
+  ctx.drawImage(glint, gx - gw * 0.5, gy - gh * 0.5, gw, gh)
+
+  // 2. Fleeting sunlit sheen across the Ferrari when hugging the sunlit side of the road
+  const edgeProximity = smoothstep01((state.playerX * side - 0.05) / 0.85)
+  if (edgeProximity > 0.04) {
+    const place = playerCarPlacement(
+      state.visualYaw,
+      state.driftDepth,
+      CAR_CANVAS_WIDTH,
+      CAR_CANVAS_HEIGHT,
+    )
+    const carCx = place.x + place.w * 0.5
+    const carCy = place.groundY + place.h * 0.46
+    const sweep = (shaftFlashPhase - 0.5) * side * place.w * 0.65
+    const sheen = getCarSheenSprite()
+    ctx.save()
+    ctx.translate(carCx + sweep, carCy)
+    ctx.rotate(side * 0.72)
+    const sheenW = place.w * 0.3
+    const sheenH = place.h * 0.88
+    ctx.globalAlpha = intensity * edgeProximity * 0.3
+    ctx.drawImage(sheen, -sheenW * 0.5, -sheenH * 0.5, sheenW, sheenH)
+    ctx.restore()
+  }
+
+  ctx.restore()
+  ctx.globalAlpha = 1
+  ctx.globalCompositeOperation = 'source-over'
+  ;(ctx as Partial<GpuContext>).setEmissive?.(true)
+}
+
 function renderSegmentSprites(
   ctx: DrawContext,
   seg: RoadSegment,
   sprites: SpriteAtlas,
   state: GameState,
   coastRow: number,
+  atmosphere: Atmosphere,
+  segN: number,
 ): void {
   const scale = seg.p1.screen.scale
   if (scale <= 0) return
@@ -2367,6 +2773,25 @@ function renderSegmentSprites(
     const visibleSrcH = spriteCanvas.height * (visibleDestH / destH)
 
     if (item.kind === 'streetLight' && nightLevel > 0.05) renderLightPool(ctx, seg, item.offset)
+
+    // Draw tree light shafts right behind the tree sprite so palm fronds & trunks naturally
+    // silhouette the shaft origin and light only emerges out from the trees onto the roadside
+    if (isTree && !seg.fork) {
+      renderTreeLightShaft(
+        ctx,
+        seg,
+        segN,
+        item.offset,
+        spriteX,
+        spriteY,
+        destW,
+        destH,
+        clip,
+        visibleDestH / destH,
+        state,
+        atmosphere,
+      )
+    }
 
     ctx.globalAlpha = sceneryAlpha
     if (coastRow >= 0) drawCoastSprite(ctx, spriteCanvas, coastRow, destX, destY, destW, destH)
