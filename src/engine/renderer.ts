@@ -3517,12 +3517,12 @@ function renderParticles(
 
     const progress = p.life / p.maxLife
     if (p.kind === 'smoke') {
-      // Volumetric OutRun 2 cloud puff: emerges smoothly at the tyre, rises & billows wide behind the car
-      const fadeIn = Math.min(1, progress / 0.12)
-      const fadeOut = Math.pow(clamp(1 - progress, 0, 1), 1.35)
-      ctx.globalAlpha = fadeIn * fadeOut * 0.68
-      const w = Math.max(10, p.size * 1.12)
-      const h = Math.max(10, p.size)
+      // Airy rising OutRun 2 tyre smoke: emerges softly at the tyre, curls up and expands behind the car
+      const fadeIn = Math.min(1, progress / 0.14)
+      const fadeOut = Math.pow(clamp(1 - progress, 0, 1), 1.5)
+      ctx.globalAlpha = fadeIn * fadeOut * 0.36
+      const w = Math.max(8, p.size * 1.12)
+      const h = Math.max(8, p.size)
       const img = p.color === '#ffe0f1' ? pinkPuff : puff
       // Gentle curl & horizontal mirror variety while keeping sunlit crown on top and shaded belly underneath
       const seed = (p.maxLife * 31.7) % 1

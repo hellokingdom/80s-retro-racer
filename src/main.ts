@@ -2650,34 +2650,31 @@ function updateDriftEffects(
     }
     const chargeTier = driftLevel(state.driftCharge);
     const slipIntensity = clamp((Math.abs(state.driftAngle) - 0.18) / 0.72, 0.25, 1);
-    const puffsPerWheel = slipIntensity > 0.52 ? 2 : 1;
-    const smokeScale = (0.95 + slipIntensity * 0.45 + state.driftDepth * 0.3) * (1 + chargeTier * 0.06);
+    const smokeScale = 0.72 + slipIntensity * 0.28 + state.driftDepth * 0.16;
     // Trailing wake behind the sideways tail + road curve sweep
-    const tailWakeX = -state.visualYaw * (115 + speedRatio * 95);
-    const smokeSweepX = -state.lateralVelocity * 34 - roadCurve * speedRatio * 24;
+    const tailWakeX = -state.visualYaw * (105 + speedRatio * 85);
+    const smokeSweepX = -state.lateralVelocity * 32 - roadCurve * speedRatio * 22;
     for (const [wx, wy, weight, isRear] of wheelCoords) {
-      for (let p = 0; p < puffsPerWheel; p++) {
-        if (Math.random() < (0.82 + slipIntensity * 0.18) * weight) {
-          const outward = (wx - cx) * 0.45;
-          state.particles.push({
-            x: wx - state.visualYaw * (isRear ? 8 : 2) + (Math.random() - 0.5) * 14,
-            y: wy + (isRear ? 4 : 2) + (Math.random() - 0.5) * 6,
-            vx: tailWakeX + outward + smokeSweepX * 0.65 + (Math.random() - 0.5) * 48,
-            // Pulls slightly behind the tyre first, then upward buoyancy lifts it into rising clouds
-            vy: (isRear ? 26 : 10) + Math.random() * 34,
-            size: (20 + Math.random() * 12) * smokeScale * weight,
-            life: 0,
-            maxLife: 0.62 + Math.random() * 0.28 + state.driftDepth * 0.12,
-            kind: 'smoke',
-            color:
-              chargeTier >= 3 && Math.random() < 0.18
-                ? '#ffe0f1'
-                : Math.random() > 0.4
-                  ? '#f2f1f8'
-                  : '#cfd0dc',
-            front: isRear,
-          });
-        }
+      if (Math.random() < (0.36 + slipIntensity * 0.24) * weight) {
+        const outward = (wx - cx) * 0.4;
+        state.particles.push({
+          x: wx - state.visualYaw * (isRear ? 8 : 2) + (Math.random() - 0.5) * 10,
+          y: wy + (isRear ? 4 : 2) + (Math.random() - 0.5) * 5,
+          vx: tailWakeX + outward + smokeSweepX * 0.65 + (Math.random() - 0.5) * 42,
+          // Pulls slightly behind the tyre first, then upward buoyancy lifts it into rising clouds
+          vy: (isRear ? 22 : 8) + Math.random() * 26,
+          size: (11 + Math.random() * 7) * smokeScale * weight,
+          life: 0,
+          maxLife: 0.44 + Math.random() * 0.22 + state.driftDepth * 0.08,
+          kind: 'smoke',
+          color:
+            chargeTier >= 3 && Math.random() < 0.18
+              ? '#ffe0f1'
+              : Math.random() > 0.4
+                ? '#f2f1f8'
+                : '#cfd0dc',
+          front: isRear,
+        });
       }
     }
 
@@ -2771,9 +2768,9 @@ function updateDriftEffects(
     if (p.kind === 'spark') {
       p.vy += 340 * dt;
     } else if (p.kind === 'smoke') {
-      // Billow upward into the air and expand dramatically larger as the plume trails behind the car
-      p.vy = Math.max(p.vy - 175 * dt, -110);
-      p.size += dt * (52 + Math.min(115, p.size * 1.35));
+      // Gently rise and expand as the wispy smoke trails behind the car
+      p.vy = Math.max(p.vy - 135 * dt, -85);
+      p.size += dt * (28 + Math.min(58, p.size * 0.95));
       p.vx *= Math.exp(-0.9 * dt);
     } else {
       p.size += dt * 14;
