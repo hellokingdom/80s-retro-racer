@@ -1750,10 +1750,12 @@ function stepSimulation(
       state.driftPeakThrottle = throttle;
       state.driftCenterCoastTime = 0;
       state.brakeTapAge = 99;
-      // OutRun 2 weight-transfer snap: whip the Ferrari straight into a bold ~42–45° drift on tap!
+      // OutRun 2 weight-transfer snap: whip the Ferrari straight into a bold ~42–45° drift right in your lane!
       state.driftDepth = Math.max(state.driftDepth, 0.42);
-      state.driftAngle = dir * Math.max(Math.abs(state.driftAngle), 0.92);
-      state.visualYawVel = dir * 15.0;
+      state.driftAngle = dir * Math.max(Math.abs(state.driftAngle), 0.90);
+      state.visualYawVel = dir * 14.5;
+      // Bleed entry steering velocity so kicking into a drift from the centre lane doesn't yank you off-line
+      state.lateralVelocity *= 0.35;
     }
   } else {
     state.driftAge += dt;
@@ -1835,7 +1837,7 @@ function stepSimulation(
         state.driftByBrake &&
         !state.brakeExitArmed &&
         !brakeTap &&
-        oppSteer >= 0.55 &&
+        oppSteer >= 0.45 &&
         Math.abs(state.driftAngle) <= DRIFT_CATCH_ANGLE;
 
       const held = !throttleStraighten && (state.driftByBrake ? !(brakeBreakOut || tyreCatch) : wantsDrift);
@@ -1896,12 +1898,14 @@ function stepSimulation(
         state.driftPeakThrottle = 0;
         state.driftCenterCoastTime = 0;
         state.brakeTapAge = 99;
-        if (throttleStraighten) {
+        if (throttleStraighten || tyreCatch) {
           // Crisp snap back straight: kill lingering sideways slide and pull the chassis squarely back to centre
-          state.lateralVelocity *= 0.22;
-          state.driftAngle *= 0.25;
+          state.lateralVelocity *= throttleStraighten ? 0.22 : 0.45;
+          state.driftAngle *= throttleStraighten ? 0.25 : 0.4;
           state.driftDepth *= 0.35;
-          state.visualYawVel = -prevDir * Math.max(5.0, Math.abs(state.visualYaw) * 11);
+          if (throttleStraighten) {
+            state.visualYawVel = -prevDir * Math.max(5.0, Math.abs(state.visualYaw) * 11);
+          }
         }
       }
     }
@@ -1911,23 +1915,22 @@ function stepSimulation(
   const intoDrift = state.driftDir !== 0 ? clamp(state.steerAmount * state.driftDir, -1, 1) : 0;
   const curveMatch = driftCurveMatch(currentSegment.curve, state.driftDir);
   if (state.driftDir !== 0) {
-    // Curve alignment: matching bend helps keep the tail out; straights / opposite bends let counter-steer catch faster
-    const curveSupport = clamp((currentSegment.curve * state.driftDir - 0.6) / 2.2, 0, 1);
-    const strongCounter = intoDrift < -0.55;
+    const countering = intoDrift < -0.15;
+    const strongCounter = intoDrift < -0.45;
 
-    // Deeper skid the longer you hold it; strong counter-steer glides the car back forward toward grip
+    // Deeper skid the longer you hold it; counter-steering smoothly pulls the car back forward toward grip
     const depthRate = strongCounter
-      ? -(0.85 + (1 - curveSupport) * 0.55)
-      : intoDrift >= -0.2
-        ? 0.48 + Math.max(0, intoDrift) * 0.4 + curveMatch * 0.22
-        : -0.3;
+      ? -(1.3 + Math.max(0, -intoDrift - 0.45) * 0.9)
+      : countering
+        ? -0.55
+        : 0.48 + Math.max(0, intoDrift) * 0.4 + curveMatch * 0.22;
     state.driftDepth = clamp(state.driftDepth + depthRate * dt, 0, 1);
 
     const targetDriftAngle = state.driftDir * driftTargetAngle(intoDrift, state.driftDepth);
-    // Curve-aware unwind speed: quick catch when exiting onto a straight, forgiving inside a sharp bend
+    // Counter-steering briskly unwinds the Ferrari's nose back toward 0° so angle always matches tyre grip
     const angleRate =
-      strongCounter && Math.abs(targetDriftAngle) < Math.abs(state.driftAngle)
-        ? 4.6 - curveSupport * 2.2
+      countering && Math.abs(targetDriftAngle) < Math.abs(state.driftAngle)
+        ? 8.5 + Math.max(0, -intoDrift - 0.2) * 5.0
         : 9.5;
     state.driftAngle += (targetDriftAngle - state.driftAngle) * Math.min(1, dt * angleRate);
 
@@ -2073,8 +2076,18 @@ function stepSimulation(
 
   let targetLatVel: number;
   if (state.driftDir !== 0) {
-    // The line follows the angle: deeper cuts in, counter-steer nudges wide smoothly on the fly
-    targetLatVel = state.driftDir * driftLine(intoDrift) * STEER_SPEED * DRIFT_STEER_MULT * activeSpeedFactor;
+    const baseDriftLat = state.driftDir * driftLine(intoDrift) * STEER_SPEED * DRIFT_STEER_MULT * activeSpeedFactor;
+    if (intoDrift >= 0) {
+      // Ease inward tuck over the first ~0.24s so initiating a drift holds your lane instead of yanking you off-line
+      const entryT = clamp(state.driftAge / 0.24, 0, 1);
+      const entryEase = 0.28 + 0.72 * (entryT * entryT * (3 - 2 * entryT));
+      targetLatVel = baseDriftLat * entryEase;
+    } else {
+      // While steeply rotated, counter-steering unwinds the nose first instead of crab-sliding against the tyres;
+      // outward movement opens up smoothly as the nose straightens toward 0°!
+      const straightness = clamp(1 - (Math.abs(state.driftAngle) - 0.25) / 0.75, 0.22, 1.0);
+      targetLatVel = baseDriftLat * straightness;
+    }
   } else {
     // Stiff high-speed grip handling on tighter bends makes kicking into a drift feel natural & rewarding
     targetLatVel =

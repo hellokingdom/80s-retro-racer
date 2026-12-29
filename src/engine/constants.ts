@@ -100,8 +100,8 @@ export const DRIFT_BRAKE_BREAKOUT_MAX = 0.24;
 export const DRIFT_NEUTRAL_ANGLE = 0.78;
 export const DRIFT_MAX_ANGLE = 1.0;
 export const DRIFT_MIN_ANGLE = 0.1;
-/** Slip angle below which committed counter-steering causes the rear tyres to catch / hook up into grip */
-export const DRIFT_CATCH_ANGLE = 0.24;
+/** Slip angle below which counter-steering causes the rear tyres to cleanly hook back up into grip */
+export const DRIFT_CATCH_ANGLE = 0.28;
 /** Steering deadband around centre where easing off the throttle snaps the car straight out of a skid */
 export const DRIFT_STRAIGHTEN_STEER = 0.18;
 /** Throttle ceiling (0..1) below which a centred stick snaps out of a drift (e.g. lifting RT a little) */
@@ -112,14 +112,14 @@ export const DRIFT_STRAIGHTEN_DROP = 0.14;
 export const DRIFT_COAST_STRAIGHTEN_TIME = 0.16;
 /** Brief brake tap duration (seconds) treated as a light weight-transfer kick rather than heavy braking */
 export const DRIFT_BRAKE_KICK_TIME = 0.18;
-/** Ridge Racer / OutRun 2 natural carving bias: even with stick centred, the car carves smoothly in the direction its nose points */
-export const DRIFT_CARVE_BIAS = 0.22;
-const DRIFT_INWARD_GAIN = 0.86;
-const DRIFT_COUNTER_GAIN = 0.82;
+/** Neutral drift holds your current lane (0 lateral bias) instead of yanking you into the inside ditch */
+export const DRIFT_CARVE_BIAS = 0;
+const DRIFT_INWARD_GAIN = 0.62;
+const DRIFT_COUNTER_GAIN = 0.42;
 /** Sideways speed scale inside a drift, as a multiple of STEER_SPEED */
-export const DRIFT_STEER_MULT = 1.32;
-/** Baseline centrifugal multiplier during a drift (drops even lower when matching a real curve) */
-export const DRIFT_CENTRIFUGAL_MULT = 0.18;
+export const DRIFT_STEER_MULT = 1.0;
+/** Baseline centrifugal multiplier during a drift (drops to 0 when matching a real curve so you hold your lane) */
+export const DRIFT_CENTRIFUGAL_MULT = 0.12;
 /** Sharp-curve threshold above which gripping cars stiffen and understeer wide unless you brake or drift */
 export const GRIP_UNDERSTEER_CURVE = 1.4;
 /** Speed scrubbed at deep inward lock on straights (matching a curve sheds drag cleanly!) */
@@ -151,9 +151,9 @@ export function driftCurveMatch(curve: number, driftDir: -1 | 0 | 1): number {
   return Math.min(1, Math.max(0, (curve * driftDir - 0.3) / 1.7));
 }
 
-/** Centrifugal multiplier while drifting: drops from 0.18 down to 0.04 when carving a matching bend */
+/** Centrifugal multiplier while drifting: drops from 0.12 cleanly to 0 when carving a matching bend */
 export function driftCentrifugalMult(curve: number, driftDir: -1 | 0 | 1): number {
-  return DRIFT_CENTRIFUGAL_MULT - driftCurveMatch(curve, driftDir) * 0.14;
+  return DRIFT_CENTRIFUGAL_MULT * (1 - driftCurveMatch(curve, driftDir));
 }
 /**
  * Charge per second (peaks in the 70-95% slip sweet spot).
@@ -168,11 +168,10 @@ export const DRIFT_GROOVE = [4, 8, 14] as const;
 export const PERFECT_BOOST_WINDOW = 0.125;
 
 /**
- * Ridge Racer carving arc for steering input into the drift (-1 full counter .. +1 full lock in):
- * - 0 (centred): carves gently in the drift direction (+DRIFT_CARVE_BIAS) following the nose.
- * - +1 (lock in): tight hairpin bite (+0.98).
- * - -0.25 (light counter): cancels the carve to hold straight / widen gently without ending the drift.
- * - -1 (full counter): widens smoothly (-0.54) while unwinding the tail toward tyre hook-up.
+ * Lane-preserving arcade drift line for steering input into the drift (-1 full counter .. +1 full lock in):
+ * - 0 (centred): holds your current lane smoothly (0 bias) while the drift cancels the curve's outward push.
+ * - +1 (steer in): smoothly tucks toward the inside apex (+0.62) without yanking you across lanes on entry.
+ * - -1 (counter-steer): gently opens your line (-0.42, gated by straightness) while unwinding the nose to 0°.
  */
 export function driftLine(intoDrift: number): number {
   return intoDrift >= 0
