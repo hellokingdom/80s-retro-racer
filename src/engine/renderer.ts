@@ -210,7 +210,7 @@ export function renderFrame(
   const speedNorm = clamp(state.speed / MAX_SPEED, 0, 1.25)
   const fovBoost =
     Math.pow(clamp((speedNorm - 0.32) / 0.68, 0, 1), 1.35) * 0.16 +
-    (state.boostTimer > 0 ? 0.09 : 0) +
+    clamp(state.boostTimer / 0.25, 0, 1) * 0.09 +
     clamp((speedNorm - 1.0) * 0.25, 0, 0.06)
   const liveCameraDepth = CAMERA_DEPTH / (1 + fovBoost)
   const camX = (state.playerX + cameraLateral) * ROAD_HALF_WIDTH
@@ -2663,13 +2663,17 @@ function renderRoadDeckOnly(
     const srcY = Math.min(spriteH - 1, Math.floor(t * spriteH))
     const splitPx = seg.fork * FORK_SEPARATION * halfRoadW
 
+    // Sample the vertical midpoint of row `srcY` (0.25..0.75) so linear filtering never
+    // bleeds across row borders or into the 1px transparent gutter on the packed sprite page
+    const sliceY = srcY + 0.25
+    const sliceH = 0.5
     if (splitPx < 1) {
       ctx.drawImage(
         roadSprite,
         0,
-        srcY,
+        sliceY,
         spriteW,
-        1,
+        sliceH,
         centerX - destHalfW,
         y,
         destHalfW * 2,
@@ -2680,9 +2684,9 @@ function renderRoadDeckOnly(
         ctx.drawImage(
           roadSprite,
           0,
-          srcY,
+          sliceY,
           spriteW,
-          1,
+          sliceH,
           centerX + dir * splitPx - destHalfW,
           y,
           destHalfW * 2,
@@ -2695,9 +2699,9 @@ function renderRoadDeckOnly(
         ctx.drawImage(
           roadSprite,
           spriteW / 2 - coreSrcHalf,
-          srcY,
+          sliceY,
           coreSrcHalf * 2,
-          1,
+          sliceH,
           centerX + dir * splitPx - halfRoadW * ASPHALT_RATIO,
           y,
           halfRoadW * ASPHALT_RATIO * 2,
@@ -2807,7 +2811,7 @@ function renderAltRoadSegment(
     const srcY = Math.min(spriteH - 1, Math.floor(t * spriteH))
     const srcX = ((clipX0 - rx0) / rawW) * spriteW
     const srcW = (drawW / rawW) * spriteW
-    ctx.drawImage(roadSprite, srcX, srcY, srcW, 1, clipX0, y, drawW, 1)
+    ctx.drawImage(roadSprite, srcX, srcY + 0.25, srcW, 0.5, clipX0, y, drawW, 1)
     if (wear) drawWearRow(ctx, wear, seg, t, centerX, halfRoadW, y, clipX0, clipX1)
   }
 }

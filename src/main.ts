@@ -2202,27 +2202,11 @@ function stepSimulation(
     }
   }
 
-  // Subtle OutRun 2 horizon roll leaning into deep skids + forward zoom punch on turbo exit / burnout
-  const targetRoll =
-    state.phase === 'racing' && !crashed
-      ? clamp(-state.visualYaw * (0.02 + state.driftDepth * 0.03), -0.052, 0.052)
-      : burnout.active
-        ? clamp(-burnout.yaw * 0.018, -0.02, 0.02)
-        : 0;
-  state.cameraRoll += (targetRoll - state.cameraRoll) * Math.min(1, dt * (state.driftDir !== 0 ? 6.5 : 9.5));
-  if (Math.abs(state.cameraRoll) < 0.0005 && targetRoll === 0) state.cameraRoll = 0;
-
-  const boostPunch =
-    state.boostTimer > 0 ? 0.044 * clamp(state.boostTimer / Math.max(0.1, state.boostDuration), 0, 1) : 0;
-  const perfectPunch =
-    state.perfectBoostAge < 0.55 ? 0.048 * Math.pow(1 - state.perfectBoostAge / 0.55, 1.4) : 0;
-  const launchPunch =
-    state.phase === 'racing' && state.raceTime < 0.45 ? 0.032 * (1 - state.raceTime / 0.45) : 0;
-  const speedCruiseZoom = clamp((activeSpeedFactor - 0.55) * 0.045, 0, 0.028);
-  const targetZoom = burnout.active
-    ? 1 + 0.055 * (1 - burnout.t)
-    : 1 + speedCruiseZoom + boostPunch + perfectPunch + launchPunch - state.driftDepth * 0.012;
-  state.cameraZoom += (targetZoom - state.cameraZoom) * Math.min(1, dt * 8.5);
+  // Keep the 3D world locked 1:1 to the native pixel grid at all speeds and boosts
+  // (no 2D canvas zoom/roll resampling that softens pixels or cracks 1px road scanlines;
+  // speed & boost rush comes from crisp 3D perspective FOV widening in renderer.ts).
+  state.cameraRoll = 0;
+  state.cameraZoom = 1;
 
   // --- 6. Parallax Scroll ---
   const curveScroll = currentSegment.curve * activeSpeedFactor * dt * 152;

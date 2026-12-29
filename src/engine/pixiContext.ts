@@ -346,33 +346,22 @@ void main(void) {
     uv.x += wobble * band * uShimmer * 2.2 / uSrcSize.x;
   }
 
-  // Perfect Boost momentary edge distortion & focus corridor centered on the car/road
+  // Perfect Boost momentary outer-edge distortion & focus corridor (keeps centre & road 1:1 sharp)
   float edgeRadius = 0.0;
   float boostEdge = 0.0;
   vec2 boostDir = vec2(0.0);
   if (uBoostWarp > 0.001) {
-    vec2 focus = vec2(0.5, 0.62);
+    vec2 focus = vec2(0.5, 0.6);
     vec2 rel = uv - focus;
     edgeRadius = length(vec2(rel.x * 1.15, rel.y));
-    boostEdge = smoothstep(0.24, 0.66, edgeRadius) * uBoostWarp;
+    boostEdge = smoothstep(0.42, 0.76, edgeRadius) * uBoostWarp;
     boostDir = rel;
-    uv = clamp(uv - rel * (boostEdge * 0.055), 0.001, 0.999);
+    uv = clamp(uv - rel * (boostEdge * 0.016), 0.001, 0.999);
   }
 
-  // Colour fringing, stronger towards the edges (boosted into an RGB speed split on Perfect Boost)
-  vec2 fringe = (uv - 0.5) * uFringe / uSrcSize.x + boostDir * (boostEdge * 0.011);
+  // Colour fringing, stronger towards the edges (crisp outer-edge RGB speed split on Perfect Boost)
+  vec2 fringe = (uv - 0.5) * uFringe / uSrcSize.x + boostDir * (boostEdge * 0.004);
   vec3 col = vec3(scene(uv + fringe).r, scene(uv).g, scene(uv - fringe).b);
-
-  // Radial edge speed blur during Perfect Boost (car & centre road stay razor sharp)
-  if (boostEdge > 0.005) {
-    vec2 stepUv = boostDir * (boostEdge * 0.016);
-    vec3 blur =
-      texture(uScene, clamp(uv - stepUv * 0.5, 0.001, 0.999)).rgb * 0.34 +
-      texture(uScene, clamp(uv - stepUv * 1.1, 0.001, 0.999)).rgb * 0.28 +
-      texture(uScene, clamp(uv - stepUv * 1.8, 0.001, 0.999)).rgb * 0.22 +
-      texture(uScene, clamp(uv - stepUv * 2.6, 0.001, 0.999)).rgb * 0.16;
-    col = mix(col, blur, clamp(boostEdge * 0.72, 0.0, 0.72));
-  }
 
   // Halation: a small blurred copy, mostly of the bright parts, added back on
   vec2 px = 1.5 / uSrcSize;
@@ -413,7 +402,7 @@ void main(void) {
     vec3 neonPurple = vec3(0.64, 0.16, 1.0);
     vec3 neonBlue = vec3(0.14, 0.76, 1.0);
     vec3 edgeTint = mix(neonPurple, neonBlue, wave);
-    col += edgeTint * (boostEdge * 0.56 * pulse) * (1.0 - col * 0.4);
+    col += edgeTint * (boostEdge * 0.62 * pulse) * (1.0 - col * 0.4);
   }
 
   finalColor = vec4(col * inside, 1.0);
