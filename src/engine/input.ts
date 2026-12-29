@@ -48,9 +48,10 @@ export class InputController {
     right: false,
     drift: false,
     steerAxis: 0,
+    throttle: 0,
   };
   /** What the controller is holding down, merged with the keyboard in syncState */
-  private readonly pad = { gas: false, brake: false, left: false, right: false, drift: false };
+  private readonly pad = { gas: false, throttle: 0, brake: false, left: false, right: false, drift: false };
   /** Controller buttons and stick directions held last poll, to spot new presses */
   private padWas: boolean[] = [];
 
@@ -156,7 +157,9 @@ export class InputController {
 
   private syncState(): void {
     const pad = this.pad;
-    this.state.accelerate = this.pressed.has('ArrowUp') || this.pressed.has('KeyW') || pad.gas;
+    const keyGas = this.pressed.has('ArrowUp') || this.pressed.has('KeyW');
+    this.state.accelerate = keyGas || pad.gas;
+    this.state.throttle = keyGas ? 1 : pad.throttle;
     this.state.brake = this.pressed.has('ArrowDown') || this.pressed.has('KeyS') || pad.brake;
     this.state.left = this.pressed.has('ArrowLeft') || this.pressed.has('KeyA') || pad.left;
     this.state.right = this.pressed.has('ArrowRight') || this.pressed.has('KeyD') || pad.right;
@@ -190,8 +193,17 @@ export class InputController {
     }
     const pad = this.pad;
     if (!gp) {
-      if (pad.gas || pad.brake || pad.left || pad.right || pad.drift || this.state.steerAxis !== 0) {
+      if (
+        pad.gas ||
+        pad.throttle !== 0 ||
+        pad.brake ||
+        pad.left ||
+        pad.right ||
+        pad.drift ||
+        this.state.steerAxis !== 0
+      ) {
         pad.gas = pad.brake = pad.left = pad.right = pad.drift = false;
+        pad.throttle = 0;
         this.state.steerAxis = 0;
         this.syncState();
       }
@@ -242,7 +254,11 @@ export class InputController {
 
     // Held controls (not on the menus or with the cursor open, where the same buttons pick and go back)
     const drive = !menu && !ui;
-    pad.gas = drive && (held(7) || held(0));
+    const rtBtn = gp.buttons[7];
+    const rtVal = rtBtn ? (rtBtn.value > 0 ? rtBtn.value : rtBtn.pressed ? 1 : 0) : 0;
+    const aGas = held(0) ? 1 : 0;
+    pad.gas = drive && (rtVal > 0.3 || aGas > 0);
+    pad.throttle = drive ? Math.max(rtVal, aGas) : 0;
     pad.brake = drive && (held(6) || held(2));
     pad.drift = drive && (held(5) || held(4));
     pad.left = drive && (dpadLeft || stick < -0.5);

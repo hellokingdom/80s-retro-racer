@@ -1032,33 +1032,56 @@ class TrackBuilder {
       }
 
       case 'cypressCanyon': {
-        // 3-act sunlit evergreen ridge: pine woods opening into soaring twin Italian cypress spires!
+        // Sunlit Tuscan Cypress Ridge: alternating terracotta villas, campanile bell towers, vine-draped
+        // stone viaducts, terracotta balustrades & lemon groves framed by Italian cypresses & olive trees!
         for (let i = start; i < end; i++) {
-          const act = (i - start) / Math.max(1, len);
-          const cypressChance = 0.22 + act * 0.48;
-          if ((i - start) % 2 === 0) {
-            const ridge = (r: number): RoadsideSpriteKind =>
-              r < cypressChance ? 'cypress' : r < 0.78 ? 'pine' : r < 0.9 ? 'birch' : 'umbrellaPine';
-            const leftKind = ridge(rand(i * 3.3));
-            const rightKind = ridge(rand(i * 4.1 + 7));
+          const local = i - start;
+          // Intermittent terracotta garden walls along alternating verges
+          if (local % 5 === 0) {
+            const wallSide: -1 | 1 = Math.floor(i / 28) % 2 === 0 ? -1 : 1;
+            this.addSprite(i, { kind: 'terracottaWall', offset: wallSide * 1.48, scale: 1.08 });
+          }
+          // Sunlit Mediterranean trees (cypress spires, gnarled olives & umbrella pines) framing the road
+          if (local % 7 === 0) {
+            const pickTree = (r: number): RoadsideSpriteKind =>
+              r < 0.48 ? 'cypress' : r < 0.78 ? 'oliveTree' : 'umbrellaPine';
+            const side: -1 | 1 = Math.floor(i / 7) % 2 === 0 ? -1 : 1;
             this.addSprite(i, {
-              kind: leftKind,
-              offset: -(1.5 + rand(i * 5.7) * 0.65),
-              scale: 1.3 + rand(i * 6.9) * 0.7,
-            });
-            this.addSprite(i, {
-              kind: rightKind,
-              offset: 1.5 + rand(i * 7.3) * 0.65,
-              scale: 1.3 + rand(i * 8.1) * 0.7,
+              kind: pickTree(rand(i * 3.3)),
+              offset: side * (1.72 + rand(i * 5.7) * 0.6),
+              scale: 1.24 + rand(i * 6.9) * 0.38,
             });
           }
-          // Deep hillside forest wall
-          if ((i - start) % 3 === 1) {
-            const side: -1 | 1 = (i - start) % 6 === 1 ? -1 : 1;
+          // Potted Mediterranean lemon groves tucked near the verge
+          if (local % 14 === 5) {
+            const side: -1 | 1 = Math.floor(i / 14) % 2 === 0 ? 1 : -1;
             this.addSprite(i, {
-              kind: rand(i * 9.3) < cypressChance + 0.15 ? 'cypress' : 'pine',
-              offset: side * (2.65 + rand(i * 10.1) * 1.85),
-              scale: 1.65 + rand(i * 11.3) * 0.6,
+              kind: 'lemonGrove',
+              offset: side * (1.56 + rand(i * 3.9) * 0.32),
+              scale: 1.06,
+            });
+          }
+          // Primary Tuscan architecture flanking both sides of the ridge all the way to the finish
+          if (local % 18 === 4) {
+            const side: -1 | 1 = Math.floor(i / 18) % 2 === 0 ? -1 : 1;
+            const r = rand(i * 4.7);
+            const kind: RoadsideSpriteKind = r < 0.48 ? 'tuscanVilla' : r < 0.76 ? 'bellTower' : 'stoneViaduct';
+            this.addSprite(i, {
+              kind,
+              offset: side * (2.85 + rand(i * 5.3) * 0.65),
+              scale: kind === 'stoneViaduct' ? 1.7 : 1.5 + rand(i * 5.9) * 0.24,
+            });
+          }
+          // Distant hillside villas, viaducts & cypress accents set back on the ridge
+          if (local % 26 === 14) {
+            const side: -1 | 1 = Math.floor(i / 26) % 2 === 0 ? 1 : -1;
+            const r = rand(i * 9.3);
+            const kind: RoadsideSpriteKind =
+              r < 0.35 ? 'tuscanVilla' : r < 0.6 ? 'stoneViaduct' : r < 0.8 ? 'bellTower' : 'cypress';
+            this.addSprite(i, {
+              kind,
+              offset: side * (4.4 + rand(i * 10.1) * 1.6),
+              scale: kind === 'cypress' ? 1.6 : kind === 'stoneViaduct' ? 1.85 : 1.62 + rand(i * 11.3) * 0.28,
             });
           }
         }
@@ -1999,10 +2022,10 @@ class TrackBuilder {
       'neonSignArcade', 'neonSignDisco', 'streetLight', 'lighthouse', 'sailboat', 'lifeguardTower',
       // Walls, fences and road-edge markers stay beside the road
       'drystoneWall', 'woodenFence', 'kirkstoneInn', 'skiSign', 'outriggerCanoe',
-      'terracottaWall', 'soundBarrier', 'expresswayGantry', 'tollBooth', 'metroSign', 'sodiumLamp', 'routeSign',
+      'terracottaWall', 'lemonGrove', 'soundBarrier', 'expresswayGantry', 'tollBooth', 'metroSign', 'sodiumLamp', 'routeSign',
     ]);
     const FORK_ZONES = new Set(['THE FORK', 'FOREST FORK', 'COAST FORK', 'SHORE FORK', 'RUINS FORK', 'WOODS FORK', 'NEON FORK']);
-    const FOREST_ZONES = new Set(['BLOSSOM HILLS', 'AUTUMN ROADS', 'CYPRESS RIDGE', 'DEEP FOREST']);
+    const FOREST_ZONES = new Set(['BLOSSOM HILLS', 'AUTUMN ROADS', 'DEEP FOREST']);
 
     for (const span of spans) {
       if (FORK_ZONES.has(span.zone.name)) continue;
@@ -2121,7 +2144,7 @@ class TrackBuilder {
   private regularizeRoadsideTrees(): void {
     const NEAR_LIMIT = 2.35;
     // Forests keep dense roadside tree rows; other biomes keep an open OutRun cadence
-    const FOREST_ZONES = new Set(['BLOSSOM HILLS', 'AUTUMN ROADS', 'CYPRESS RIDGE', 'DEEP FOREST']);
+    const FOREST_ZONES = new Set(['BLOSSOM HILLS', 'AUTUMN ROADS', 'DEEP FOREST']);
     const treeKinds = new Set<RoadsideSpriteKind>([
       'palmLeftUpright',
       'palmRightUpright',

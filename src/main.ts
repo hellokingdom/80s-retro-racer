@@ -35,11 +35,15 @@ import {
   DRIFT_BRAKE_SWAP_GRACE,
   DRIFT_BRAKE_TAP_WINDOW,
   DRIFT_CATCH_ANGLE,
+  DRIFT_COAST_STRAIGHTEN_TIME,
   DRIFT_ENTRY_STEER,
   DRIFT_GROOVE,
   DRIFT_LEVELS,
   DRIFT_NEUTRAL_ANGLE,
   DRIFT_MAX_ANGLE,
+  DRIFT_STRAIGHTEN_DROP,
+  DRIFT_STRAIGHTEN_STEER,
+  DRIFT_STRAIGHTEN_THROTTLE,
   driftLine,
   driftTargetAngle,
   GRIP_YAW_SCALE,
@@ -242,6 +246,8 @@ async function bootstrap(): Promise<void> {
     brakeWasHeld: false,
     counterSteerTime: 0,
     brakeExitArmed: false,
+    driftPeakThrottle: 0,
+    driftCenterCoastTime: 0,
     driftDepth: 0,
     driftChain: 0,
     driftBackfireAge: 99,
@@ -1424,7 +1430,15 @@ const PAR_MAX_SECONDS = 15 * 60;
  */
 function computePar(track: Track, template: GameState, sprites: SpriteAtlas, raceSeconds: number | null): void {
   const par: TrackPar = { seconds: {}, traces: {} };
-  const idle: InputState = { accelerate: false, brake: false, left: false, right: false, drift: false, steerAxis: 0 };
+  const idle: InputState = {
+    accelerate: false,
+    brake: false,
+    left: false,
+    right: false,
+    drift: false,
+    steerAxis: 0,
+    throttle: 0,
+  };
   const songCourse = raceSeconds !== null;
   // On a song course the par driver mustn't stop at the provisional finish lines
   const provisional = new Map<RouteId, number | undefined>();
@@ -1521,6 +1535,8 @@ function resetToGrid(state: GameState, headless = false): void {
   state.brakeWasHeld = false;
   state.counterSteerTime = 0;
   state.brakeExitArmed = false;
+  state.driftPeakThrottle = 0;
+  state.driftCenterCoastTime = 0;
   state.driftDepth = 0;
   state.driftChain = 0;
   state.driftBackfireAge = 99;
@@ -1649,6 +1665,7 @@ function stepSimulation(
   let rawSteer = 0;
   let wantsDrift = false;
   let wantsGas = false;
+  let throttle = 0;
   let wantsBrake = false;
   let autopilotTargetSpeed = MAX_SPEED;
   // Rolling over after a crash: no controls until the car is back on its wheels
@@ -1659,6 +1676,7 @@ function stepSimulation(
   } else if (state.autopilot) {
     const command = computeAutopilot(state, track);
     wantsGas = true;
+    throttle = 1;
     rawSteer = command.steer;
     wantsDrift = command.drift;
     autopilotTargetSpeed = command.targetSpeed;
@@ -1667,6 +1685,7 @@ function stepSimulation(
     rawSteer = input.steerAxis !== 0 ? input.steerAxis : (input.right ? 1 : 0) - (input.left ? 1 : 0);
     wantsDrift = input.drift;
     wantsGas = input.accelerate;
+    throttle = input.throttle;
     wantsBrake = input.brake;
   }
 
@@ -1695,6 +1714,8 @@ function stepSimulation(
   if (state.driftDir === 0) {
     state.brakeExitArmed = false;
     state.driftChain = 0;
+    state.driftPeakThrottle = 0;
+    state.driftCenterCoastTime = 0;
     if (canDrift && (wantsDrift || brakeTap) && Math.abs(rawSteer) >= DRIFT_ENTRY_STEER) {
       const dir = rawSteer > 0 ? 1 : -1;
       state.driftDir = dir;
@@ -1702,6 +1723,8 @@ function stepSimulation(
       state.driftByBrake = !wantsDrift;
       state.counterSteerTime = 0;
       state.brakeExitArmed = false;
+      state.driftPeakThrottle = throttle;
+      state.driftCenterCoastTime = 0;
       state.brakeTapAge = 99;
       // Throw the tail out: the body swings past the drift angle and settles back
       state.driftAngle = dir * Math.max(Math.abs(state.driftAngle), DRIFT_NEUTRAL_ANGLE * 0.8);
@@ -1709,6 +1732,7 @@ function stepSimulation(
     }
   } else {
     const oppSteer = -rawSteer * state.driftDir;
+    state.driftPeakThrottle = Math.max(state.driftPeakThrottle, throttle);
     // Pressing the drift button mid-drift hands it over to the button
     if (wantsDrift) {
       state.driftByBrake = false;
@@ -1741,6 +1765,7 @@ function stepSimulation(
       state.driftByBrake = !wantsDrift;
       state.counterSteerTime = 0;
       state.brakeExitArmed = false;
+      state.driftCenterCoastTime = 0;
       state.brakeTapAge = 99;
       // Keep charge + reward chaining S-bends with an extra charge kick & track depth!
       state.driftCharge = clamp(state.driftCharge * 0.92 + 0.14, 0, 1);
@@ -1755,9 +1780,24 @@ function stepSimulation(
         state.driftCalloutAge = 0;
       }
     } else {
-      // Two natural ways to straighten out of a brake drift (both fire your mini-turbo):
-      // 1. Brake + gas (without pushing stick opposite) -> instant on-demand breakout (great for on-beat boost!)
-      // 2. Ridge Racer tyre hook-up -> holding committed counter-steer unwinds the tail until the rear tyres catch!
+      // Three natural ways to straighten out of a drift (all fire your earned mini-turbo):
+      // 1. Center the stick + ease off the throttle a little -> instant crisp snap back straight!
+      // 2. Brake + gas (without pushing stick opposite) -> instant on-demand breakout (great for on-beat boost!)
+      // 3. Ridge Racer tyre hook-up -> holding committed counter-steer unwinds the tail until the rear tyres catch!
+      const stickCentered = Math.abs(rawSteer) <= DRIFT_STRAIGHTEN_STEER;
+      const hadThrottle = state.driftPeakThrottle >= 0.35;
+      const throttleLifted =
+        hadThrottle &&
+        (throttle <= 0.05 ||
+          throttle <= Math.min(DRIFT_STRAIGHTEN_THROTTLE, state.driftPeakThrottle - DRIFT_STRAIGHTEN_DROP));
+      const coastCentered = !hadThrottle && stickCentered && !wantsBrake;
+      state.driftCenterCoastTime = coastCentered ? state.driftCenterCoastTime + dt : 0;
+      const throttleStraighten =
+        !state.autopilot &&
+        !wantsBrake &&
+        stickCentered &&
+        (throttleLifted || state.driftCenterCoastTime >= DRIFT_COAST_STRAIGHTEN_TIME);
+
       const brakeBreakOut =
         state.driftByBrake &&
         state.brakeExitArmed &&
@@ -1771,8 +1811,9 @@ function stepSimulation(
         oppSteer >= 0.55 &&
         Math.abs(state.driftAngle) <= DRIFT_CATCH_ANGLE;
 
-      const held = state.driftByBrake ? !(brakeBreakOut || tyreCatch) : wantsDrift;
+      const held = !throttleStraighten && (state.driftByBrake ? !(brakeBreakOut || tyreCatch) : wantsDrift);
       if (!(canDrift && held)) {
+        const prevDir = state.driftDir;
         // Out of the drift on the road: boost and groove by the mini-turbo level reached,
         // boosted by S-bend chain multiplier AND an on-beat PERFECT BOOST bonus!
         const level = !offRoad && !crashed ? driftLevel(state.driftCharge) : 0;
@@ -1814,7 +1855,16 @@ function stepSimulation(
         state.driftByBrake = false;
         state.counterSteerTime = 0;
         state.brakeExitArmed = false;
+        state.driftPeakThrottle = 0;
+        state.driftCenterCoastTime = 0;
         state.brakeTapAge = 99;
+        if (throttleStraighten) {
+          // Crisp snap back straight: kill lingering sideways slide and pull the chassis squarely back to centre
+          state.lateralVelocity *= 0.22;
+          state.driftAngle *= 0.25;
+          state.driftDepth *= 0.35;
+          state.visualYawVel = -prevDir * Math.max(5.0, Math.abs(state.visualYaw) * 11);
+        }
       }
     }
   }

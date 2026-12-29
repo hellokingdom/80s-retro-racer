@@ -102,6 +102,14 @@ export const DRIFT_MAX_ANGLE = 0.78;
 export const DRIFT_MIN_ANGLE = 0.08;
 /** Slip angle below which committed counter-steering causes the rear tyres to catch / hook up into grip */
 export const DRIFT_CATCH_ANGLE = 0.24;
+/** Steering deadband around centre where easing off the throttle snaps the car straight out of a skid */
+export const DRIFT_STRAIGHTEN_STEER = 0.18;
+/** Throttle ceiling (0..1) below which a centred stick snaps out of a drift (e.g. lifting RT a little) */
+export const DRIFT_STRAIGHTEN_THROTTLE = 0.84;
+/** Minimum throttle drop from peak drift throttle needed to register easing off an analog trigger */
+export const DRIFT_STRAIGHTEN_DROP = 0.14;
+/** Seconds centred off-gas with no brake before a brake-entry drift without gas straightens itself up */
+export const DRIFT_COAST_STRAIGHTEN_TIME = 0.16;
 /** Ridge Racer natural carving bias: even with stick centred, the car carves gently in the direction its nose points */
 export const DRIFT_CARVE_BIAS = 0.18;
 const DRIFT_INWARD_GAIN = 0.80;

@@ -279,6 +279,8 @@ export interface InputState {
   drift: boolean;
   /** Analog steering from a controller stick, -1 (left) to 1 (right); 0 when not in use */
   steerAxis: number;
+  /** Analog throttle 0..1 (RT trigger on a controller, or 0 / 1 for keys, touch and A) */
+  throttle: number;
 }
 
 export interface DriftParticle {
@@ -438,6 +440,10 @@ export interface GameState {
   counterSteerTime: number;
   /** True after tapping brake mid-drift: opposite stick swaps skid, brake+gas straightens up */
   brakeExitArmed: boolean;
+  /** Highest throttle (0..1) applied during the current drift, to spot easing off the gas to straighten up */
+  driftPeakThrottle: number;
+  /** Seconds spent centred with no brake or throttle at the start of a brake drift before straightening up */
+  driftCenterCoastTime: number;
   /** Sustained drift depth (0..1): grows the longer you hold a skid, pulling the car deeper into the track */
   driftDepth: number;
   /** Consecutive skid swaps chained in the current drift (1 = initial drift, 2+ = S-bend chain) */
