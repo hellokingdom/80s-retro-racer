@@ -180,10 +180,14 @@ export function renderFrame(
   }
   const gpu = ctx as Partial<GpuContext>
   const perfectWarp =
-    state.phase === 'racing' && !state.crash && state.perfectBoostAge < 0.75
-      ? Math.min(1, state.perfectBoostAge / 0.06) * Math.pow(1 - state.perfectBoostAge / 0.75, 1.65)
+    state.phase === 'racing' && !state.crash && state.perfectBoostAge < 0.8
+      ? Math.min(1, state.perfectBoostAge / 0.055) * Math.pow(1 - state.perfectBoostAge / 0.8, 1.55)
       : 0
-  gpu.setScreenFx?.(weather.heat, SCREEN_HEIGHT * 0.5 + horizonShift, state.time, perfectWarp)
+  const driftFocus =
+    state.phase === 'racing' && !state.crash
+      ? clamp(Math.abs(state.driftAngle) * 0.55 + state.driftDepth * 0.45, 0, 1) * (1 - perfectWarp)
+      : 0
+  gpu.setScreenFx?.(weather.heat, SCREEN_HEIGHT * 0.5 + horizonShift, state.time, perfectWarp, driftFocus)
   // Subtle OutRun 2 horizon camera roll on deep skids + forward zoom punch on turbo exit
   // Applied to the 3D world only so the arcade HUD stays rock-steady and razor-sharp.
   const roll = state.cameraRoll
@@ -4560,15 +4564,21 @@ function renderSpeedLines(
     if (alpha < 0.015) continue
 
     const colour =
-      state.boostTimer > 0 || perfectWarp > 0.05
+      perfectWarp > 0.05
         ? i % 3 === 0
-          ? '255, 233, 107'
+          ? '172, 74, 255'
           : i % 2 === 0
-            ? '44, 246, 255'
-            : '255, 42, 133'
-        : i % 3 === 0
-          ? '190, 248, 255'
-          : '255, 255, 255'
+            ? '44, 214, 255'
+            : '120, 130, 255'
+        : state.boostTimer > 0
+          ? i % 3 === 0
+            ? '255, 233, 107'
+            : i % 2 === 0
+              ? '44, 246, 255'
+              : '255, 42, 133'
+          : i % 3 === 0
+            ? '190, 248, 255'
+            : '255, 255, 255'
     ctx.strokeStyle = `rgba(${colour}, ${alpha.toFixed(3)})`
     ctx.lineWidth =
       perfectWarp > 0.05
