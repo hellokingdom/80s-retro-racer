@@ -33,7 +33,7 @@ export function createConnectScreen(
 
   const connect = el('button', 'connect-button connect-primary', '♫ CONNECT SPOTIFY');
   connect.type = 'button';
-  const skip = el('button', 'connect-button', 'PLAY WITHOUT MUSIC');
+  const skip = el('button', 'connect-button', 'PLAY IN-GAME MUSIC');
   skip.type = 'button';
   const buttons = el('div', 'connect-buttons');
   buttons.append(connect, skip);
@@ -41,7 +41,7 @@ export function createConnectScreen(
 
   const note = el('p', 'connect-note');
   panel.appendChild(note);
-  panel.appendChild(el('p', 'connect-keys', 'ENTER CONNECT  •  ESC PLAY WITHOUT MUSIC'));
+  panel.appendChild(el('p', 'connect-keys', 'ENTER CONNECT  •  ESC IN-GAME MUSIC'));
 
   connect.addEventListener('click', () => actions.onConnect());
   skip.addEventListener('click', () => actions.onSkip());

@@ -82,15 +82,18 @@ export class MusicSelect {
     void this.loadCurrent();
   }
 
-  /** Starts the selected song. Resolves true if it's playing and the race can start. */
-  async confirm(): Promise<boolean> {
+  /** Starts the selected song (or a specific snapshot) on Spotify. Resolves true if started. */
+  async confirm(snapshot?: { source: MusicSource; tracks: LibraryTrack[]; index: number }): Promise<boolean> {
     if (this.busy) return false;
-    const track = this.tracks[this.selected];
+    const src = snapshot?.source ?? this.source;
+    const list = snapshot?.tracks ?? this.tracks;
+    const idx = snapshot?.index ?? this.selected;
+    const track = list[idx];
     if (!track) return false;
     this.busy = true;
     this.message = 'STARTING SONG…';
     try {
-      await playTrack(this.source, this.tracks, this.selected);
+      await playTrack(src, list, idx);
       this.message = '';
       return true;
     } catch (error) {
@@ -99,6 +102,13 @@ export class MusicSelect {
     } finally {
       this.busy = false;
     }
+  }
+
+  /** Snapshot of the currently highlighted track and list so async course building never drifts */
+  selectedSnapshot(): { source: MusicSource; tracks: LibraryTrack[]; index: number; track: LibraryTrack } | null {
+    const track = this.tracks[this.selected];
+    if (!track) return null;
+    return { source: this.source, tracks: this.tracks, index: this.selected, track };
   }
 
   /** The song that was picked (for the beat clock to use straight away) */

@@ -42,7 +42,7 @@ function toTrack(t: ApiTrack | null | undefined): LibraryTrack | null {
   if (!t || !t.id || t.is_local || (t.type && t.type !== 'track')) return null;
   return {
     id: t.id,
-    uri: t.uri,
+    uri: t.uri || `spotify:track:${t.id}`,
     title: t.name,
     artist: (t.artists ?? []).map((a) => a.name).join(', '),
     coverUrl: pickCover(t.album?.images),
@@ -77,53 +77,205 @@ export async function fetchPlaylists(): Promise<MusicSource[]> {
 }
 
 export async function fetchPlaylistTracks(playlistId: string): Promise<LibraryTrack[]> {
-  // The songs endpoint is /items now; each entry's song is in `item` (`track` on older responses)
-  const page = await spotifyJson<{ items: Array<{ item?: ApiTrack | null; track?: ApiTrack | null }> }>(
-    `/playlists/${encodeURIComponent(playlistId)}/items?limit=50`,
-  );
+  type PlaylistItemsPage = { items: Array<{ item?: ApiTrack | null; track?: ApiTrack | null }> };
+  const id = encodeURIComponent(playlistId);
+  let page: PlaylistItemsPage;
+  try {
+    // Newer Spotify endpoint uses /items (entries expose `item` or `track`)
+    page = await spotifyJson<PlaylistItemsPage>(`/playlists/${id}/items?limit=50`);
+  } catch (error) {
+    if (error instanceof SpotifyApiError && (error.status === 404 || error.status === 400)) {
+      page = await spotifyJson<PlaylistItemsPage>(`/playlists/${id}/tracks?limit=50`);
+    } else {
+      throw error;
+    }
+  }
   return compact(page.items.map((entry) => toTrack(entry.item ?? entry.track)));
 }
 
 /** Why playback couldn't start, in words for the screen */
 export function playbackProblem(error: unknown): string {
   if (error instanceof SpotifyApiError) {
-    if (error.reason === 'NO_ACTIVE_DEVICE' || error.status === 404) return 'OPEN SPOTIFY ON A DEVICE, THEN TRY AGAIN';
-    if (error.reason === 'PREMIUM_REQUIRED' || error.status === 403) return 'PLAYBACK NEEDS SPOTIFY PREMIUM';
+    if (error.reason === 'NO_ACTIVE_DEVICE' || error.status === 404) {
+      return 'OPEN SPOTIFY & TAP PLAY ONCE TO WAKE IT';
+    }
+    if (error.reason === 'PREMIUM_REQUIRED') return 'PLAYBACK NEEDS SPOTIFY PREMIUM';
+    if (error.status === 403) {
+      if (/scope/i.test(error.message)) return 'PRESS N TO RECONNECT SPOTIFY PERMISSIONS';
+      return 'SPOTIFY REFUSED PLAYBACK (NEEDS PREMIUM / ACTIVE APP)';
+    }
     if (error.status === 401) return 'PRESS N TO SIGN IN TO SPOTIFY AGAIN';
     if (error.status === 429) return 'SPOTIFY IS BUSY, TRY AGAIN IN A MOMENT';
   }
   return 'COULD NOT START THE SONG';
 }
 
+interface SpotifyDevice {
+  id: string | null;
+  is_active: boolean;
+  is_restricted: boolean;
+  name: string;
+  type: string;
+}
+
+const delay = (ms: number): Promise<void> => new Promise((resolve) => window.setTimeout(resolve, ms));
+
+/** Picks the best available Spotify Connect device: active first, then local computer/phone. */
+function pickBestDevice(devices: SpotifyDevice[]): SpotifyDevice | null {
+  const playable = devices.filter((d) => Boolean(d.id) && !d.is_restricted);
+  if (!playable.length) return null;
+  const active = playable.find((d) => d.is_active);
+  if (active) return active;
+  const preferMobile = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+  const primaryType = preferMobile ? 'smartphone' : 'computer';
+  const secondaryType = preferMobile ? 'computer' : 'smartphone';
+  return (
+    playable.find((d) => d.type.toLowerCase() === primaryType) ??
+    playable.find((d) => d.type.toLowerCase() === secondaryType) ??
+    playable[0]
+  );
+}
+
+async function fetchBestDevice(): Promise<SpotifyDevice | null> {
+  try {
+    const { devices } = await spotifyJson<{ devices: SpotifyDevice[] }>('/me/player/devices');
+    return pickBestDevice(devices ?? []);
+  } catch (error) {
+    console.warn('[Spotify] Could not list devices:', error);
+    return null;
+  }
+}
+
+async function transferToDevice(deviceId: string, play = false): Promise<void> {
+  await spotifyFetch('/me/player', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ device_ids: [deviceId], play }),
+  });
+}
+
+async function isPlayingTrack(trackId: string): Promise<boolean | null> {
+  try {
+    const res = await spotifyFetch('/me/player/currently-playing');
+    if (res.status === 204) return false;
+    const data = (await res.json()) as { is_playing?: boolean; item?: { id?: string } | null };
+    return Boolean(data.is_playing && (!trackId || data.item?.id === trackId));
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Starts a song on your Spotify app. For a playlist it plays the playlist from that song,
- * so the music carries on afterwards; for top tracks it queues the rest of the list.
- * If no device is active, it picks the first one Spotify knows about.
+ * Starts a song on your Spotify app.
+ * - Discovers available Spotify Connect devices (preferring the active app, then Computer/Phone)
+ *   and transfers playback to wake an idle desktop/mobile client before issuing /play.
+ * - Falls back from playlist context -> queued track URIs -> single track URI if Spotify rejects
+ *   a relinked track offset or multi-URI list.
+ * - Verifies playback actually started and retries once if an idle client silently dropped a 204.
  */
 export async function playTrack(source: MusicSource, tracks: LibraryTrack[], index: number): Promise<void> {
-  const body =
-    source.kind === 'playlist' && source.uri
-      ? { context_uri: source.uri, offset: { uri: tracks[index].uri }, position_ms: 0 }
-      : { uris: tracks.slice(index).concat(tracks.slice(0, index)).map((t) => t.uri), position_ms: 0 };
-  const play = (deviceId?: string): Promise<Response> =>
+  const selected = tracks[index];
+  if (!selected) throw new Error('No track selected');
+
+  const selectedUri = selected.uri || `spotify:track:${selected.id}`;
+  const queueUris = tracks
+    .slice(index)
+    .concat(tracks.slice(0, index))
+    .slice(0, 25)
+    .map((t) => t.uri || `spotify:track:${t.id}`);
+
+  const payloads: Array<Record<string, unknown>> = [];
+  if (source.kind === 'playlist' && source.uri) {
+    payloads.push({ context_uri: source.uri, offset: { uri: selectedUri }, position_ms: 0 });
+  }
+  if (queueUris.length > 1) {
+    payloads.push({ uris: queueUris, position_ms: 0 });
+  }
+  payloads.push({ uris: [selectedUri], position_ms: 0 });
+
+  let device = await fetchBestDevice();
+  let wokeIdleDevice = false;
+
+  // If the Spotify app is open but idle (not currently active), transfer playback to wake it
+  if (device?.id && !device.is_active) {
+    try {
+      await transferToDevice(device.id, false);
+      wokeIdleDevice = true;
+      await delay(250);
+    } catch (err) {
+      console.warn('[Spotify] Transfer to idle device failed, continuing to play:', err);
+    }
+  }
+
+  const sendPlay = (body: Record<string, unknown>, deviceId?: string): Promise<Response> =>
     spotifyFetch(`/me/player/play${deviceId ? `?device_id=${encodeURIComponent(deviceId)}` : ''}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
 
-  try {
-    await play();
-  } catch (error) {
-    const noDevice =
-      error instanceof SpotifyApiError && (error.reason === 'NO_ACTIVE_DEVICE' || error.status === 404);
-    if (!noDevice) throw error;
-    // Nothing active: use an open but idle Spotify app if there is one
-    const { devices } = await spotifyJson<{ devices: Array<{ id: string | null; is_restricted: boolean }> }>(
-      '/me/player/devices',
-    );
-    const device = devices.find((d) => d.id && !d.is_restricted);
-    if (!device?.id) throw error;
-    await play(device.id);
+  let lastError: unknown = null;
+  let succeeded = false;
+
+  for (const body of payloads) {
+    try {
+      await sendPlay(body, device?.id ?? undefined);
+      succeeded = true;
+      break;
+    } catch (error) {
+      lastError = error;
+      console.warn('[Spotify] /me/player/play attempt failed:', error);
+      if (!(error instanceof SpotifyApiError)) throw error;
+      if (error.reason === 'PREMIUM_REQUIRED' || error.status === 401 || error.status === 429) {
+        throw error;
+      }
+
+      // If no active device yet, refresh devices and transfer to wake an open app
+      if (error.reason === 'NO_ACTIVE_DEVICE' || error.status === 404) {
+        const refreshed = await fetchBestDevice();
+        if (refreshed?.id) {
+          device = refreshed;
+          const targetId = refreshed.id;
+          try {
+            await transferToDevice(targetId, false);
+            wokeIdleDevice = true;
+            await delay(350);
+            await sendPlay(body, targetId);
+            succeeded = true;
+            break;
+          } catch (retryErr) {
+            lastError = retryErr;
+            console.warn('[Spotify] Retry after device transfer failed:', retryErr);
+            if (
+              retryErr instanceof SpotifyApiError &&
+              (retryErr.reason === 'PREMIUM_REQUIRED' || retryErr.status === 401 || retryErr.status === 429)
+            ) {
+              throw retryErr;
+            }
+          }
+        }
+      }
+      // Otherwise try next simpler payload (e.g. playlist offset -> uris -> single track uri)
+    }
+  }
+
+  if (!succeeded) {
+    throw lastError ?? new SpotifyApiError(404, 'NO_ACTIVE_DEVICE', 'No active Spotify device found');
+  }
+
+  // Some desktop Spotify clients return 204 when waking from idle without actually starting audio.
+  // Verify briefly and send one clean single-track retry if it stayed paused.
+  await delay(wokeIdleDevice ? 450 : 300);
+  const playing = await isPlayingTrack(selected.id);
+  if (playing === false) {
+    try {
+      if (device?.id) {
+        await transferToDevice(device.id, false).catch(() => {});
+        await delay(200);
+      }
+      await sendPlay({ uris: [selectedUri], position_ms: 0 }, device?.id ?? undefined);
+    } catch (err) {
+      console.warn('[Spotify] Post-verify playback nudge failed:', err);
+    }
   }
 }

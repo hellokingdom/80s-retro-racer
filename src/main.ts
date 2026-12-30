@@ -120,7 +120,7 @@ import { renderFrame } from './engine/renderer';
 import { PixiContext } from './engine/pixiContext';
 import { generateCourse } from './engine/courseGen';
 import { routeMapFor } from './engine/routeMap';
-import type { LibraryTrack } from './spotify/library';
+import type { LibraryTrack, MusicSource } from './spotify/library';
 import { buildDemoTrack, buildTrack, setParFinish } from './engine/track';
 import type { DriftStyle, GameState, InputState, RouteId, SpriteAtlas, Track } from './types';
 
@@ -396,8 +396,14 @@ async function bootstrap(): Promise<void> {
   const spotifyReady = spotify.start();
   const musicSelect = new MusicSelect();
   const localMusic = new LocalTrackPlayer();
-  /** The Spotify song picked, waiting on the start screen to be played */
-  let pendingSong: LibraryTrack | null = null;
+  /** The Spotify song picked, waiting on the start screen (already started from the radio player) */
+  let pendingSong: {
+    source: MusicSource;
+    tracks: LibraryTrack[];
+    index: number;
+    track: LibraryTrack;
+    started: boolean;
+  } | null = null;
   /** Start pressed and the song is being started (Spotify takes a moment) */
   let starting = false;
   /** A song's course is being built (tempo lookup, par driver) */
@@ -406,28 +412,45 @@ async function bootstrap(): Promise<void> {
   let launchCalloutDone = false;
   let forkWarnedRoute: RouteId | null = null;
 
-  /** Back to the grid: SELECT MUSIC first if Spotify is connected, otherwise the countdown */
-  const toGrid = (withMusicSelect: boolean): void => {
+  /** Back to the grid: SELECT MUSIC if Spotify mode is on, otherwise start in-game music */
+  const toGrid = (withSpotify: boolean): void => {
     resetToGrid(state);
     state.traffic = spawnTraffic(track);
-    if (withMusicSelect && spotify.signedIn) {
+    if (withSpotify) {
       localMusic.stop();
-      state.phase = 'select';
-      musicSelect.open();
-    } else if (localMusic.active) {
+      if (spotifyReadyToPick()) {
+        state.phase = 'select';
+        musicSelect.open();
+      } else {
+        openStartScreen(false);
+      }
+    } else {
+      pendingSong = null;
       localMusic.start();
     }
   };
 
-  /** Plays the selected song on your Spotify app, then starts the countdown */
+  /** Plays the selected song on your Spotify app immediately from the radio player, builds its course, and shows the map */
   const confirmMusic = async (): Promise<void> => {
-    const picked = musicSelect.selectedTrack;
-    if (!picked || state.phase !== 'select' || buildingCourse) return;
+    const snap = musicSelect.selectedSnapshot();
+    if (!snap || state.phase !== 'select' || buildingCourse) return;
+    const picked = snap.track;
     buildingCourse = true;
     localMusic.stop();
 
+    // Start playback on Spotify right away while fetching tempo in parallel so pressing PLAY
+    // in the radio player actually starts the song immediately (and reports any error on the LCD).
+    const [played, features] = await Promise.all([
+      musicSelect.confirm(snap),
+      fetchTempo(picked.id).catch(() => null),
+    ]);
+    if (!played) {
+      buildingCourse = false;
+      return;
+    }
+    spotify.expect(picked);
+
     // Build this song's course: as long as the song, shaped by its tempo and mood
-    const features = await fetchTempo(picked.id).catch(() => null);
     const course = generateCourse({
       id: picked.id,
       durationMs: picked.durationMs,
@@ -443,16 +466,10 @@ async function bootstrap(): Promise<void> {
     state.traffic = spawnTraffic(track);
     // The beat clock can use the song's BPM straight away
     tempoTrackId = picked.id;
-    clock.setSong(musicSelect.bpmOf(picked.id));
-    fetchTempo(picked.id)
-      .then((tempo) => {
-        if (tempoTrackId === picked.id) clock.setSong(tempo?.bpm ?? null);
-      })
-      .catch(() => {});
+    clock.setSong(features?.bpm ?? musicSelect.bpmOf(picked.id));
     buildingCourse = false;
     if (state.phase !== 'select') return;
-    // The song starts playing when you press start (so none of it is lost to the map)
-    pendingSong = picked;
+    pendingSong = { ...snap, started: true };
     showStartScreen(picked.title, picked.artist);
   };
 
@@ -468,22 +485,24 @@ async function bootstrap(): Promise<void> {
   };
 
   /**
-   * Start pressed on the start screen: the song starts (Spotify, or the built-in track) and
-   * the countdown runs. If Spotify can't play the song, back to the music list, which says why.
+   * Start pressed on the start screen: ensures the song is playing (Spotify or built-in track)
+   * and starts the countdown. If Spotify failed to start, returns to the radio player with the reason.
    */
   const startRace = async (): Promise<void> => {
     if (!state.startScreen || starting) return;
     starting = true;
     const song = pendingSong;
     if (song) {
-      const ok = await musicSelect.confirm();
-      if (!ok) {
-        starting = false;
-        state.startScreen = null;
-        state.phase = 'select';
-        return;
+      if (!song.started) {
+        const ok = await musicSelect.confirm(song);
+        if (!ok) {
+          starting = false;
+          state.startScreen = null;
+          state.phase = 'select';
+          return;
+        }
+        spotify.expect(song.track);
       }
-      spotify.expect(song);
     } else {
       localMusic.start();
     }
@@ -562,14 +581,33 @@ async function bootstrap(): Promise<void> {
     }
   });
   canvas.addEventListener('pointerdown', (event) => {
-    if (state.phase !== 'menu') return;
-    const idx = hitTestMainMenu(canvas, event.clientX, event.clientY);
-    if (idx >= 0) {
+    if (state.phase === 'menu') {
+      const idx = hitTestMainMenu(canvas, event.clientX, event.clientY);
+      if (idx >= 0) {
+        event.preventDefault();
+        event.stopPropagation();
+        menuController.setIndex(idx, false);
+        state.menuIndex = menuController.index;
+        menuController.confirm();
+      }
+      return;
+    }
+    // Allow clicking/tapping directly on the Radio Player (SELECT MUSIC) to browse or play
+    if (state.phase === 'select') {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const nx = (event.clientX - rect.left) / rect.width;
+      const ny = (event.clientY - rect.top) / rect.height;
       event.preventDefault();
-      event.stopPropagation();
-      menuController.setIndex(idx, false);
-      state.menuIndex = menuController.index;
-      menuController.confirm();
+      if (ny < 0.3 && nx > 0.28 && nx < 0.72) {
+        musicSelect.switchSource(1);
+      } else if (nx < 0.38) {
+        musicSelect.move(-1);
+      } else if (nx > 0.62) {
+        musicSelect.move(1);
+      } else {
+        void confirmMusic();
+      }
     }
   });
 
@@ -600,14 +638,14 @@ async function bootstrap(): Promise<void> {
     () => optionsScreen?.refresh(),
   );
 
+  // SFX controls game sound effects only (engine, drift, boost, pickups, UI, announcer).
+  // Spotify ON/OFF independently switches between Spotify and the built-in in-game soundtrack.
   let sfxEnabled = localStorage.getItem('beatRacer.sfx') !== '0';
-  let musicEnabled =
-    !sfxEnabled
-      ? false
-      : localStorage.getItem('beatRacer.music') === null
-        ? spotify.status !== 'not-configured'
-        : localStorage.getItem('beatRacer.music') === '1';
-  localMusic.setMuted(!sfxEnabled);
+  let spotifyEnabled =
+    localStorage.getItem('beatRacer.music') === null
+      ? spotify.status !== 'not-configured'
+      : localStorage.getItem('beatRacer.music') === '1';
+  localMusic.setMuted(false);
   let optionsReturnPhase: GameState['phase'] | null = null;
 
   const connectScreen = bezel
@@ -653,7 +691,7 @@ async function bootstrap(): Promise<void> {
   };
 
   const proceedAfterPreRaceMenus = (withMusic: boolean): void => {
-    if (withMusic && musicEnabled) openStartScreen(false);
+    if (withMusic && spotifyEnabled) openStartScreen(false);
     else raceWithoutSong();
   };
 
@@ -676,6 +714,14 @@ async function bootstrap(): Promise<void> {
     const backTo = optionsReturnPhase;
     optionsReturnPhase = null;
     if (backTo && backTo !== 'menu') {
+      if (spotifyEnabled && (backTo === 'select' || (state.startScreen && !pendingSong))) {
+        openStartScreen(false);
+        return;
+      }
+      if (!spotifyEnabled && (backTo === 'connect' || backTo === 'select')) {
+        raceWithoutSong();
+        return;
+      }
       state.phase = backTo;
       return;
     }
@@ -768,11 +814,26 @@ async function bootstrap(): Promise<void> {
           },
           {
             id: 'music',
-            label: 'MUSIC / SPOTIFY',
-            get: () => musicEnabled,
+            label: 'SPOTIFY',
+            get: () => spotifyEnabled,
             set: (on) => {
-              musicEnabled = on;
+              spotifyEnabled = on;
               localStorage.setItem('beatRacer.music', on ? '1' : '0');
+              if (on) {
+                // Hand music control over to Spotify immediately
+                localMusic.stop();
+              } else {
+                // Switch straight to the built-in in-game soundtrack if actively in a race
+                pendingSong = null;
+                if (
+                  !state.startScreen &&
+                  (optionsReturnPhase === 'racing' ||
+                    optionsReturnPhase === 'countdown' ||
+                    optionsReturnPhase === 'finished')
+                ) {
+                  localMusic.start();
+                }
+              }
             },
           },
           {
@@ -782,13 +843,7 @@ async function bootstrap(): Promise<void> {
             set: (on) => {
               sfxEnabled = on;
               localStorage.setItem('beatRacer.sfx', on ? '1' : '0');
-              localMusic.setMuted(!on);
-              if (!on) {
-                silenceCarAudio();
-                musicEnabled = false;
-                localStorage.setItem('beatRacer.music', '0');
-                optionsScreen?.refresh();
-              }
+              if (!on) silenceCarAudio();
             },
           },
           {
@@ -860,8 +915,8 @@ async function bootstrap(): Promise<void> {
     openMainMenu();
   }
   void spotifyReady.then(() => {
-    if (sfxEnabled && spotifyReadyToPick() && localStorage.getItem('beatRacer.music') === null) {
-      musicEnabled = true;
+    if (spotifyReadyToPick() && localStorage.getItem('beatRacer.music') === null) {
+      spotifyEnabled = true;
       optionsScreen?.refresh();
     }
     openStartScreen(true);
@@ -1033,7 +1088,7 @@ async function bootstrap(): Promise<void> {
         return;
       }
       if (state.phase === 'finished') state.runCount += 1;
-      toGrid(musicEnabled);
+      toGrid(spotifyEnabled);
     },
     onMenu: (direction) => {
       if (state.phase === 'menu') {
@@ -1062,6 +1117,8 @@ async function bootstrap(): Promise<void> {
       if (state.phase === 'menu') menuController.confirm();
       else if (state.phase === 'options') optionsScreen?.toggleSelected();
       else if (state.phase === 'carSelect') carSelectScreen?.confirm();
+      else if (state.phase === 'select') void confirmMusic();
+      else if (state.startScreen) void startRace();
     },
     onBack: () => {
       // B / Esc on the start screen: back to the music list (Spotify songs), or back to main menu

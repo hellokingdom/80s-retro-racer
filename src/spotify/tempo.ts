@@ -39,6 +39,20 @@ const CACHE_KEY = 'tempo.cache.v2';
 /** Usable tempo range; values outside it are treated as unknown */
 const MIN_BPM = 50;
 const MAX_BPM = 220;
+const TIMEOUT_MS = 2500;
+
+async function fetchWithTimeout(url: string): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    return await fetch(url, {
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
 
 type Cache = Record<string, SongTempo | null>;
 
@@ -66,9 +80,7 @@ export async function fetchTempo(spotifyTrackId: string): Promise<SongTempo | nu
   const cache = readCache();
   if (spotifyTrackId in cache) return cache[spotifyTrackId];
 
-  const response = await fetch(`${ENDPOINT}?ids=${encodeURIComponent(spotifyTrackId)}`, {
-    headers: { Accept: 'application/json' },
-  });
+  const response = await fetchWithTimeout(`${ENDPOINT}?ids=${encodeURIComponent(spotifyTrackId)}`);
   if (!response.ok) throw new Error(`ReccoBeats ${response.status}`);
   const json = (await response.json()) as { content?: RawFeatures[] };
   const result = toTempo(json.content?.[0]);
@@ -95,9 +107,7 @@ export async function fetchTempos(spotifyTrackIds: string[]): Promise<Record<str
   }
   for (let i = 0; i < missing.length; i += BATCH) {
     const ids = missing.slice(i, i + BATCH);
-    const response = await fetch(`${ENDPOINT}?ids=${ids.map(encodeURIComponent).join(',')}`, {
-      headers: { Accept: 'application/json' },
-    });
+    const response = await fetchWithTimeout(`${ENDPOINT}?ids=${ids.map(encodeURIComponent).join(',')}`);
     if (!response.ok) throw new Error(`ReccoBeats ${response.status}`);
     const json = (await response.json()) as { content?: RawFeatures[] };
     // Results come back in any order; match them up by the Spotify link
