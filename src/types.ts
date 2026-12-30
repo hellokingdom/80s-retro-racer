@@ -564,10 +564,27 @@ export interface GameState {
   parSplit: number | null;
   parSplitAge: number;
   /**
-   * The start screen: after picking a song (or the built-in track) the route map waits on
-   * the grid until you press A / Enter / tap. The countdown and the music start then.
+   * The route preview start screen: shown right after Start Game before picking a track
+   * (`nextAction === 'select'`) or before launching the built-in soundtrack (`nextAction === 'race'`).
    */
-  startScreen: { age: number; title: string; artist: string; par: number | null } | null;
+  startScreen: {
+    age: number;
+    title: string;
+    artist: string;
+    par: number | null;
+    nextAction: 'select' | 'race';
+  } | null;
+  /** Sonic-esque song title card animating over track selection before revealing the car burnout slide-in */
+  titleCard: {
+    age: number;
+    title: string;
+    artist: string;
+    cover: HTMLCanvasElement | null;
+    coverUrl: string | null;
+    bpm: number | null;
+    km: number;
+    swapped: boolean;
+  } | null;
   /** Seconds since the start screen was dismissed (the map flies off), 99 when not */
   launchAge: number;
   /** Completed runs; autopilot alternates forest / beach on this */

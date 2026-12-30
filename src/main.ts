@@ -78,6 +78,9 @@ import {
   setViewportMetrics,
   STEER_SPEED,
   streakVanishingPoint,
+  TITLE_CARD_DURATION,
+  TITLE_CARD_REVEAL_AT,
+  TITLE_CARD_SWAP_AT,
 } from './engine/constants';
 import { computeAutopilot } from './engine/autopilot';
 import { HYPER_TIER, resetScore, scoreDrift, tierMultiplier, updateScore } from './engine/score';
@@ -118,9 +121,8 @@ import { InputController } from './engine/input';
 import { clamp } from './engine/projection';
 import { renderFrame } from './engine/renderer';
 import { PixiContext } from './engine/pixiContext';
-import { generateCourse } from './engine/courseGen';
+import { courseKm, generateCourse } from './engine/courseGen';
 import { routeMapFor } from './engine/routeMap';
-import type { LibraryTrack, MusicSource } from './spotify/library';
 import { buildDemoTrack, buildTrack, setParFinish } from './engine/track';
 import type { DriftStyle, GameState, InputState, RouteId, SpriteAtlas, Track } from './types';
 
@@ -342,6 +344,7 @@ async function bootstrap(): Promise<void> {
     parSplit: null,
     parSplitAge: 99,
     startScreen: null,
+    titleCard: null,
     launchAge: 99,
     runCount: 0,
     showMap: false,
@@ -396,14 +399,6 @@ async function bootstrap(): Promise<void> {
   const spotifyReady = spotify.start();
   const musicSelect = new MusicSelect();
   const localMusic = new LocalTrackPlayer();
-  /** The Spotify song picked, waiting on the start screen (already started from the radio player) */
-  let pendingSong: {
-    source: MusicSource;
-    tracks: LibraryTrack[];
-    index: number;
-    track: LibraryTrack;
-    started: boolean;
-  } | null = null;
   /** Start pressed and the song is being started (Spotify takes a moment) */
   let starting = false;
   /** A song's course is being built (tempo lookup, par driver) */
@@ -412,8 +407,35 @@ async function bootstrap(): Promise<void> {
   let launchCalloutDone = false;
   let forkWarnedRoute: RouteId | null = null;
 
-  /** Back to the grid: SELECT MUSIC if Spotify mode is on, otherwise start in-game music */
+  /** True while the Sonic-esque song title card is still covering the grid before the car slide-in reveal */
+  const isTitleCardHolding = (): boolean =>
+    state.titleCard !== null && state.titleCard.age < TITLE_CARD_REVEAL_AT;
+
+  /** Starts the Sonic-esque title card animation over the current screen (Track Select or Route) */
+  const launchTitleCard = (info: {
+    title: string;
+    artist: string;
+    cover: HTMLCanvasElement | null;
+    coverUrl: string | null;
+    bpm: number | null;
+    durationMs: number;
+  }): void => {
+    state.titleCard = {
+      age: 0,
+      title: info.title,
+      artist: info.artist,
+      cover: info.cover,
+      coverUrl: info.coverUrl,
+      bpm: info.bpm,
+      km: courseKm(info.durationMs),
+      swapped: false,
+    };
+    if (sfxEnabled) playTierUpSfx(false);
+  };
+
+  /** Back to the grid: SELECT MUSIC if Spotify mode is on, otherwise start in-game music with title card */
   const toGrid = (withSpotify: boolean): void => {
+    state.titleCard = null;
     resetToGrid(state);
     state.traffic = spawnTraffic(track);
     if (withSpotify) {
@@ -425,21 +447,23 @@ async function bootstrap(): Promise<void> {
         openStartScreen(false);
       }
     } else {
-      pendingSong = null;
-      localMusic.start();
+      raceWithoutSong();
     }
   };
 
-  /** Plays the selected song on your Spotify app immediately from the radio player, builds its course, and shows the map */
+  /**
+   * Plays the selected song on your Spotify app immediately from the radio player, builds its
+   * course, and triggers the Sonic-esque title card right over the track selection screen!
+   */
   const confirmMusic = async (): Promise<void> => {
     const snap = musicSelect.selectedSnapshot();
-    if (!snap || state.phase !== 'select' || buildingCourse) return;
+    if (!snap || state.phase !== 'select' || state.titleCard || buildingCourse) return;
     const picked = snap.track;
     buildingCourse = true;
     localMusic.stop();
 
     // Start playback on Spotify right away while fetching tempo in parallel so pressing PLAY
-    // in the radio player actually starts the song immediately (and reports any error on the LCD).
+    // in the radio player starts the song immediately (and reports any error on the LCD).
     const [played, features] = await Promise.all([
       musicSelect.confirm(snap),
       fetchTempo(picked.id).catch(() => null),
@@ -450,11 +474,12 @@ async function bootstrap(): Promise<void> {
     }
     spotify.expect(picked);
 
+    const resolvedBpm = features?.bpm ?? musicSelect.bpmOf(picked.id);
     // Build this song's course: as long as the song, shaped by its tempo and mood
     const course = generateCourse({
       id: picked.id,
       durationMs: picked.durationMs,
-      bpm: features?.bpm ?? musicSelect.bpmOf(picked.id),
+      bpm: resolvedBpm,
       energy: features?.energy ?? null,
       danceability: features?.danceability ?? null,
       valence: features?.valence ?? null,
@@ -462,60 +487,71 @@ async function bootstrap(): Promise<void> {
     track = buildTrack(course);
     // PAR is the song: each finish goes where a very good run is when the song ends
     computePar(track, state, sprites, course.raceSeconds);
-    resetToGrid(state);
-    state.traffic = spawnTraffic(track);
     // The beat clock can use the song's BPM straight away
     tempoTrackId = picked.id;
-    clock.setSong(features?.bpm ?? musicSelect.bpmOf(picked.id));
+    clock.setSong(resolvedBpm);
     buildingCourse = false;
     if (state.phase !== 'select') return;
-    pendingSong = { ...snap, started: true };
-    showStartScreen(picked.title, picked.artist);
+    // Keep state.phase === 'select' so the Sonic intro slams right OVER the track selection screen,
+    // then swaps cleanly to the 3D grid behind the curtain and parts to reveal the car burnout slide-in!
+    launchTitleCard({
+      title: picked.title,
+      artist: picked.artist,
+      cover: musicSelect.coverOf(picked.coverUrl) ?? spotify.cover,
+      coverUrl: picked.coverUrl,
+      bpm: resolvedBpm,
+      durationMs: picked.durationMs,
+    });
   };
 
-  /** The route map over the grid, waiting for start */
-  const showStartScreen = (title: string, artist: string): void => {
+  /** The route map preview screen (shown after Start Game, before Track Selection or Race) */
+  const showStartScreen = (
+    title: string,
+    artist: string,
+    nextAction: 'select' | 'race',
+    parOverride?: number | null,
+  ): void => {
+    state.titleCard = null;
     resetToGrid(state);
     state.traffic = spawnTraffic(track);
     routeMapFor(track, sprites); // draw it now rather than on the first frame
-    const par = track.par ? Math.min(...Object.values(track.par.seconds).filter((v): v is number => v !== undefined)) : null;
-    state.startScreen = { age: 0, title, artist, par: Number.isFinite(par) ? par : null };
+    const computedPar = track.par
+      ? Math.min(...Object.values(track.par.seconds).filter((v): v is number => v !== undefined))
+      : null;
+    const par =
+      parOverride !== undefined
+        ? parOverride
+        : computedPar !== null && Number.isFinite(computedPar)
+          ? computedPar
+          : null;
+    state.startScreen = { age: 0, title, artist, par, nextAction };
     state.phase = 'countdown';
     state.phaseTime = -INTRO_BURNOUT_SECONDS;
   };
 
   /**
-   * Start pressed on the start screen: ensures the song is playing (Spotify or built-in track)
-   * and starts the countdown. If Spotify failed to start, returns to the radio player with the reason.
+   * Confirmed on the Route screen:
+   * - Spotify ON (`nextAction === 'select'`): advances to Track Selection (Radio Player / Connect).
+   * - Spotify OFF (`nextAction === 'race'`): starts the built-in track with the Sonic title card intro.
    */
   const startRace = async (): Promise<void> => {
-    if (!state.startScreen || starting) return;
-    starting = true;
-    const song = pendingSong;
-    if (song) {
-      if (!song.started) {
-        const ok = await musicSelect.confirm(song);
-        if (!ok) {
-          starting = false;
-          state.startScreen = null;
-          state.phase = 'select';
-          return;
-        }
-        spotify.expect(song.track);
-      }
-    } else {
-      localMusic.start();
+    if (!state.startScreen || starting || state.titleCard) return;
+    if (state.startScreen.nextAction === 'select') {
+      state.startScreen = null;
+      openStartScreen(false);
+      return;
     }
+    starting = true;
+    localMusic.start();
     starting = false;
-    pendingSong = null;
-    state.startScreen = null;
-    state.launchAge = 0;
-    state.phaseTime = -INTRO_BURNOUT_SECONDS;
-    state.skidMarks.length = 0;
-    state.particles.length = 0;
-    state.visualYaw = 0.76;
-    state.visualYawVel = 0;
-    if (sfxEnabled) playTierUpSfx(false);
+    launchTitleCard({
+      title: localMusic.title,
+      artist: localMusic.artist,
+      cover: localMusic.cover,
+      coverUrl: null,
+      bpm: localMusic.bpm,
+      durationMs: localMusic.songShape.durationMs,
+    });
   };
   const showHint = (text: string): void => {
     state.music.hint = text;
@@ -553,18 +589,37 @@ async function bootstrap(): Promise<void> {
     return builtInTrack;
   };
 
-  /** Race the built-in Pacific Mile soundtrack's course instead of a Spotify song */
+  /** Race the built-in Pacific Mile soundtrack immediately with the Sonic title card intro */
   const raceWithoutSong = (): void => {
     const songTrack = builtInSongTrack();
     if (track !== songTrack) {
       track = songTrack;
-      resetToGrid(state);
-      state.traffic = spawnTraffic(track);
     }
     tempoTrackId = localMusic.id;
     clock.setSong(localMusic.bpm);
-    pendingSong = null;
-    showStartScreen(localMusic.title, localMusic.artist);
+    localMusic.start();
+    launchTitleCard({
+      title: localMusic.title,
+      artist: localMusic.artist,
+      cover: localMusic.cover,
+      coverUrl: null,
+      bpm: localMusic.bpm,
+      durationMs: localMusic.songShape.durationMs,
+    });
+  };
+
+  /** Step 1 after Start Game: show the Route Preview before Track Selection (or Race) */
+  const showRoutePreview = (): void => {
+    const songTrack = builtInSongTrack();
+    if (track !== songTrack) track = songTrack;
+    if (spotifyEnabled) {
+      localMusic.stop();
+      showStartScreen('ROUTE MAP', 'NEXT: SELECT MUSIC', 'select', null);
+    } else {
+      tempoTrackId = localMusic.id;
+      clock.setSong(localMusic.bpm);
+      showStartScreen(localMusic.title, localMusic.artist, 'race');
+    }
   };
 
   // Direct PixiJS canvas pointer interaction for the dashboard Main Menu (hover + click/tap)
@@ -593,7 +648,7 @@ async function bootstrap(): Promise<void> {
       return;
     }
     // Allow clicking/tapping directly on the Radio Player (SELECT MUSIC) to browse or play
-    if (state.phase === 'select') {
+    if (state.phase === 'select' && !state.titleCard) {
       const rect = canvas.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
       const nx = (event.clientX - rect.left) / rect.width;
@@ -611,15 +666,19 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  // Tap or click anywhere on the start screen (not on a button) to start
+  // Tap or click anywhere on the route screen (or mid-hold on the title card) to advance
   window.addEventListener('pointerdown', (event) => {
-    if (!state.startScreen || state.startScreen.age < 0.15) return;
     if (
       (event.target as Element | null)?.closest(
         'button, a, input, .options-overlay, .car-select-overlay, .guide',
       )
     )
       return;
+    if (state.titleCard && state.titleCard.age >= 0.75 && state.titleCard.age < TITLE_CARD_REVEAL_AT) {
+      state.titleCard.age = TITLE_CARD_REVEAL_AT;
+      return;
+    }
+    if (!state.startScreen || state.startScreen.age < 0.15) return;
     void startRace();
   });
 
@@ -690,9 +749,8 @@ async function bootstrap(): Promise<void> {
     connectScreen.show();
   };
 
-  const proceedAfterPreRaceMenus = (withMusic: boolean): void => {
-    if (withMusic && spotifyEnabled) openStartScreen(false);
-    else raceWithoutSong();
+  const proceedAfterPreRaceMenus = (_withMusic: boolean): void => {
+    showRoutePreview();
   };
 
   const openMainMenu = (): void => {
@@ -702,6 +760,7 @@ async function bootstrap(): Promise<void> {
     guide?.hide();
     localMusic.stop();
     silenceCarAudio();
+    state.titleCard = null;
     resetToGrid(state);
     state.startScreen = null;
     state.launchAge = 99;
@@ -714,7 +773,11 @@ async function bootstrap(): Promise<void> {
     const backTo = optionsReturnPhase;
     optionsReturnPhase = null;
     if (backTo && backTo !== 'menu') {
-      if (spotifyEnabled && (backTo === 'select' || (state.startScreen && !pendingSong))) {
+      if (state.startScreen) {
+        showRoutePreview();
+        return;
+      }
+      if (spotifyEnabled && backTo === 'select') {
         openStartScreen(false);
         return;
       }
@@ -824,7 +887,6 @@ async function bootstrap(): Promise<void> {
                 localMusic.stop();
               } else {
                 // Switch straight to the built-in in-game soundtrack if actively in a race
-                pendingSong = null;
                 if (
                   !state.startScreen &&
                   (optionsReturnPhase === 'racing' ||
@@ -1063,6 +1125,12 @@ async function bootstrap(): Promise<void> {
       }
     },
     onRestart: () => {
+      if (state.titleCard) {
+        if (state.titleCard.age >= 0.75 && state.titleCard.age < TITLE_CARD_REVEAL_AT) {
+          state.titleCard.age = TITLE_CARD_REVEAL_AT;
+        }
+        return;
+      }
       if (state.phase === 'menu') {
         menuController.confirm();
         return;
@@ -1108,12 +1176,18 @@ async function bootstrap(): Promise<void> {
         else carSelectScreen?.move(1);
         return;
       }
-      if (state.phase !== 'select') return;
+      if (state.phase !== 'select' || state.titleCard) return;
       if (direction === 'left') musicSelect.move(-1);
       else if (direction === 'right') musicSelect.move(1);
       else musicSelect.switchSource(direction === 'up' ? -1 : 1);
     },
     onMenuToggle: () => {
+      if (state.titleCard) {
+        if (state.titleCard.age >= 0.75 && state.titleCard.age < TITLE_CARD_REVEAL_AT) {
+          state.titleCard.age = TITLE_CARD_REVEAL_AT;
+        }
+        return;
+      }
       if (state.phase === 'menu') menuController.confirm();
       else if (state.phase === 'options') optionsScreen?.toggleSelected();
       else if (state.phase === 'carSelect') carSelectScreen?.confirm();
@@ -1121,12 +1195,7 @@ async function bootstrap(): Promise<void> {
       else if (state.startScreen) void startRace();
     },
     onBack: () => {
-      // B / Esc on the start screen: back to the music list (Spotify songs), or back to main menu
-      if (state.startScreen && pendingSong) {
-        pendingSong = null;
-        toGrid(true);
-        return;
-      }
+      if (state.titleCard) return;
       if (state.startScreen) {
         openMainMenu();
         return;
@@ -1230,10 +1299,16 @@ async function bootstrap(): Promise<void> {
         state.phase === 'select' ||
         state.phase === 'options' ||
         state.phase === 'carSelect' ||
-        state.startScreen !== null,
+        state.startScreen !== null ||
+        isTitleCardHolding(),
       state.phase === 'finished',
       padUi?.active ?? false,
     );
+
+    // Hydrate Sonic title card cover if it finishes downloading mid-animation
+    if (state.titleCard && !state.titleCard.cover) {
+      state.titleCard.cover = musicSelect.coverOf(state.titleCard.coverUrl) ?? spotify.cover;
+    }
 
     // (Browsing any menu with the arrows shouldn't take over from the demo driver)
     if (
@@ -1267,7 +1342,7 @@ async function bootstrap(): Promise<void> {
       }
       if (sfxEnabled) {
         // 3 - 2 - 1 countdown voice synced to the on-screen digits (after burnout arrival)
-        if (state.phase === 'countdown' && !state.startScreen && state.phaseTime >= 0) {
+        if (state.phase === 'countdown' && !state.startScreen && !isTitleCardHolding() && state.phaseTime >= 0) {
           const digit = Math.ceil(COUNTDOWN_SECONDS - state.phaseTime);
           if (digit >= 1 && digit <= 3 && digit !== lastCountdownSpoken) {
             lastCountdownSpoken = digit;
@@ -1392,9 +1467,10 @@ async function bootstrap(): Promise<void> {
       const route = track.routes[state.routeId];
       const seg = route.segments[Math.floor(state.position / SEGMENT_LENGTH) % route.segments.length];
       const inRace = state.phase === 'countdown' || state.phase === 'racing' || state.phase === 'finished';
-      const burnout = introBurnoutPose(state.phase, state.phaseTime, Boolean(state.startScreen));
+      const gridHold = Boolean(state.startScreen) || isTitleCardHolding();
+      const burnout = introBurnoutPose(state.phase, state.phaseTime, gridHold);
       const countdownRevBlip =
-        state.phase === 'countdown' && !state.startScreen && state.phaseTime >= 0 && (state.phaseTime % 1) < 0.24;
+        state.phase === 'countdown' && !gridHold && state.phaseTime >= 0 && (state.phaseTime % 1) < 0.24;
       const launchScreech = state.phase === 'racing' && state.raceTime < 0.55;
       const throttle =
         state.phase === 'finished'
@@ -1419,7 +1495,7 @@ async function bootstrap(): Promise<void> {
           : Math.abs(state.driftAngle);
       updateCarAudio({
         enabled: sfxEnabled,
-        active: inRace && !state.startScreen,
+        active: inRace && !gridHold,
         countdown: state.phase === 'countdown',
         speedRatio: burnout.active ? 0.32 * (1 - burnout.t * 0.4) : state.speed / MAX_SPEED,
         throttle,
@@ -1761,7 +1837,29 @@ function stepSimulation(
   state.time += dt;
   state.parSplitAge += dt;
   state.launchAge += dt;
-  // On the start screen the grid waits: the burnout & countdown start when you press start
+  // Sonic-esque title card lifecycle: slam over Track Selection -> swap cleanly to 3D grid -> reveal burnout!
+  if (!headless && state.titleCard) {
+    state.titleCard.age += dt;
+    if (state.titleCard.age >= TITLE_CARD_SWAP_AT && !state.titleCard.swapped) {
+      const card = state.titleCard;
+      card.swapped = true;
+      resetToGrid(state);
+      state.traffic = spawnTraffic(track);
+      state.titleCard = card;
+      state.startScreen = null;
+      state.phase = 'countdown';
+      state.phaseTime = -INTRO_BURNOUT_SECONDS;
+      state.visualYaw = 0.76;
+      state.visualYawVel = 0;
+      state.launchAge = 99;
+    }
+    if (state.titleCard.age < TITLE_CARD_REVEAL_AT) {
+      state.phaseTime = -INTRO_BURNOUT_SECONDS - dt;
+    } else if (state.titleCard.age >= TITLE_CARD_DURATION) {
+      state.titleCard = null;
+    }
+  }
+  // On the start screen the grid waits: the burnout & countdown start when you advance
   if (state.startScreen) {
     state.startScreen.age += dt;
     state.phaseTime = -INTRO_BURNOUT_SECONDS - dt;
@@ -2267,7 +2365,8 @@ function stepSimulation(
   }
 
   // --- 5. Physically Grounded Spring-Damped 3D Car Yaw ---
-  const burnout = introBurnoutPose(state.phase, state.phaseTime, Boolean(state.startScreen));
+  const gridHold = Boolean(state.startScreen) || (state.titleCard !== null && state.titleCard.age < TITLE_CARD_REVEAL_AT);
+  const burnout = introBurnoutPose(state.phase, state.phaseTime, gridHold);
   if (burnout.active) {
     state.visualYaw = burnout.yaw;
     state.visualYawVel = 0;
@@ -2581,7 +2680,8 @@ function updateDriftEffects(
   const frameIdx = yawToFrameIndex(state.visualYaw, sprites.car.count);
   const anchors = sprites.car.anchors[frameIdx];
   const basePlace = playerCarPlacement(state.visualYaw, state.driftDepth, CAR_CANVAS_WIDTH, CAR_CANVAS_HEIGHT);
-  const burnout = introBurnoutPose(state.phase, state.phaseTime, Boolean(state.startScreen));
+  const gridHold = Boolean(state.startScreen) || (state.titleCard !== null && state.titleCard.age < TITLE_CARD_REVEAL_AT);
+  const burnout = introBurnoutPose(state.phase, state.phaseTime, gridHold);
   const scaleX = basePlace.scaleX * burnout.scaleMult;
   const scaleY = basePlace.scaleY * burnout.scaleMult;
   const placeW = CAR_CANVAS_WIDTH * scaleX;
@@ -2666,7 +2766,7 @@ function updateDriftEffects(
         });
       }
     }
-  } else if (state.phase === 'countdown' && !state.startScreen && state.phaseTime >= 0) {
+  } else if (state.phase === 'countdown' && !gridHold && state.phaseTime >= 0) {
     // Staging on the grid: warm wisps rising lazily off the freshly-heated rear tires
     for (const [wx, wy] of [
       [leftWheelX, leftWheelY],

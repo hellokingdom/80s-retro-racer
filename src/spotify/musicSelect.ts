@@ -120,6 +120,13 @@ export class MusicSelect {
     return this.bpm.get(id) ?? null;
   }
 
+  /** Returns the already-loaded pixel cover canvas for a URL, if ready */
+  coverOf(url: string | null): HTMLCanvasElement | null {
+    if (!url) return null;
+    const c = this.covers.get(url);
+    return c instanceof HTMLCanvasElement ? c : null;
+  }
+
   private async loadCurrent(): Promise<void> {
     const key = this.key;
     const source = this.source;

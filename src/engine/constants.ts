@@ -353,6 +353,10 @@ export const SEA_EDGE = 3.4;
 export const INTRO_BURNOUT_SECONDS = 1.05;
 /** Grid countdown before GO, in seconds */
 export const COUNTDOWN_SECONDS = 3;
+/** Sonic-esque track title card timing: slam in over track select -> hold -> part to reveal burnout */
+export const TITLE_CARD_SWAP_AT = 0.44;
+export const TITLE_CARD_REVEAL_AT = 2.15;
+export const TITLE_CARD_DURATION = 2.75;
 
 export interface IntroBurnoutPose {
   active: boolean;

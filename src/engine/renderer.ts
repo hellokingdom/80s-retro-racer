@@ -71,6 +71,8 @@ import {
   SHADOW_CAM_DIST_M,
   SPRITE_WORLD_SCALE,
   streakVanishingPoint,
+  TITLE_CARD_DURATION,
+  TITLE_CARD_REVEAL_AT,
 } from './constants'
 import { COVER_PIXELS } from '../spotify/pixelArt'
 import { courseKm } from './courseGen'
@@ -128,6 +130,9 @@ export function renderFrame(
       renderMainMenu(ctx, state)
     } else if (state.phase === 'select' && state.select) {
       renderMusicSelect(ctx, state.select, state)
+    }
+    if (state.titleCard) {
+      renderTitleCard(ctx, state)
     }
     return
   }
@@ -575,8 +580,10 @@ export function renderFrame(
   // Floating arcade skid callouts (CHAIN X2!, CLOSE CALL!, PERFECT BOOST!)
   renderDriftCallout(ctx, state)
 
-  // 6. Retro Arcade HUD (hidden on full-screen menus & route preview), minimap, race overlays
-  const hideRaceHud = Boolean(state.startScreen)
+  // 6. Retro Arcade HUD (hidden on full-screen menus, route preview & title card hold), minimap, race overlays
+  const hideRaceHud =
+    Boolean(state.startScreen) ||
+    (state.titleCard !== null && state.titleCard.age < TITLE_CARD_REVEAL_AT + 0.14)
   if (!hideRaceHud) {
     renderHud(ctx, state, track, baseSegment.zoneName, (track.depth[state.routeId] ?? 0) + 1)
     renderMusicCard(ctx, state)
@@ -595,6 +602,9 @@ export function renderFrame(
     renderRaceOverlay(ctx, state)
   }
   renderStartScreen(ctx, state, track, sprites)
+  if (state.titleCard) {
+    renderTitleCard(ctx, state)
+  }
 }
 
 /**
@@ -742,7 +752,7 @@ function renderStartFlagGirl(
   // Choose animation frame synced to burnout, 3-2-1 countdown, GO! flag whip, and goodbye wave
   let frame = 0
   if (state.phase === 'countdown') {
-    if (state.startScreen || state.phaseTime < 0) frame = 0
+    if (state.startScreen || isTitleCardHolding(state) || state.phaseTime < 0) frame = 0
     else if (state.phaseTime < 1) frame = 1
     else if (state.phaseTime < 2) frame = 2
     else frame = 3
@@ -868,7 +878,7 @@ function renderStartScreen(ctx: DrawContext, state: GameState, track: Track, spr
     })
   }
 
-  // Status bar: the song, its artist and par
+  // Status bar: route header or song + artist + par
   if (screen) {
     ctx.fillStyle = PAL.ink
     ctx.fillRect(sx, sy, sc.w, barH)
@@ -876,11 +886,12 @@ function renderStartScreen(ctx: DrawContext, state: GameState, track: Track, spr
     ctx.fillRect(sx, sy, sc.w, barH - 4)
     ctx.fillStyle = PAL.cyan
     ctx.fillRect(sx, sy + barH - 4, sc.w, 2)
-    const right = [screen.artist.toUpperCase().slice(0, 22), screen.par !== null ? `PAR ${formatRaceTime(screen.par).slice(0, 5)}` : '']
+    const right = [screen.artist.toUpperCase().slice(0, 24), screen.par !== null ? `PAR ${formatRaceTime(screen.par).slice(0, 5)}` : '']
       .filter(Boolean)
       .join(' · ')
     const rightW = measureArcadeText(right, 1)
-    drawArcadeText(ctx, fitArcadeText(`♫ ${screen.title}`, sc.w - rightW - 60), sx + 12, sy + 6, 'gold', 1, 'left')
+    const leftText = screen.nextAction === 'select' ? screen.title : `♫ ${screen.title}`
+    drawArcadeText(ctx, fitArcadeText(leftText, sc.w - rightW - 60), sx + 12, sy + 6, 'gold', 1, 'left')
     drawArcadeText(ctx, right, sx + sc.w - 12, sy + 6, 'cyan', 1, 'right')
   }
 
@@ -889,8 +900,15 @@ function renderStartScreen(ctx: DrawContext, state: GameState, track: Track, spr
   ctx.restore()
 
   if (screen) {
-    // PRESS START along the frame's bottom strip, clear of the map
-    const label = state.touchControls ? 'TAP TO START' : 'PRESS A OR ENTER TO START'
+    // Bottom prompt along the frame's bottom strip, clear of the map
+    const label =
+      screen.nextAction === 'select'
+        ? state.touchControls
+          ? 'TAP TO SELECT MUSIC'
+          : 'PRESS A OR ENTER FOR MUSIC'
+        : state.touchControls
+          ? 'TAP TO START'
+          : 'PRESS A OR ENTER TO START'
     const on = Math.floor(t * 3.2) % 2 === 0
     const half = measureArcadeText(label, 1) / 2
     const ty = sy + sc.h + 2
@@ -907,6 +925,305 @@ function renderStartScreen(ctx: DrawContext, state: GameState, track: Track, spr
     ctx.fillStyle = `rgba(255, 255, 255, ${(0.75 * Math.pow(1 - outT, 2)).toFixed(3)})`
     ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
   }
+}
+
+const isTitleCardHolding = (state: GameState): boolean =>
+  state.titleCard !== null && state.titleCard.age < TITLE_CARD_REVEAL_AT
+
+/** Wraps a song title cleanly across 1–2 arcade text lines so long titles never clip */
+function wrapTitleLines(text: string, maxW: number, scale: number): string[] {
+  const clean = text.trim() || 'NOW PLAYING'
+  if (measureArcadeText(clean, scale) <= maxW) return [clean]
+  const words = clean.split(/\s+/)
+  if (words.length <= 1) return [fitArcadeText(clean, maxW)]
+  let line1 = ''
+  let split = 0
+  for (let i = 0; i < words.length; i++) {
+    const candidate = line1 ? `${line1} ${words[i]}` : words[i]
+    if (measureArcadeText(candidate, scale) <= maxW || !line1) {
+      line1 = candidate
+      split = i + 1
+    } else {
+      break
+    }
+  }
+  const rest = words.slice(split).join(' ')
+  if (!rest) return [fitArcadeText(line1, maxW)]
+  // Fit line 2 with ellipsis if still longer than maxW
+  let line2 = rest
+  while (line2.length > 1 && measureArcadeText(`${line2}…`, scale) > maxW) {
+    line2 = line2.slice(0, -1)
+  }
+  if (line2 !== rest) line2 = `${line2.trimEnd()}…`
+  return [line1, line2]
+}
+
+/**
+ * Sonic-esque 16-bit Zone Title Card animating directly over Track Selection after picking a
+ * track: midnight shutters swallow the radio screen, iconic SEGA blue vertical ribbon + hot
+ * magenta checkered racing bar slam in, the album artwork locks boldly over the carousel with
+ * a golden ring emblem & song title, holds to the beat, then whips off to reveal the Ferrari
+ * sliding sideways onto the starting grid!
+ */
+function renderTitleCard(ctx: DrawContext, state: GameState): void {
+  const card = state.titleCard
+  if (!card) return
+  const age = card.age
+  if (age >= TITLE_CARD_DURATION) return
+
+  const easeOut3 = (t: number): number => 1 - Math.pow(1 - clamp(t, 0, 1), 3)
+  const easeIn3 = (t: number): number => Math.pow(clamp(t, 0, 1), 3)
+  const backOut = (t: number): number => {
+    const u = clamp(t, 0, 1) - 1
+    const c1 = 1.65
+    const c3 = c1 + 1
+    return 1 + c3 * u * u * u + c1 * u * u
+  }
+
+  const revealing = age >= TITLE_CARD_REVEAL_AT
+  const revealT = revealing ? clamp((age - TITLE_CARD_REVEAL_AT) / (TITLE_CARD_DURATION - TITLE_CARD_REVEAL_AT), 0, 1) : 0
+
+  // 1. Midnight synthwave shutter curtains (close over Track Select 0..0.40s, split open 2.15..2.52s)
+  const closeIn = easeOut3(age / 0.38)
+  const openOut = easeIn3((age - TITLE_CARD_REVEAL_AT) / 0.36)
+  const halfH = Math.ceil(SCREEN_HEIGHT / 2)
+  const shutterCov = revealing ? 1 - openOut : closeIn
+  if (shutterCov > 0.005) {
+    const topH = Math.ceil(halfH * shutterCov)
+    const botY = SCREEN_HEIGHT - topH
+    ctx.fillStyle = '#090420'
+    ctx.fillRect(0, 0, SCREEN_WIDTH, topH)
+    ctx.fillRect(0, botY, SCREEN_WIDTH, topH + 2)
+
+    // Subtle animated neon synth speed-streaks racing across the dark shutter during hold
+    const holdStreakAlpha = clamp(shutterCov * (revealing ? 1 - openOut : closeIn), 0, 1)
+    if (holdStreakAlpha > 0.15) {
+      ctx.save()
+      ctx.globalAlpha = holdStreakAlpha * 0.22
+      for (let i = 0; i < 8; i++) {
+        const sy = 36 + i * 64
+        const inTop = sy < topH - 6
+        const inBot = sy > botY + 6
+        if (!inTop && !inBot) continue
+        const speed = 420 + (i % 3) * 180
+        const len = 140 + (i % 4) * 55
+        const sx = SCREEN_WIDTH - ((state.time * speed + i * 217) % (SCREEN_WIDTH + len + 120))
+        ctx.fillStyle = i % 2 === 0 ? PAL.cyan : PAL.pink
+        ctx.fillRect(Math.round(sx), sy, len, 2)
+      }
+      ctx.restore()
+    }
+
+    // Glowing neon leading edge on the shutters as they slam shut or split open
+    if (shutterCov < 0.995) {
+      ctx.fillStyle = PAL.cyan
+      ctx.fillRect(0, Math.max(0, topH - 4), SCREEN_WIDTH, 4)
+      ctx.fillStyle = PAL.pink
+      ctx.fillRect(0, Math.min(SCREEN_HEIGHT - 4, botY), SCREEN_WIDTH, 4)
+    }
+  }
+
+  // 2. Iconic Sonic Vertical Electric-Blue Ribbon (left side, slams DOWN then shoots UP)
+  const ribbonIn = easeOut3((age - 0.04) / 0.32)
+  const ribbonOut = easeIn3((age - TITLE_CARD_REVEAL_AT) / 0.44)
+  const ribbonY = revealing
+    ? Math.round(-ribbonOut * (SCREEN_HEIGHT + 40))
+    : Math.round(-(1 - ribbonIn) * (SCREEN_HEIGHT + 40))
+  const ribbonX = 56
+  const ribbonW = 132
+  if (ribbonY < SCREEN_HEIGHT && ribbonY + SCREEN_HEIGHT > -10) {
+    // Deep ink shadow
+    ctx.fillStyle = 'rgba(5, 2, 16, 0.75)'
+    ctx.fillRect(ribbonX + 8, ribbonY, ribbonW, SCREEN_HEIGHT)
+    // Layered SEGA electric royal blue panels
+    ctx.fillStyle = '#0e28a8'
+    ctx.fillRect(ribbonX, ribbonY, ribbonW, SCREEN_HEIGHT)
+    ctx.fillStyle = '#1b4bf0'
+    ctx.fillRect(ribbonX + 10, ribbonY, ribbonW - 22, SCREEN_HEIGHT)
+    ctx.fillStyle = '#3b7aff'
+    ctx.fillRect(ribbonX + 20, ribbonY, 18, SCREEN_HEIGHT)
+    // Crisp Sonic gold & cyan vertical edge stripes
+    ctx.fillStyle = PAL.gold
+    ctx.fillRect(ribbonX, ribbonY, 6, SCREEN_HEIGHT)
+    ctx.fillStyle = PAL.cyan
+    ctx.fillRect(ribbonX + ribbonW - 6, ribbonY, 6, SCREEN_HEIGHT)
+    // Subtle repeating chevron speed bars inside the blue ribbon
+    const scrollY = Math.floor(state.time * 90) % 36
+    ctx.fillStyle = 'rgba(10, 20, 90, 0.4)'
+    for (let y = -36 + scrollY; y < SCREEN_HEIGHT; y += 36) {
+      ctx.fillRect(ribbonX + 6, ribbonY + y, ribbonW - 12, 8)
+    }
+    // Badge stamps on the ribbon
+    drawArcadeText(ctx, 'BEAT', ribbonX + ribbonW / 2, ribbonY + 46, 'gold', 1, 'center')
+    drawArcadeText(ctx, 'RACER', ribbonX + ribbonW / 2, ribbonY + 66, 'white', 1, 'center')
+    drawArcadeText(ctx, 'STAGE', ribbonX + ribbonW / 2, ribbonY + SCREEN_HEIGHT - 86, 'cyan', 1, 'center')
+    drawArcadeText(ctx, '01', ribbonX + ribbonW / 2, ribbonY + SCREEN_HEIGHT - 64, 'gold', 2, 'center')
+  }
+
+  // 3. Iconic Sonic Horizontal Hot-Magenta / Checkered Racing Bar (slams IN from right, shoots RIGHT)
+  const barIn = easeOut3((age - 0.08) / 0.32)
+  const barOut = easeIn3((age - (TITLE_CARD_REVEAL_AT + 0.04)) / 0.46)
+  const barX = revealing
+    ? Math.round(barOut * (SCREEN_WIDTH + 60))
+    : Math.round((1 - barIn) * (SCREEN_WIDTH + 60))
+  const barY = 356
+  const barH = 84
+  if (barX < SCREEN_WIDTH + 20) {
+    // Drop shadow
+    ctx.fillStyle = 'rgba(5, 2, 16, 0.72)'
+    ctx.fillRect(barX, barY + 8, SCREEN_WIDTH, barH)
+    // Magenta / crimson arcade band
+    ctx.fillStyle = '#a80f52'
+    ctx.fillRect(barX, barY, SCREEN_WIDTH, barH)
+    ctx.fillStyle = '#e81e72'
+    ctx.fillRect(barX, barY + 12, SCREEN_WIDTH, barH - 24)
+    ctx.fillStyle = '#ff5c9e'
+    ctx.fillRect(barX, barY + 14, SCREEN_WIDTH, 6)
+    // Scrolling 16-bit black & white checkered racing strips along top & bottom of the bar
+    const chk = 12
+    const chkShift = Math.floor(state.time * 120) % (chk * 2)
+    for (let x = -chk * 2; x < SCREEN_WIDTH + chk * 2; x += chk) {
+      const colIdx = Math.floor((x + chk * 4) / chk)
+      const isWhiteTop = colIdx % 2 === 0
+      const px = barX + x - chkShift
+      ctx.fillStyle = isWhiteTop ? '#fff8e8' : PAL.ink
+      ctx.fillRect(px, barY, chk, 10)
+      ctx.fillStyle = isWhiteTop ? PAL.ink : '#fff8e8'
+      ctx.fillRect(px, barY + barH - 10, chk, 10)
+    }
+    // Artist name + BPM / KM metadata inside the bar
+    const metaParts: string[] = []
+    if (card.bpm) metaParts.push(`${Math.round(card.bpm)} BPM`)
+    if (card.km > 0) metaParts.push(`${card.km.toFixed(1)} KM`)
+    const metaText = metaParts.join(' · ') || 'MIAMI COAST'
+    const metaW = measureArcadeText(metaText, 1)
+    const artistMaxW = SCREEN_WIDTH - 230 - metaW - 44
+    drawArcadeText(
+      ctx,
+      fitArcadeText(card.artist.toUpperCase() || 'BEAT RACER OST', Math.max(120, artistMaxW)),
+      barX + 218,
+      barY + 34,
+      'white',
+      1,
+      'left',
+    )
+    drawArcadeText(ctx, metaText, barX + SCREEN_WIDTH - 32, barY + 34, 'gold', 1, 'right')
+  }
+
+  // 4. Hero Album Artwork Showcase (boldly covering the track selection carousel!)
+  const artIn = backOut((age - 0.1) / 0.34)
+  const artOut = easeIn3((age - (TITLE_CARD_REVEAL_AT + 0.02)) / 0.42)
+  const artBaseSize = 166
+  const beatPop = !revealing && age > 0.44 ? 1 + state.beatPulse * 0.045 : 1
+  const artScale = revealing ? Math.max(0.01, (1 - artOut * 0.72) * beatPop) : Math.max(0.01, artIn * beatPop)
+  const artCx = revealing
+    ? Math.round(290 - artOut * 420)
+    : Math.round(290 + (1 - easeOut3((age - 0.1) / 0.32)) * 180)
+  const artCy = 202
+  if (artScale > 0.04 && artCx > -140) {
+    ctx.save()
+    ctx.translate(artCx, artCy)
+    ctx.scale(artScale, artScale)
+
+    // Sonic-style pulsing golden emblem ring behind the album artwork
+    const ringR = artBaseSize * 0.64 + state.beatPulse * 6
+    ctx.save()
+    ctx.rotate(state.time * 0.7)
+    ctx.fillStyle = PAL.gold
+    ctx.fillRect(-ringR, -ringR, ringR * 2, ringR * 2)
+    ctx.fillStyle = '#0b0524'
+    ctx.fillRect(-(ringR - 8), -(ringR - 8), (ringR - 8) * 2, (ringR - 8) * 2)
+    ctx.restore()
+
+    // Chunky 16-bit framed album cover
+    const half = artBaseSize / 2
+    ctx.fillStyle = 'rgba(4, 1, 14, 0.85)'
+    ctx.fillRect(-half + 8, -half + 8, artBaseSize, artBaseSize)
+    ctx.fillStyle = PAL.ink
+    ctx.fillRect(-half - 8, -half - 8, artBaseSize + 16, artBaseSize + 16)
+    ctx.fillStyle = PAL.gold
+    ctx.fillRect(-half - 5, -half - 5, artBaseSize + 10, artBaseSize + 10)
+    ctx.fillStyle = PAL.ink
+    ctx.fillRect(-half - 2, -half - 2, artBaseSize + 4, artBaseSize + 4)
+
+    const smoothing = ctx.imageSmoothingEnabled
+    ctx.imageSmoothingEnabled = false
+    if (card.cover) {
+      ctx.drawImage(card.cover, -half, -half, artBaseSize, artBaseSize)
+    } else {
+      ctx.fillStyle = '#1d1044'
+      ctx.fillRect(-half, -half, artBaseSize, artBaseSize)
+      drawArcadeText(ctx, '♫', 0, -14, 'cyan', 2, 'center')
+    }
+    ctx.imageSmoothingEnabled = smoothing
+
+    // Cyan arcade corner brackets
+    ctx.fillStyle = PAL.cyan
+    const cb = 16
+    ctx.fillRect(-half - 6, -half - 6, cb, 4)
+    ctx.fillRect(-half - 6, -half - 6, 4, cb)
+    ctx.fillRect(half + 6 - cb, -half - 6, cb, 4)
+    ctx.fillRect(half + 2, -half - 6, 4, cb)
+    ctx.fillRect(-half - 6, half + 2, cb, 4)
+    ctx.fillRect(-half - 6, half + 6 - cb, 4, cb)
+    ctx.fillRect(half + 6 - cb, half + 2, cb, 4)
+    ctx.fillRect(half + 2, half + 6 - cb, 4, cb)
+
+    // Brief glossy sheen sweep across the artwork during the hold
+    const sheenT = (age - 0.62) / 0.55
+    if (sheenT > 0 && sheenT < 1) {
+      const sx = lerp(-half - 20, half + 20, sheenT)
+      ctx.globalAlpha = (1 - Math.abs(sheenT - 0.5) * 2) * 0.42
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(sx - 10, -half, 20, artBaseSize)
+      ctx.globalAlpha = 1
+    }
+    ctx.restore()
+  }
+
+  // 5. Giant Sonic-style Song Title Banner (zips IN from right, whips LEFT on reveal)
+  const textIn = easeOut3((age - 0.14) / 0.3)
+  const textOut = easeIn3((age - (TITLE_CARD_REVEAL_AT + 0.01)) / 0.42)
+  const textShiftX = revealing
+    ? Math.round(-textOut * (SCREEN_WIDTH + 60))
+    : Math.round((1 - textIn) * 580)
+  const titleX = 408 + textShiftX
+  const titleMaxW = SCREEN_WIDTH - 408 - 28
+  if (titleX < SCREEN_WIDTH + 40 && titleX + titleMaxW > -40) {
+    // Eyebrow badge: NOW PLAYING
+    const blink = Math.floor(state.time * 5) % 2 === 0
+    drawArcadeText(ctx, '▶ NOW PLAYING', titleX, 114, blink ? 'cyan' : 'gold', 1, 'left')
+
+    // Bold 2x Sonic-style song title (auto-wraps up to 2 crisp lines)
+    const lines = wrapTitleLines(card.title.toUpperCase(), titleMaxW, 2)
+    const lineStep = 40
+    const startY = lines.length > 1 ? 148 : 168
+    lines.forEach((line, idx) => {
+      const ly = startY + idx * lineStep
+      drawArcadeText(ctx, line, titleX, ly, idx === 0 ? 'white' : 'gold', 2, 'left')
+    })
+
+    // Classic Sonic "ACT 1" style zone badge underneath the title
+    const zoneY = startY + lines.length * lineStep + 14
+    ctx.fillStyle = PAL.gold
+    ctx.fillRect(titleX, zoneY, 72, 22)
+    ctx.fillStyle = PAL.ink
+    ctx.fillRect(titleX + 2, zoneY + 2, 68, 18)
+    drawArcadeText(ctx, 'ACT 1', titleX + 36, zoneY + 4, 'gold', 1, 'center')
+    drawArcadeText(ctx, 'MIAMI COAST', titleX + 86, zoneY + 4, 'cyan', 1, 'left')
+  }
+
+  // 6. Crisp golden-white impact flash right as the Sonic bars slam into place
+  if (age >= 0.34 && age < 0.5) {
+    const f = 1 - (age - 0.34) / 0.16
+    ctx.save()
+    ctx.globalCompositeOperation = 'lighter'
+    ctx.fillStyle = `rgba(255, 248, 214, ${(f * f * 0.48).toFixed(3)})`
+    ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+    ctx.restore()
+  }
+  // Suppress unused revealT warning cleanly if compiler checks it
+  void revealT
 }
 
 /** Course map (countdown / M key) and the corner minimap. Hidden for now. */
@@ -4522,7 +4839,7 @@ function renderPlayerCar(
   basePercent: number,
   cameraLateral: number,
 ): void {
-  const burnout = introBurnoutPose(state.phase, state.phaseTime, Boolean(state.startScreen))
+  const burnout = introBurnoutPose(state.phase, state.phaseTime, Boolean(state.startScreen) || isTitleCardHolding(state))
   const frameIdx = yawToFrameIndex(state.visualYaw, sprites.car.count)
   const wheelFrame: 0 | 1 = burnout.active
     ? Math.floor(state.time * 28) % 2 === 0
@@ -4548,7 +4865,7 @@ function renderPlayerCar(
   const bob = playerCarBob(state, 0)
   // V12 idle rev tremble & blip squat on 3-2-1, plus deep launch squat off the line
   const stagingRev =
-    state.phase === 'countdown' && !state.startScreen && state.phaseTime >= 0 && state.phaseTime % 1 < 0.24
+    state.phase === 'countdown' && !state.startScreen && !isTitleCardHolding(state) && state.phaseTime >= 0 && state.phaseTime % 1 < 0.24
   const revTremble =
     burnout.active
       ? Math.sin(state.time * 72) * 1.1
@@ -5770,7 +6087,7 @@ function renderRaceOverlay(
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
 
-  if (state.phase === 'countdown' && !state.startScreen) {
+  if (state.phase === 'countdown' && !state.startScreen && !isTitleCardHolding(state)) {
     if (state.phaseTime < 0) {
       const flash = Math.floor(state.time * 10) % 2 === 0
       drawArcadeText(
@@ -6118,7 +6435,7 @@ function renderHud(
 
   const tachW = 204
   const tachX = rightEdge - tachW
-  const burnout = introBurnoutPose(state.phase, state.phaseTime, Boolean(state.startScreen))
+  const burnout = introBurnoutPose(state.phase, state.phaseTime, Boolean(state.startScreen) || isTitleCardHolding(state))
   const tachRatio = burnout.active
     ? 0.84 - burnout.t * 0.32 + Math.sin(state.time * 40) * 0.05
     : state.phase === 'countdown' && state.phaseTime >= 0
