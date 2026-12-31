@@ -44,6 +44,9 @@ import timeLowUrl from '../assets/voices/time_low.mp3';
 import timeUpUrl from '../assets/voices/time_up.mp3';
 import timeOverUrl from '../assets/voices/time_over.mp3';
 import extraTimeUrl from '../assets/voices/extra_time.mp3';
+import engineIdleUrl from '../assets/sfx/engine_idle.mp3';
+import engineMidUrl from '../assets/sfx/engine_mid.mp3';
+import engineHighUrl from '../assets/sfx/engine_high.mp3';
 
 /**
  * Lightweight WebAudio 80s synthwave SFX:
@@ -550,15 +553,29 @@ export interface CarAudioInput {
   dt: number;
 }
 
+interface EngineSampleRig {
+  idleSrc: AudioBufferSourceNode;
+  midSrc: AudioBufferSourceNode;
+  highSrc: AudioBufferSourceNode;
+  idleGain: GainNode;
+  midGain: GainNode;
+  highGain: GainNode;
+  filter: BiquadFilterNode;
+  masterGain: GainNode;
+}
+
 interface CarSynth {
   ac: AudioContext;
-  // Ferrari flat-12 engine voice
+  // Fallback synth Ferrari flat-12 engine voice (smoothly muted once real samples load)
   oscSub: OscillatorNode;
   oscMain: OscillatorNode;
   oscFifth: OscillatorNode;
   oscOct: OscillatorNode;
   engineFilter: BiquadFilterNode;
   engineGain: GainNode;
+  // 3-layer sampled Ferrari flat-12 engine rig (idle / mid / high RPM loops)
+  samples: EngineSampleRig | null;
+  samplesLoading: boolean;
   // Tire skid (dual resonant slip-stick formants + asphalt scrub + tonal full-skid screech)
   skidBp1: BiquadFilterNode;
   skidBp2: BiquadFilterNode;
@@ -582,8 +599,107 @@ interface CarSynth {
 
 let carSynth: CarSynth | null = null;
 
+/**
+ * Trims MP3 encoder padding from start/end and applies a sample-accurate 220ms equal-power
+ * crossfade so WebAudio `loop = true` wraps seamlessly with zero click or silence blip.
+ */
+function makeSeamlessLoopBuffer(ac: AudioContext, src: AudioBuffer): AudioBuffer {
+  const sr = src.sampleRate;
+  const trim = Math.min(Math.floor(sr * 0.065), Math.floor(src.length * 0.05));
+  const usable = src.length - trim * 2;
+  const xf = Math.min(Math.floor(sr * 0.22), Math.floor(usable * 0.15));
+  const outLen = usable - xf;
+  if (outLen <= sr * 0.5) return src;
+  const out = ac.createBuffer(src.numberOfChannels, outLen, sr);
+  for (let ch = 0; ch < src.numberOfChannels; ch++) {
+    const inp = src.getChannelData(ch);
+    const dst = out.getChannelData(ch);
+    for (let i = 0; i < outLen; i++) {
+      dst[i] = inp[trim + i];
+    }
+    for (let i = 0; i < xf; i++) {
+      const a = (i / xf) * Math.PI * 0.5;
+      const head = inp[trim + i];
+      const tail = inp[trim + outLen + i];
+      dst[i] = head * Math.sin(a) + tail * Math.cos(a);
+    }
+  }
+  return out;
+}
+
+let engineRawBytes: Promise<[ArrayBuffer, ArrayBuffer, ArrayBuffer] | null> | null = null;
+function fetchEngineBytes(): Promise<[ArrayBuffer, ArrayBuffer, ArrayBuffer] | null> {
+  if (!engineRawBytes) {
+    engineRawBytes = Promise.all(
+      [engineIdleUrl, engineMidUrl, engineHighUrl].map((u) =>
+        fetch(u).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(u)))),
+      ),
+    )
+      .then((arr) => arr as [ArrayBuffer, ArrayBuffer, ArrayBuffer])
+      .catch(() => null);
+  }
+  return engineRawBytes;
+}
+
+function attachEngineSamples(synth: CarSynth): void {
+  if (synth.samples || synth.samplesLoading) return;
+  synth.samplesLoading = true;
+  const ac = synth.ac;
+  void fetchEngineBytes()
+    .then(async (raw) => {
+      if (!raw || carSynth !== synth) return;
+      const [idleBuf, midBuf, highBuf] = await Promise.all(
+        raw.map((b) => ac.decodeAudioData(b.slice(0)).then((d) => makeSeamlessLoopBuffer(ac, d))),
+      );
+      if (carSynth !== synth || ac.state === 'closed') return;
+
+      const filter = ac.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 3200;
+      filter.Q.value = 0.7;
+
+      const masterGain = ac.createGain();
+      masterGain.gain.value = 0;
+
+      const makeLayer = (buf: AudioBuffer): { src: AudioBufferSourceNode; gain: GainNode } => {
+        const src = ac.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+        const gain = ac.createGain();
+        gain.gain.value = 0;
+        src.connect(gain).connect(filter);
+        src.start();
+        return { src, gain };
+      };
+
+      const idle = makeLayer(idleBuf);
+      const mid = makeLayer(midBuf);
+      const high = makeLayer(highBuf);
+      filter.connect(masterGain).connect(ac.destination);
+
+      synth.samples = {
+        idleSrc: idle.src,
+        midSrc: mid.src,
+        highSrc: high.src,
+        idleGain: idle.gain,
+        midGain: mid.gain,
+        highGain: high.gain,
+        filter,
+        masterGain,
+      };
+      // Quiet the temporary oscillator fallback smoothly now that real samples are live
+      synth.engineGain.gain.setTargetAtTime(0, ac.currentTime, 0.06);
+    })
+    .catch(() => {
+      synth.samplesLoading = false;
+    });
+}
+
 function ensureCarSynth(ac: AudioContext): CarSynth {
-  if (carSynth && carSynth.ac === ac) return carSynth;
+  if (carSynth && carSynth.ac === ac) {
+    attachEngineSamples(carSynth);
+    return carSynth;
+  }
 
   // --- 1. Ferrari Flat-12 Engine Chain ---
   const oscSub = ac.createOscillator();
@@ -744,6 +860,8 @@ function ensureCarSynth(ac: AudioContext): CarSynth {
     oscOct,
     engineFilter,
     engineGain,
+    samples: null,
+    samplesLoading: false,
     skidBp1,
     skidBp2,
     skidBp2Gain,
@@ -761,6 +879,7 @@ function ensureCarSynth(ac: AudioContext): CarSynth {
     wasFullSkid: false,
     wobblePhase: 0,
   };
+  attachEngineSamples(carSynth);
   return carSynth;
 }
 
@@ -819,6 +938,9 @@ export function silenceCarAudio(): void {
   if (!carSynth) return;
   const now = carSynth.ac.currentTime;
   carSynth.engineGain.gain.setTargetAtTime(0, now, 0.04);
+  if (carSynth.samples) {
+    carSynth.samples.masterGain.gain.setTargetAtTime(0, now, 0.04);
+  }
   carSynth.skidGain.gain.setTargetAtTime(0, now, 0.03);
   carSynth.screechGain.gain.setTargetAtTime(0, now, 0.025);
   carSynth.gravelGain.gain.setTargetAtTime(0, now, 0.03);
@@ -885,26 +1007,61 @@ export function updateCarAudio(input: CarAudioInput): void {
   const rpmRate = targetRpm > s.rpm ? 10 : 8.5;
   s.rpm += (targetRpm - s.rpm) * Math.min(1, dt * rpmRate);
 
-  const baseFreq = 36 + Math.max(0, s.rpm) * 124;
-  s.oscSub.frequency.setTargetAtTime(baseFreq * 0.5, now, 0.025);
-  s.oscMain.frequency.setTargetAtTime(baseFreq, now, 0.025);
-  s.oscFifth.frequency.setTargetAtTime(baseFreq * 1.5, now, 0.025);
-  s.oscOct.frequency.setTargetAtTime(baseFreq * 2.0, now, 0.025);
+  if (s.samples) {
+    // 3-layer real Ferrari flat-12 loop crossfade (idle -> mid -> high RPM)
+    const r = Math.max(0, Math.min(1.2, s.rpm));
+    const tIdleMid = Math.max(0, Math.min(1, (r - 0.22) / 0.28));
+    const tMidHigh = Math.max(0, Math.min(1, (r - 0.56) / 0.30));
 
-  // Filter opens with RPM, throttle load & turbo boost (warm analog Ferrari wail, never harsh)
-  const cutoff =
-    230 +
-    Math.max(0, s.rpm) * 760 +
-    input.throttle * 240 +
-    (input.boosting ? 360 : 0);
-  s.engineFilter.frequency.setTargetAtTime(cutoff, now, 0.035);
+    // Equal-power crossfade weights across the 3 RPM zones
+    const wIdle = Math.cos(tIdleMid * Math.PI * 0.5);
+    const wMid = Math.sin(tIdleMid * Math.PI * 0.5) * Math.cos(tMidHigh * Math.PI * 0.5);
+    const wHigh = Math.sin(tMidHigh * Math.PI * 0.5);
 
-  const engineVol =
-    (input.crashed
-      ? 0.02
-      : 0.026 + Math.min(1, s.rpm) * 0.032 + input.throttle * 0.016 + (input.boosting ? 0.014 : 0)) *
-    0.6;
-  s.engineGain.gain.setTargetAtTime(engineVol, now, 0.045);
+    s.samples.idleGain.gain.setTargetAtTime(wIdle, now, 0.03);
+    s.samples.midGain.gain.setTargetAtTime(wMid, now, 0.03);
+    s.samples.highGain.gain.setTargetAtTime(wHigh, now, 0.03);
+
+    // Musical, natural playbackRate spans so every layer stays right in its acoustic sweet spot
+    s.samples.idleSrc.playbackRate.setTargetAtTime(0.84 + r * 0.68, now, 0.025);
+    s.samples.midSrc.playbackRate.setTargetAtTime(0.66 + r * 0.72, now, 0.025);
+    s.samples.highSrc.playbackRate.setTargetAtTime(0.58 + r * 0.60, now, 0.025);
+
+    // Dynamic throttle-load lowpass: warm overrun off-throttle, crisp open flat-12 roar on gas/boost
+    const sampleCutoff =
+      1500 +
+      Math.min(1.15, r) * 4400 +
+      input.throttle * 2600 +
+      (input.boosting ? 2200 : 0);
+    s.samples.filter.frequency.setTargetAtTime(sampleCutoff, now, 0.035);
+
+    const sampleVol = input.crashed
+      ? 0.045
+      : 0.085 + Math.min(1.1, r) * 0.085 + input.throttle * 0.045 + (input.boosting ? 0.035 : 0);
+    s.samples.masterGain.gain.setTargetAtTime(sampleVol, now, 0.04);
+    s.engineGain.gain.setTargetAtTime(0, now, 0.05);
+  } else {
+    const baseFreq = 36 + Math.max(0, s.rpm) * 124;
+    s.oscSub.frequency.setTargetAtTime(baseFreq * 0.5, now, 0.025);
+    s.oscMain.frequency.setTargetAtTime(baseFreq, now, 0.025);
+    s.oscFifth.frequency.setTargetAtTime(baseFreq * 1.5, now, 0.025);
+    s.oscOct.frequency.setTargetAtTime(baseFreq * 2.0, now, 0.025);
+
+    // Filter opens with RPM, throttle load & turbo boost (warm analog Ferrari wail, never harsh)
+    const cutoff =
+      230 +
+      Math.max(0, s.rpm) * 760 +
+      input.throttle * 240 +
+      (input.boosting ? 360 : 0);
+    s.engineFilter.frequency.setTargetAtTime(cutoff, now, 0.035);
+
+    const engineVol =
+      (input.crashed
+        ? 0.02
+        : 0.026 + Math.min(1, s.rpm) * 0.032 + input.throttle * 0.016 + (input.boosting ? 0.014 : 0)) *
+      0.6;
+    s.engineGain.gain.setTargetAtTime(engineVol, now, 0.045);
+  }
 
   // --- Tire Skidding (asphalt scrub + tonal screaming rubber in full skid) ---
   const driftSlip =
@@ -1203,8 +1360,9 @@ function fetchVocalBytes(key: VocalCallout): Promise<ArrayBuffer | null> {
   return req;
 }
 
-/** Eagerly fetches core vocal clips (and optionally specific upcoming route clips) so callouts fire with zero latency. */
+/** Eagerly fetches core vocal clips + engine loops so audio fires with zero latency. */
 export function preloadVocals(): void {
+  void fetchEngineBytes();
   for (const key of Object.keys(VOCAL_URLS) as VocalCallout[]) {
     if (!key.startsWith('route_')) void fetchVocalBytes(key);
   }
