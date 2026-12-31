@@ -316,7 +316,7 @@ const ISLAND_SCRUB: Partial<Record<ZoneId, RoadsideSpriteKind>> = {
   ruinsFork: 'rubble',
 };
 
-/** Tall scenery lining each side of a fork [left, right], from the area that road leads to */
+/** Landmarks hinting at each side of a fork [left, right], from the area that road leads to */
 const FORK_TASTE: Partial<Record<ZoneId, readonly [RoadsideSpriteKind[], RoadsideSpriteKind[]]>> = {
   fork: [['jacaranda', 'pine', 'birch'], ['palmLeftUpright', 'royalPalm', 'fanPalm']],
   forestFork: [['ruinColumn', 'ruinColumnBroken', 'ruinStatue'], ['pine', 'pine', 'cypress']],
@@ -338,8 +338,8 @@ const FORK_ZONE_OF_KIND: Partial<Record<ForkKind, ZoneId>> = {
 };
 /** After a fork: segments over which scenery thickens up, and how long the side facing the
  * other road stays clear (by then the roads have swept well apart) */
-const ENTRY_RAMP = 260;
-const ENTRY_INNER_CLEAR = 200;
+const ENTRY_RAMP = 640;
+const ENTRY_INNER_CLEAR = 260;
 /** After a fork: the sea blends from the fork into the new area over this many segments */
 const ENTRY_BLEND = 600;
 /** After a fork: keep both branches 100% flat until well beyond draw distance, then ease hills in slowly */
@@ -400,14 +400,16 @@ const BILLBOARD_SETBACK = 0.22;
 
 /** The single road stays whole for this long, then splits smoothly over FORK_SPLIT_LENGTH */
 const FORK_WHOLE_LENGTH = 20;
-const FORK_SPLIT_LENGTH = 400;
+const FORK_SPLIT_LENGTH = 500;
 /** The divider (crash barrels) stands where the roads are this far apart: your choice is made */
 const FORK_DIVIDER_AT = 0.86;
-/** Each side of a fork takes on its new area's ground colour over this many segments */
-const FORK_VERGE_BLEND = 280;
+/** Each side of a fork gets this far towards its new area's ground colour by the junction; the
+ * rest fades in over ENTRY_GROUND_BLEND segments of the new road */
+const FORK_VERGE_MIX = 0.5;
+const ENTRY_GROUND_BLEND = 380;
 /** Notes leading into each road of a fork: from this far split, this many segments apart */
-const FORK_NOTES_FROM = 0.5;
-const FORK_NOTE_SPACING = 30;
+const FORK_NOTES_FROM = 0.75;
+const FORK_NOTE_SPACING = 42;
 /** Each branch starts centred on its own fork road, then eases to the centre line. Long and
  * gentle, because this sideways shift shows on screen as a straight diagonal, not a curve. */
 const BRANCH_PEEL_LENGTH = 680;
@@ -524,12 +526,12 @@ class TrackBuilder {
     return { light: this.segments[0].grassLight, dark: this.segments[0].grassDark };
   }
 
-  /** Each side of this road's fork turns into the area that side leads to */
+  /** Each side of this road's fork starts turning into the area that side leads to */
   paintForkVerges(left: { light: string; dark: string }, right: { light: string; dark: string }): void {
     const start = this.segments.length - FORK_LENGTH;
     for (let j = 0; j < FORK_LENGTH; j++) {
       const seg = this.segments[start + j];
-      const t = smoothstep(j / FORK_VERGE_BLEND);
+      const t = FORK_VERGE_MIX * smoothstep(j / FORK_LENGTH);
       seg.vergeRight = { light: mixHex(seg.grassLight, right.light, t), dark: mixHex(seg.grassDark, right.dark, t) };
       seg.grassLight = mixHex(seg.grassLight, left.light, t);
       seg.grassDark = mixHex(seg.grassDark, left.dark, t);
@@ -569,13 +571,21 @@ class TrackBuilder {
   }
 
   /**
-   * Blends the start of a branch out of its parent's fork (whose ground already matches this
-   * side, see paintForkVerges): the sea carries on from where it was at the fork,
+   * Blends the start of a branch out of its parent's fork: ground colour carries on changing
+   * from the fork's verge on this side (see paintForkVerges), and the sea carries on from where it was at the fork,
    * then closes in to this area's shoreline or recedes out of sight.
    */
   private blendEntry(): void {
     const from = this.entryFrom;
     if (!from || !this.entrySide) return;
+    const [light, dark] =
+      this.entrySide > 0 && from.vergeRight ? [from.vergeRight.light, from.vergeRight.dark] : [from.grassLight, from.grassDark];
+    for (let j = 0; j < Math.min(ENTRY_GROUND_BLEND, this.segments.length); j++) {
+      const seg = this.segments[j];
+      const t = smoothstep(j / ENTRY_GROUND_BLEND);
+      seg.grassLight = mixHex(light, seg.grassLight, t);
+      seg.grassDark = mixHex(dark, seg.grassDark, t);
+    }
     // Parent sea edge, measured from this road's centre (it sits to one side of the fork's centre)
     const fromEdge = from.waterSide
       ? from.waterEdge - from.waterSide * this.entrySide * FORK_SEPARATION
@@ -1163,31 +1173,28 @@ class TrackBuilder {
           if (local === 20) {
             this.addSprite(i, { kind: gantry, offset: 0, scale: 1 });
           }
+          // Open ground: a little low scrub along the outer edges
           for (const side of [-1, 1] as const) {
-            const edge = 1.46 + split;
-            if (local % 7 === (side < 0 ? 0 : 3)) {
+            if (local % 18 === (side < 0 ? 4 : 13)) {
               const low = this.forkLowProp(zone.id, side, i);
-              this.addSprite(i, { ...low, offset: side * (edge + 0.12 + rand(i * 3.1 + side) * 0.85) });
+              this.addSprite(i, { ...low, offset: side * (split + 1.6 + rand(i * 3.1 + side) * 1.1) });
             }
           }
-          // A taste of where each road goes: its own trees and buildings along its outer side
+          // Once it's splitting, the odd landmark set well back hints at where each road goes
           for (const side of [-1, 1] as const) {
             const taste = FORK_TASTE[zone.id]?.[side < 0 ? 0 : 1];
-            if (!taste) continue;
-            const phase = side < 0 ? 0 : 4;
-            const near = (local + phase) % 9 === 0;
-            if (!near && (local + phase) % 13 !== 6) continue;
+            if (!taste || split < 0.5 || local % 48 !== (side < 0 ? 0 : 24)) continue;
             let kind = taste[Math.floor(rand(i * 4.7 + side) * taste.length)];
             if (kind.startsWith('palmLeft')) kind = this.pickPalm(side, i * 3.3).kind;
             this.addSprite(i, {
               kind,
-              offset: side * (split + (near ? 1.75 : 3.1) + rand(i * 6.3 + side) * (near ? 0.5 : 1.6)),
-              scale: 1.2 + rand(i * 2.3 + side) * 0.35,
+              offset: side * (split + 2.7 + rand(i * 6.3 + side) * 1.4),
+              scale: 1.25 + rand(i * 2.3 + side) * 0.35,
               ...(kind === 'autumnMaple' ? { variant: TREE_SHADES + Math.floor(rand(i * 8.9) * TREE_AUTUMN) } : {}),
             });
           }
-          // Low scrub on the island once there's room between the two roads (behind the divider)
-          if (this.dividerIndex !== undefined && i > this.dividerIndex + 6 && local % 10 === 0) {
+          // A little scrub on the island between the two roads, behind the divider
+          if (this.dividerIndex !== undefined && i > this.dividerIndex + 6 && local % 30 === 0) {
             this.addSprite(i, { kind: ISLAND_SCRUB[zone.id] ?? 'dryShrub', offset: 0, scale: 1 });
           }
         }
@@ -1917,7 +1924,7 @@ class TrackBuilder {
   /**
    * Straight after a fork the side facing the other road is kept clear (both roads are on
    * screen side by side, so anything there would sit on or over the other road). The outer
-   * side carries on from the fork's own scenery, thickening up over ENTRY_RAMP.
+   * side starts as open as the fork, and the new area grows in over ENTRY_RAMP.
    */
   private thinEntry(): void {
     if (!this.entrySide) return;
@@ -1926,11 +1933,11 @@ class TrackBuilder {
     for (let j = 0; j < count; j++) {
       const seg = this.segments[j];
       const t = j / ENTRY_RAMP;
-      const tallChance = 0.5 + 0.5 * t;
+      const tallChance = 0.04 + 0.96 * smoothstep((t - 0.1) / 0.9);
+      const lowChance = 0.3 + 0.7 * t;
       seg.sprites = seg.sprites.filter((sp, k) => {
         if (Math.sign(sp.offset) === inner && j < ENTRY_INNER_CLEAR) return false;
-        if (LOW_PROPS.has(sp.kind)) return true;
-        return rand(j * 7.7 + k * 3.1) < tallChance;
+        return rand(j * 7.7 + k * 3.1) < (LOW_PROPS.has(sp.kind) ? lowChance : tallChance);
       });
     }
   }

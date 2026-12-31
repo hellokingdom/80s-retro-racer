@@ -6820,7 +6820,6 @@ function renderForkSign(ctx: DrawContext, state: GameState, track: Track): boole
   const start = forkStartOf(track.routes[state.routeId].segments)
   if (start < 0 || Math.floor(state.position / SEGMENT_LENGTH) < start - FORK_SIGN_AHEAD) return false
   const leaning = state.forkLocked ? (state.forkChoice === 'left' ? -1 : 1) : state.playerX < -0.25 ? -1 : state.playerX > 0.25 ? 1 : 0
-  const flash = Math.floor(state.time * 8) % 2 === 0
   for (const side of [-1, 1] as const) {
     if (state.forkLocked && side !== leaning) continue
     const name = ROUTE_NAMES[side < 0 ? kids.left : kids.right]
@@ -6828,8 +6827,7 @@ function renderForkSign(ctx: DrawContext, state: GameState, track: Track): boole
     // Long names sit closer in, so they stay clear of the picture of the crew
     const x = SCREEN_WIDTH / 2 + side * Math.min(150, 200 - measureArcadeText(label, 0.9) / 2)
     const mine = side === leaning
-    // Neither picked yet: both flash
-    const pal: HudPalette = mine ? (side < 0 ? 'green' : 'red') : leaning === 0 && flash ? 'gold' : leaning === 0 ? 'white' : 'dim'
+    const pal: HudPalette = mine ? (side < 0 ? 'green' : 'red') : leaning === 0 ? 'white' : 'dim'
     drawArcadeText(ctx, label, x, 122, pal, mine ? 0.9 : 0.78, 'center')
     drawArcadeText(ctx, side < 0 ? 'EASY' : 'HARD', x, 142, mine ? 'white' : 'dim', 0.6, 'center')
   }

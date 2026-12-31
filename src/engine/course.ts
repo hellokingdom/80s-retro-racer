@@ -74,7 +74,7 @@ export const START_LINE_SEGMENT = 30;
 export type CourseLayoutSteps = Record<RouteId, CourseStep[]>;
 
 /** Fork length (segments): the road splits in two along it, then each road sweeps away */
-export const FORK_LENGTH = 480;
+export const FORK_LENGTH = 580;
 
 /**
  * Every road after a fork opens with a long bend to its own side, so you can drift into the
@@ -82,7 +82,7 @@ export const FORK_LENGTH = 480;
  * right-hand (hard) road's is tighter.
  */
 export function forkSweep(zone: ZoneId, side: -1 | 1): SectionStep {
-  return s(zone, 100, 80, 70, side < 0 ? -2.3 : 2.75, 0);
+  return s(zone, 150, 90, 80, side < 0 ? -2.3 : 2.75, 0);
 }
 /** Which side of its fork a route leaves on (0 for the shared road) */
 function forkSideOf(id: RouteId): -1 | 0 | 1 {
