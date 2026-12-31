@@ -13,7 +13,7 @@ import { canvasChanged } from './pixiContext'
 import type { DrawContext, GpuContext } from './pixiContext'
 import { beatLineStrength, STRIPE_BUMP_TIME } from './roadBeats'
 import { progressOf } from './traffic'
-import { formatParDelta, parDelta, parFor } from './par'
+import { formatDelta, goldDelta, goldFor, parFor } from './par'
 import { MAP_CROP, SATNAV, createSatnavFrame, routeMapFor } from './routeMap'
 import flagGirlSheetUrl from '../assets/flagGirlSheet.webp'
 import cockpitPipSheetUrl from '../assets/cockpitPipSheet.webp'
@@ -5934,7 +5934,7 @@ function renderScore(
     ctx.globalAlpha = 1
   }
 
-  // Row 2: STAGE N: <ZONE NAME> (electric cyan, scaled down slightly if extra wide so it stays clear of PAR/TIME)
+  // Row 2: STAGE N: <ZONE NAME> (electric cyan, scaled down slightly if extra wide so it stays clear of GOLD/TIME)
   const stageText = `STAGE ${stageNumber}: ${zoneName.toUpperCase()}`
   const maxStageW = 278
   const rawW = measureArcadeText(stageText, 1)
@@ -6669,7 +6669,7 @@ function renderRaceOverlay(
       1.05,
       'center',
     )
-    const splitStr = b.split !== null ? `  ·  ${formatParDelta(b.split)} PAR` : ''
+    const splitStr = b.split !== null ? `  ·  ${formatDelta(b.split)} GOLD` : ''
     drawArcadeText(
       ctx,
       `STAGE ${b.stage} · ${b.routeName}${splitStr}`,
@@ -6780,15 +6780,15 @@ function renderRaceOverlay(
     ctx.fillText(formatRaceTime(state.raceTime), SCREEN_WIDTH / 2, y + (state.newBestRecord ? 94 : 88))
     let line = y + 124
     if (result) {
-      // PAR and how far under (green) or over (red) it you were
+      // The gold time and how far under (green) or over (red) it you were
       ctx.font = 'bold 17px ui-monospace, Menlo, Consolas, monospace'
       ctx.fillStyle = result.delta <= 0 ? '#5cff9d' : '#ff5a6e'
-      ctx.fillText(`PAR ${formatRaceTime(result.par)}   ${formatParDelta(result.delta)}`, SCREEN_WIDTH / 2, line)
+      ctx.fillText(`GOLD ${formatRaceTime(result.gold)}   ${formatDelta(result.delta)}`, SCREEN_WIDTH / 2, line)
       line += 30
       const medalText = result.medal ? `${result.medal.toUpperCase()} MEDAL` : 'NO MEDAL'
       const medalPal: HudPalette =
         result.medal === 'gold' ? 'gold' : result.medal === 'silver' ? 'white' : result.medal === 'bronze' ? 'orange' : 'dim'
-      const bonusText = result.bonus > 0 ? `  +${result.bonus} PAR BONUS` : ''
+      const bonusText = result.bonus > 0 ? `  +${result.bonus} TIME BONUS` : ''
       const medalW = measureArcadeText(medalText, 1.1)
       const bonusW = bonusText ? measureArcadeText(bonusText, 0.8) : 0
       const left = SCREEN_WIDTH / 2 - (medalW + bonusW) / 2
@@ -6834,19 +6834,19 @@ function renderRaceOverlay(
 const PAR_SPLIT_SHOW = 3
 
 /**
- * Left of the race clock: PAR time on row 1 and how far ahead (green, -) or behind (red, +)
- * the par driver you are on row 2. Passing a fork flashes the split there for a few seconds.
+ * Left of the race clock: the time to beat for gold on row 1 and how far ahead (green, -) or behind (red, +)
+ * its pace you are on row 2. Passing a fork flashes the split there for a few seconds.
  */
-function renderParLine(ctx: DrawContext, state: GameState, track: Track, par: number | null): void {
-  if (par === null) return
+function renderGoldLine(ctx: DrawContext, state: GameState, track: Track, gold: number | null): void {
+  if (gold === null) return
   const rightX = Math.round(SCREEN_WIDTH / 2 - 76)
   const showSplit = state.parSplit !== null && state.parSplitAge < PAR_SPLIT_SHOW
-  const delta = showSplit ? state.parSplit : parDelta(track, state)
-  const parText = `PAR ${formatRaceTime(par).slice(0, 5)}`
-  drawArcadeText(ctx, parText, rightX, 15, 'dim', 0.72, 'right')
+  const delta = showSplit ? state.parSplit : goldDelta(track, state)
+  const goldText = `GOLD ${formatRaceTime(gold).slice(0, 5)}`
+  drawArcadeText(ctx, goldText, rightX, 15, 'dim', 0.72, 'right')
   if (delta === null) return
 
-  const deltaText = `${showSplit ? 'SPLIT ' : ''}${formatParDelta(delta)}`
+  const deltaText = `${showSplit ? 'SPLIT ' : ''}${formatDelta(delta)}`
   const pal: HudPalette = delta <= 0 ? 'green' : 'red'
   const deltaScale = showSplit ? 0.88 : 0.8
   // The split flashes as it comes up
@@ -7054,7 +7054,7 @@ function renderHud(
 
   // Top-centre: Arcade checkpoint countdown (or elapsed MM:SS in Free Run / Demo)
   const arcadeTimer = state.timerMode === 'arcade' && !state.autopilot
-  const par = state.phase === 'racing' || state.phase === 'finished' ? parFor(track, state) : null
+  const gold = state.phase === 'racing' || state.phase === 'finished' ? goldFor(track, state) : null
   if (arcadeTimer) {
     const rem = Math.max(0, state.timeRemaining)
     const lowTime = state.phase === 'racing' && rem <= 10 && rem > 0
@@ -7101,14 +7101,15 @@ function renderHud(
     const mins = Math.floor(state.raceTime / 60)
     const secs = Math.floor(state.raceTime % 60)
     const clockStr = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
-    // Past par: OVERTIME, flashing red
+    // Past par (on a song's course, the song has ended): OVERTIME, flashing red
+    const par = parFor(track, state)
     const overtime = par !== null && state.phase === 'racing' && state.raceTime > par
     const timeLabelPal: HudPalette = overtime ? (Math.floor(state.time * 3) % 2 === 0 ? 'red' : 'pink') : 'orange'
     drawArcadeText(ctx, overtime ? 'OVERTIME' : 'TIME', SCREEN_WIDTH / 2, 12, timeLabelPal, 1, 'center')
     drawBigArcadeDigits(ctx, clockStr, SCREEN_WIDTH / 2, 36, 0.95, 'center')
   }
   if (state.phase === 'racing') {
-    renderParLine(ctx, state, track, par)
+    renderGoldLine(ctx, state, track, gold)
     renderBranchProgress(ctx, state, track)
   }
   if (!renderForkSign(ctx, state, track)) {

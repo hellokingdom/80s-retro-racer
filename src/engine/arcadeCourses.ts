@@ -661,3 +661,23 @@ export function saveCourseRecord(
   }
   return isNewBest;
 }
+
+/** Which medal rules the saved medals were given under; raise it when they change */
+const MEDAL_RULES_KEY = 'beatRacer.medalRules';
+const MEDAL_RULES = '2';
+
+/** Grades every saved best time again with `medalOf`, if the medal rules have changed since */
+export function regradeCourseRecords(medalOf: (id: ArcadeCourseId, time: number) => Medal | null): void {
+  try {
+    if (localStorage.getItem(MEDAL_RULES_KEY) === MEDAL_RULES) return;
+    const records = loadCourseRecords();
+    for (const { id } of ARCADE_COURSES) {
+      const rec = records[id];
+      if (rec) rec.medal = medalOf(id, rec.bestTime);
+    }
+    localStorage.setItem(RECORDS_STORAGE_KEY, JSON.stringify(records));
+    localStorage.setItem(MEDAL_RULES_KEY, MEDAL_RULES);
+  } catch {
+    // Storage unavailable
+  }
+}

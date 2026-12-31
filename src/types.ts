@@ -658,9 +658,9 @@ export interface GameState {
   timeoutStopped: boolean;
   /** 0..1 course completion snapshot when TIME OVER locks in */
   timeoutCompletion: number;
-  /** The finished run scored against par (medal, bonus); null until you cross the line */
+  /** The finished run scored against par (gold time, medal, bonus); null until you cross the line */
   parResult: ParResult | null;
-  /** Split against par at the last fork you passed (seconds, negative = ahead), and how long ago */
+  /** Split against gold's pace at the last fork you passed (seconds, negative = ahead), and how long ago */
   parSplit: number | null;
   parSplitAge: number;
   /**

@@ -12,8 +12,9 @@ import { FINISH_ROUTES, nextRouteId, roadDifficulty } from './route';
  * as good as the par driver crosses the line on the last note. On the hand-made course the
  * finish lines stay put and par is how long the par driver took.
  *
- * The par driver's progress is kept as it goes, so the HUD can show how far ahead or
- * behind you are, and the results card scores the run against par.
+ * The par driver never boosts on the beat, so a good player beats it: par is worth silver,
+ * and gold is a set share under it. Its progress is kept as it goes, sped up to gold's pace,
+ * so the HUD can show how far ahead or behind the gold time you are.
  */
 
 /** Seconds between samples of the par driver's progress */
@@ -31,15 +32,20 @@ export interface TrackPar {
 
 export type Medal = 'gold' | 'silver' | 'bronze';
 
-/** Within these shares over par: gold is par or better */
-export const SILVER_WITHIN = 0.05;
-export const BRONZE_WITHIN = 0.15;
+/** Gold is this share under par... */
+const GOLD_UNDER = 0.09;
+/** ...or these where there are fewer drifts to boost out of: the novice course, and OutRun's roads */
+const GOLD_UNDER_NOVICE = 0.06;
+const GOLD_UNDER_OUTRUN = 0.05;
+/** Silver is par or better, and bronze within this share over it */
+const BRONZE_WITHIN = 0.15;
 /** Points for each second under par, times the score multiplier */
 export const PAR_BONUS_PER_SECOND = 1000;
 
 export interface ParResult {
-  par: number;
-  /** Your time minus par: negative is under par */
+  /** The time to beat for gold */
+  gold: number;
+  /** Your time minus gold's: negative is under it */
   delta: number;
   medal: Medal | null;
   bonus: number;
@@ -84,6 +90,18 @@ export function parTimeAt(trace: Float32Array, progress: number): number {
   return (lo + t) * PAR_TRACE_STEP;
 }
 
+/** Gold's time as a share of par */
+function goldShare(track: Track): number {
+  if (!track.arcadeCourse) return 1 - GOLD_UNDER_OUTRUN;
+  return 1 - (track.arcadeCourse.difficulty < -0.5 ? GOLD_UNDER_NOVICE : GOLD_UNDER);
+}
+
+/** The time to beat for gold at the finish you're heading for (or have crossed) */
+export function goldFor(track: Track, state: GameState): number | null {
+  const par = parFor(track, state);
+  return par === null ? null : par * goldShare(track);
+}
+
 /** Par for the finish you're heading for (or have crossed) */
 export function parFor(track: Track, state: GameState): number | null {
   const par = track.par;
@@ -92,32 +110,33 @@ export function parFor(track: Track, state: GameState): number | null {
 }
 
 /**
- * How far behind the par driver you are right now, in seconds (negative = ahead): your
- * race time minus when the par driver was where you are.
+ * How far behind gold's pace you are right now, in seconds (negative = ahead): your race
+ * time minus when a run on course for the gold time would be where you are.
  */
-export function parDelta(track: Track, state: GameState): number | null {
+export function goldDelta(track: Track, state: GameState): number | null {
   const trace = track.par?.traces[headingFor(track, state.routeId, state.forkChoice)];
   if (!trace) return null;
   const parTime = parTimeAt(trace, courseProgress(track, state));
-  return Number.isFinite(parTime) ? state.raceTime - parTime : null;
+  return Number.isFinite(parTime) ? state.raceTime - parTime * goldShare(track) : null;
 }
 
-export function medalFor(time: number, par: number): Medal | null {
-  if (time <= par) return 'gold';
-  if (time <= par * (1 + SILVER_WITHIN)) return 'silver';
+export function medalFor(track: Track, time: number, par: number): Medal | null {
+  if (time <= par * goldShare(track)) return 'gold';
+  if (time <= par) return 'silver';
   if (time <= par * (1 + BRONZE_WITHIN)) return 'bronze';
   return null;
 }
 
 /** Scores a finished run against par: medal and the bonus for time under par */
-export function parResult(time: number, par: number, multiplier: number): ParResult {
-  const delta = time - par;
-  const bonus = delta < 0 ? Math.round((-delta * PAR_BONUS_PER_SECOND * multiplier) / 10) * 10 : 0;
-  return { par, delta, medal: medalFor(time, par), bonus };
+export function parResult(track: Track, time: number, par: number, multiplier: number): ParResult {
+  const under = Math.max(0, par - time);
+  const bonus = Math.round((under * PAR_BONUS_PER_SECOND * multiplier) / 10) * 10;
+  const gold = par * goldShare(track);
+  return { gold, delta: time - gold, medal: medalFor(track, time, par), bonus };
 }
 
-/** "+1.24" / "-0.80", seconds against par */
-export function formatParDelta(delta: number): string {
+/** "+1.24" / "-0.80", seconds against the time to beat */
+export function formatDelta(delta: number): string {
   const sign = delta < 0 ? '-' : '+';
   return `${sign}${Math.abs(delta).toFixed(2)}`;
 }
@@ -134,6 +153,8 @@ export function finishRoutesOf(track: Track): RouteId[] {
  */
 const STAGE_BUFFERS = [13, 9, 6, 3] as const;
 const ARCADE_COURSE_BUFFERS = [12, 8, 4] as const;
+/** Most spare time (seconds) a checkpoint lets you carry into the next stage, so it can't pile up */
+const CARRY_MAX = 8;
 
 /** Exact PAR duration (seconds) of a single stage (`routeId`), derived from the PAR driver trace */
 export function stageParDuration(track: Track, routeId: RouteId): number {
@@ -174,32 +195,29 @@ export function arcadeStageParDuration(track: Track, stageIdx: number): number {
   return segCount / 138;
 }
 
+/** The clock after a checkpoint into `routeId` (or that stage of an Arcade Course) with `left` on it */
+export function clockAfterCheckpoint(track: Track, routeId: RouteId, arcadeStageIdx: number, left: number): number {
+  return Math.max(left, Math.min(CARRY_MAX, left) + stageTime(track, routeId, arcadeStageIdx));
+}
+
 /**
- * Computes the OutRun-style countdown time extension & carryover cap for entering `routeId`
+ * Computes the OutRun-style countdown time for `routeId`
  * (or stage `arcadeStageIdx` on a linear Arcade Course).
  */
-export function checkpointBudget(
-  track: Track,
-  routeId: RouteId,
-  arcadeStageIdx = 0,
-): { stagePar: number; extension: number; cap: number } {
+export function stageTime(track: Track, routeId: RouteId, arcadeStageIdx = 0): number {
   if (track.arcadeCourse) {
     const stagePar = arcadeStageParDuration(track, arcadeStageIdx);
     const idx = Math.min(ARCADE_COURSE_BUFFERS.length - 1, Math.max(0, arcadeStageIdx));
     // Harder 4-5 star courses trim up to 1.5s of slack; Novice/Easy courses get +1.5s breathing room
     const diffAdj = -track.arcadeCourse.difficulty * 1.5;
     const buffer = Math.max(2.0, ARCADE_COURSE_BUFFERS[idx] + diffAdj);
-    const extension = Math.max(12, Math.round((stagePar + buffer) * 10) / 10);
-    const cap = Math.max(99, Math.ceil(stagePar + 24));
-    return { stagePar, extension, cap };
+    return Math.max(12, Math.round((stagePar + buffer) * 10) / 10);
   }
   const stagePar = stageParDuration(track, routeId);
   const depth = Math.min(STAGE_BUFFERS.length - 1, Math.max(0, track.depth[routeId] ?? 0));
   const hardTrim = roadDifficulty(routeId) > 0 ? 1.5 : 0;
   const buffer = Math.max(1.5, STAGE_BUFFERS[depth] - hardTrim);
-  const extension = Math.max(12, Math.round((stagePar + buffer) * 10) / 10);
-  const cap = Math.max(99, Math.ceil(stagePar + 25));
-  return { stagePar, extension, cap };
+  return Math.max(12, Math.round((stagePar + buffer) * 10) / 10);
 }
 
 /** 0..1 completion progress toward the finish line the player is currently heading for */

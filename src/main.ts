@@ -16,6 +16,7 @@ import { createCourseSelectScreen, type CourseSelectScreen } from './courseSelec
 import {
   arcadeCourseKm,
   courseById,
+  regradeCourseRecords,
   saveCourseRecord,
   type ArcadeCourseDef,
   type ArcadeCourseId,
@@ -94,13 +95,15 @@ import {
 import { computeAutopilot } from './engine/autopilot';
 import { HYPER_TIER, resetScore, scoreDrift, tierMultiplier, updateScore } from './engine/score';
 import {
-  checkpointBudget,
+  clockAfterCheckpoint,
   courseCompletionRatio,
   finishRoutesOf,
   PAR_TRACE_STEP,
-  parDelta,
+  goldDelta,
+  medalFor,
   parFor,
   parResult,
+  stageTime,
   type TrackPar,
 } from './engine/par';
 import {
@@ -449,7 +452,7 @@ async function bootstrap(): Promise<void> {
     phaseTime: 0,
     raceTime: 0,
     timerMode: savedTimerMode,
-    timeRemaining: checkpointBudget(track, 'trunk').extension,
+    timeRemaining: stageTime(track, 'trunk'),
     stageRescueEarned: 0,
     timeBonusAge: 99,
     timeBonusText: '',
@@ -841,6 +844,12 @@ async function bootstrap(): Promise<void> {
     }
     return cached;
   };
+  // Medals won when gold was easier to get: graded again from each course's best time, once
+  regradeCourseRecords((id, time) => {
+    const course = getArcadeCourseTrack(courseById(id));
+    const par = course.par?.seconds.trunk;
+    return par === undefined ? null : medalFor(course, time, par);
+  });
   let savedCourseId = localStorage.getItem('beatRacer.lastCourse') ?? 'miamiSunrise';
   const controlsToggle = setUpControlsToggle(
     touchRoot,
@@ -1586,7 +1595,7 @@ async function bootstrap(): Promise<void> {
     // Any course raced without a par yet (the hand-made one): the par driver times it on the grid
     if (state.phase === 'countdown' && !track.par) {
       computePar(track, state, sprites, null);
-      state.timeRemaining = checkpointBudget(track, 'trunk').extension;
+      state.timeRemaining = stageTime(track, 'trunk');
     }
 
     while (accumulator >= FIXED_DT) {
@@ -2222,13 +2231,13 @@ function stepSimulation(
 
   // --- 0. Race flow: grid countdown -> racing -> finished/timeout -> back to the grid ---
   if (state.phase === 'countdown' && !headless) {
-    state.timeRemaining = checkpointBudget(track, 'trunk').extension;
+    state.timeRemaining = stageTime(track, 'trunk');
   }
   if (state.phase === 'countdown' && state.phaseTime >= COUNTDOWN_SECONDS) {
     state.phase = 'racing';
     state.phaseTime = 0;
     if (!headless) {
-      state.timeRemaining = checkpointBudget(track, 'trunk').extension;
+      state.timeRemaining = stageTime(track, 'trunk');
       state.stageRescueEarned = 0;
       state.timeoutStopped = false;
       state.timeoutCompletion = 0;
@@ -2662,7 +2671,7 @@ function stepSimulation(
     // Through a fork: split time against the par driver + OutRun checkpoint time extension
     const coastingTimeout = state.phase === 'timeout' && !state.timeoutStopped;
     if (!headless && (state.phase === 'racing' || coastingTimeout)) {
-      state.parSplit = parDelta(track, state);
+      state.parSplit = goldDelta(track, state);
       state.parSplitAge = 0;
       if (state.timerMode === 'arcade' && !state.autopilot) {
         const miracle = coastingTimeout;
@@ -2671,13 +2680,13 @@ function stepSimulation(
           state.phaseTime = 0;
           state.timeoutStopped = false;
         }
-        const { extension, cap } = checkpointBudget(track, next);
-        state.timeRemaining = Math.min(cap, state.timeRemaining + extension);
+        const before = state.timeRemaining;
+        state.timeRemaining = clockAfterCheckpoint(track, next, 0, before);
         state.stageRescueEarned = 0;
         state.checkpointBanner = {
           age: 0,
           stage: track.depth[next] + 1,
-          added: extension,
+          added: state.timeRemaining - before,
           split: state.parSplit,
           routeName: ROUTE_NAMES[next],
           miracle,
@@ -2692,7 +2701,7 @@ function stepSimulation(
     const canCrossCp = state.phase === 'racing' || (state.phase === 'timeout' && !state.timeoutStopped);
     if (canCrossCp && cpSeg !== undefined && state.position >= cpSeg * SEGMENT_LENGTH) {
       state.nextCheckpointIdx += 1;
-      state.parSplit = parDelta(track, state);
+      state.parSplit = goldDelta(track, state);
       state.parSplitAge = 0;
       if (state.timerMode === 'arcade' && !state.autopilot) {
         const miracle = state.phase === 'timeout';
@@ -2701,13 +2710,13 @@ function stepSimulation(
           state.phaseTime = 0;
           state.timeoutStopped = false;
         }
-        const { extension, cap } = checkpointBudget(track, 'trunk', state.nextCheckpointIdx);
-        state.timeRemaining = Math.min(cap, state.timeRemaining + extension);
+        const before = state.timeRemaining;
+        state.timeRemaining = clockAfterCheckpoint(track, 'trunk', state.nextCheckpointIdx, before);
         state.stageRescueEarned = 0;
         state.checkpointBanner = {
           age: 0,
           stage: state.nextCheckpointIdx + 1,
-          added: extension,
+          added: state.timeRemaining - before,
           split: state.parSplit,
           routeName: track.arcadeCourse.stageNames[state.nextCheckpointIdx] ?? track.arcadeCourse.name,
           miracle,
@@ -2729,10 +2738,10 @@ function stepSimulation(
     state.phaseTime = 0;
     state.boostTimer = 0;
     state.timeoutStopped = false;
-    // Score the run against par: medal, and a bonus for every second under it
+    // Score the run: medal, and a bonus for every second under par
     const par = headless ? null : parFor(track, state);
     if (par !== null) {
-      state.parResult = parResult(state.raceTime, par, tierMultiplier(state));
+      state.parResult = parResult(track, state.raceTime, par, tierMultiplier(state));
       state.score += state.parResult.bonus;
     }
     if (!headless && !state.autopilot && track.arcadeCourse) {
