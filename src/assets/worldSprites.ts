@@ -245,6 +245,39 @@ function sliceRect(img: HTMLImageElement, [x, y, w, h]: Rect): HTMLCanvasElement
   return c;
 }
 
+/** The sodium lamp is drawn with solid yellow discs for halos: swap them for a soft glow */
+function softenLampHalos(lamp: HTMLCanvasElement): void {
+  const ctx = lamp.getContext('2d')!;
+  const { width, height } = lamp;
+  const img = ctx.getImageData(0, 0, width, height);
+  const d = img.data;
+  const seen = new Uint8Array(width * height);
+  // Spread out from inside each disc; the lamp's dark outline and the bulb's orange rim stop it
+  const todo = [100 * width + 75, 100 * width + width - 75];
+  while (todo.length > 0) {
+    const p = todo.pop()!;
+    if (p < 0 || p >= seen.length || seen[p]) continue;
+    seen[p] = 1;
+    const [r, g, b, a] = d.subarray(p * 4, p * 4 + 4);
+    if (a === 0 || r < 125 || g < r * 0.69 || b > g * 0.75) continue;
+    d[p * 4 + 3] = 0;
+    todo.push(p - 1, p + 1, p - width, p + width);
+  }
+  ctx.putImageData(img, 0, 0);
+  ctx.globalCompositeOperation = 'destination-over';
+  for (const x of [0.195, 0.805]) {
+    const cx = width * x;
+    const cy = height * 0.12;
+    const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, 38);
+    glow.addColorStop(0, 'rgba(255, 200, 110, 0.6)');
+    glow.addColorStop(0.5, 'rgba(255, 170, 70, 0.18)');
+    glow.addColorStop(1, 'rgba(255, 160, 60, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(cx - 38, 0, 76, cy + 38);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+}
+
 function sliceScaled(img: HTMLImageElement, [x, y, w, h]: Rect, outW: number, outH: number): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = outW;
@@ -540,6 +573,7 @@ export async function loadWorldHdSprites(): Promise<WorldHdSprites> {
   addSheet(mojaveImg, MOJAVE_RECTS);
   addSheet(amalfiImg, AMALFI_RECTS);
   addSheet(expresswayImg, EXPRESSWAY_RECTS);
+  softenLampHalos(props.sodiumLamp!);
 
   // Neon City towers (multiple distinct skyscraper designs) & signs
   const pink0 = sliceRect(neonImg, NEON_RECTS.neonTowerPink0);

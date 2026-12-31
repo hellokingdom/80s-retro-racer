@@ -160,6 +160,49 @@ function reflectionMask(frame: HTMLCanvasElement, anchors: CarAnchors): HTMLCanv
   return mask;
 }
 
+/** Share of the car's height, from the ground up, that a beat line lights */
+const LIGHT_HEIGHT = 0.2;
+
+/** Coloured light on the car (see CarSpriteSet.lightMasks) */
+function lightMask(frame: HTMLCanvasElement): HTMLCanvasElement {
+  const { width, height } = frame;
+  const mask = document.createElement('canvas');
+  mask.width = width;
+  mask.height = height * 4;
+  const ctx = mask.getContext('2d')!;
+  const src = frame.getContext('2d')!.getImageData(0, 0, width, height).data;
+  const out = ctx.createImageData(width, height * 4);
+  // The car's top and bottom rows in this frame
+  let top = height;
+  let bottom = 0;
+  for (let i = 3; i < src.length; i += 4) {
+    if (src[i] < 128) continue;
+    const y = Math.floor(i / 4 / width);
+    top = Math.min(top, y);
+    bottom = Math.max(bottom, y);
+  }
+  const reach = (bottom - top) * LIGHT_HEIGHT;
+  for (let i = 0; i < src.length; i += 4) {
+    const y = Math.floor(i / 4 / width);
+    const bright = Math.max(src[i], src[i + 1], src[i + 2]) / 255;
+    // Lamplight falls from above: strongest on the roof and wing, weak down by the tyres
+    const down = Math.min(1, Math.max(0, (y - top) / (bottom - top)));
+    const fromAbove = src[i + 3] * (0.2 + 0.8 * bright) * (1 - 0.7 * down);
+    out.data.set([255, 150, 210, fromAbove], i + src.length * 2);
+    out.data.set([255, 176, 64, fromAbove], i + src.length * 3);
+    // Beat lines light it from below: full at the ground, fading out upwards
+    const up = (bottom - y) / reach; // 0 at the ground, 1 where the light ends
+    if (up >= 1) continue;
+    const shade = 0.55 + 0.45 * bright;
+    const alpha = src[i + 3] * shade * Math.min(1, (1 - up) * 2);
+    out.data.set([255, 42, 133, alpha], i);
+    // Bluer than the cyan beat line: over red paint, true cyan fades through grey, this through violet
+    out.data.set([24, 120, 255, alpha], i + src.length);
+  }
+  ctx.putImageData(out, 0, 0);
+  return mask;
+}
+
 async function loadFerrariSheet(url: string, anchors: CarAnchors[]): Promise<CarSpriteSet> {
   const sheet = await loadImage(url);
   const frames: Array<[HTMLCanvasElement, HTMLCanvasElement]> = [];
@@ -195,6 +238,7 @@ async function loadFerrariSheet(url: string, anchors: CarAnchors[]): Promise<Car
     frames,
     anchors,
     reflectionMasks: frames.map(([frame], i) => reflectionMask(frame, anchors[i])),
+    lightMasks: frames.map(([frame]) => lightMask(frame)),
   };
 }
 

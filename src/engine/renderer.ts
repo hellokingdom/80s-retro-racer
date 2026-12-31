@@ -41,6 +41,7 @@ import { sampleCrashFrames } from '../assets/ferrariCrashSprite'
 import type {
   GameState,
   RoadSegment,
+  RoadsideSpriteKind,
   RouteId,
   SelectView,
   SpriteAtlas,
@@ -503,7 +504,7 @@ export function renderFrame(
     if (seg.bridgeStep !== undefined) renderBridgeCables(ctx, seg, seg.bridgeStep)
     if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state, coastalPass ? n : -1, atmosphere, n)
     sceneryAlpha = 1
-    if (seg.divider) renderForkDivider(ctx, seg, state)
+    if (seg.divider) renderForkDivider(ctx, seg, seg.divider, sprites, state)
     if (seg.checkpoint) renderCheckpointGate(ctx, seg, state, !isAlt, isAlt ? gateColour(altId) : gateColour(kids ? kids[state.forkChoice] : null))
     if (seg.pickups.length > 0) renderSegmentPickups(ctx, seg, sprites, state)
     const cars = carsBySeg.get(seg)
@@ -545,7 +546,7 @@ export function renderFrame(
     }
     if (seg.bridgeStep !== undefined) renderBridgeCables(ctx, seg, seg.bridgeStep)
     if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state, coastalPass ? n : -1, atmosphere, n)
-    if (seg.divider) renderForkDivider(ctx, seg, state)
+    if (seg.divider) renderForkDivider(ctx, seg, seg.divider, sprites, state)
     if (seg.checkpoint) renderCheckpointGate(ctx, seg, state, !isAlt, isAlt ? gateColour(altId) : gateColour(kids ? kids[state.forkChoice] : null))
     if (seg.pickups.length > 0) renderSegmentPickups(ctx, seg, sprites, state)
     const cars = carsBySeg.get(seg)
@@ -1668,8 +1669,20 @@ function gateColour(route: RouteId | null): Rgb {
   return [n >> 16, (n >> 8) & 255, n & 255]
 }
 
-/** The point of no return at a fork: crash barrels under a board of flashing chevrons */
-function renderForkDivider(ctx: DrawContext, seg: RoadSegment, state: GameState): void {
+/** Where the two name boards are on a fork gantry's picture [x, y, w, h], as shares of its size */
+const GANTRY_BOARDS = [
+  [0.158, 0.07, 0.309, 0.47],
+  [0.533, 0.07, 0.309, 0.47],
+] as const
+
+/** The point of no return at a fork: crash barrels, flashing chevrons and both roads' name boards */
+function renderForkDivider(
+  ctx: DrawContext,
+  seg: RoadSegment,
+  gantry: RoadsideSpriteKind,
+  sprites: SpriteAtlas,
+  state: GameState,
+): void {
   const { x, y, w } = seg.p1.screen
   if (w < 12) return
   const u = w / 100 // 1/100 of the road's half width
@@ -1678,10 +1691,20 @@ function renderForkDivider(ctx: DrawContext, seg: RoadSegment, state: GameState)
     const bottom = Math.min(seg.clip, y - up * u)
     if (bottom > top) ctx.fillRect(x + x0 * u, top, width * u, bottom - top)
   }
-  // Board on two posts
+  // Name boards, one towards each road, up on two posts
   ctx.fillStyle = '#2b1757'
-  rect(-15, 0, 2.5, 26)
-  rect(12.5, 0, 2.5, 26)
+  rect(-15, 0, 2.5, 52)
+  rect(12.5, 0, 2.5, 52)
+  const img = sprites.props[gantry]
+  GANTRY_BOARDS.forEach(([bx, by, bw, bh], k) => {
+    const width = 62 * u
+    const height = (width * bh * img.height) / (bw * img.width)
+    ctx.drawImage(
+      img,
+      bx * img.width, by * img.height, bw * img.width, bh * img.height,
+      x + (k === 0 ? -width - u : u), y - 47 * u - height, width, height,
+    )
+  })
   ctx.fillStyle = '#ffe96b'
   rect(-24, 23, 48, 21)
   ctx.fillStyle = '#1b0a48'
@@ -2031,14 +2054,96 @@ function renderTraffic(
   }
 }
 
+/** A street lamp's pool of light: how far from the road's centre, and its radius (road half-widths) */
+const LIGHT_POOL_AT = 0.7
+const LIGHT_POOL_R = 0.55
+/** Lamps that light the road, and in their own zone throw a shaft of light and light up the car */
+interface Lamp {
+  zone: string
+  /** Middle of the bulb over the road, for a lamp on the left (shares of the picture; mirrored on the right) */
+  bulbX: number
+  bulbY: number
+  /** Width of the bulb (share of the picture's) */
+  bulbW: number
+  /** Light colours: at the bulb, part-way, and at the edge */
+  hot: string
+  mid: string
+  edge: string
+  /** Which of the car's light masks it uses */
+  mask: 2 | 3
+}
+const LAMPS: Partial<Record<RoadsideSpriteKind, Lamp>> = {
+  streetLight: {
+    zone: 'NEON CAUSEWAY', bulbX: 0.83, bulbY: 0.1, bulbW: 0.26,
+    hot: '255, 205, 235', mid: '255, 130, 195', edge: '255, 80, 165', mask: 2,
+  },
+  sodiumLamp: {
+    zone: 'MIDNIGHT EXPRESSWAY', bulbX: 0.805, bulbY: 0.125, bulbW: 0.1,
+    hot: '255, 226, 165', mid: '255, 184, 92', edge: '255, 140, 40', mask: 3,
+  },
+}
+const LAMP_SHAFT_ALPHA = 0.34
+/** The car is lit within this many segments of a lamp */
+const LAMP_REACH = 8
+
+/** Light falling from a lamp's bulb to its pool, as nested cones so the edges are soft */
+function renderLampShaft(ctx: DrawContext, seg: RoadSegment, lamp: Lamp, offset: number, bulbX: number, bulbY: number, bulbW: number): void {
+  const { x, y, w } = seg.p1.screen
+  const bottom = Math.min(y, seg.clip)
+  if (w < 14 || bottom - bulbY < 6) return
+  const a = smoothstep01((nightLevel - 0.05) / 0.4) * LAMP_SHAFT_ALPHA * sceneryAlpha
+  const reach = (bottom - bulbY) / (y - bulbY) // short of the ground where a hill hides the foot
+  const footX = lerp(bulbX, x + (Math.sign(offset) || 1) * w * LIGHT_POOL_AT, reach)
+  ctx.save()
+  ctx.globalCompositeOperation = 'lighter'
+  ;(ctx as Partial<GpuContext>).setEmissive?.(0.35)
+  ctx.globalAlpha = a / 3
+  const light = ctx.createLinearGradient(0, bulbY, 0, y)
+  light.addColorStop(0, `rgba(${lamp.hot}, 1)`)
+  light.addColorStop(0.35, `rgba(${lamp.mid}, 0.6)`)
+  light.addColorStop(1, `rgba(${lamp.edge}, 0.22)`)
+  ctx.fillStyle = light
+  for (const spread of [1, 0.72, 0.44]) {
+    const top = bulbW * 0.5 * spread
+    const foot = lerp(bulbW * 0.5, w * LIGHT_POOL_R * 0.85, reach) * spread
+    ctx.beginPath()
+    ctx.moveTo(bulbX - top, bulbY)
+    ctx.lineTo(bulbX + top, bulbY)
+    ctx.lineTo(footX + foot, bottom)
+    ctx.lineTo(footX - foot, bottom)
+    ctx.closePath()
+    ctx.fill()
+  }
+  ;(ctx as Partial<GpuContext>).setEmissive?.(true)
+  ctx.restore()
+}
+
+/** How much of one kind of lamp's light falls on the car, 0..1: rises and falls as it passes through each pool */
+function lampLightOnCar(kind: RoadsideSpriteKind, lamp: Lamp, chosen: (n: number) => RoadSegment | undefined, carSegment: number, worldX: number): number {
+  const night = smoothstep01((nightLevel - 0.05) / 0.4)
+  if (night <= 0) return 0
+  let most = 0
+  for (let n = Math.max(0, Math.ceil(carSegment - LAMP_REACH)); n <= carSegment + LAMP_REACH; n++) {
+    const seg = chosen(n)
+    if (seg?.zoneName !== lamp.zone) continue
+    for (const item of seg.sprites) {
+      if (item.kind !== kind) continue
+      const along = (carSegment - n) / LAMP_REACH
+      const across = seg.lateral + (Math.sign(item.offset) || 1) * LIGHT_POOL_AT - worldX
+      most = Math.max(most, (1 - along * along) ** 2 * smoothstep01(1.35 - Math.abs(across) / 0.8))
+    }
+  }
+  return most * night * 0.8
+}
+
 /** Street light at night: a pool of pink-white light on the road under its head */
-function renderLightPool(ctx: DrawContext, seg: RoadSegment, offset: number): void {
+function renderLightPool(ctx: DrawContext, seg: RoadSegment, offset: number, amber: boolean): void {
   const roadW = seg.p1.screen.w
   if (roadW < 4) return
   const side = Math.sign(offset) || 1
-  const cx = seg.p1.screen.x + side * roadW * 0.7
+  const cx = seg.p1.screen.x + side * roadW * LIGHT_POOL_AT
   const cy = seg.p1.screen.y
-  const rx = roadW * 0.55
+  const rx = roadW * LIGHT_POOL_R
   const ry = Math.max(2, roadW * 0.09)
   const a = smoothstep01((nightLevel - 0.05) / 0.4) * 0.5 * wetBoost()
   ctx.save()
@@ -2046,9 +2151,9 @@ function renderLightPool(ctx: DrawContext, seg: RoadSegment, offset: number): vo
   ctx.translate(cx, cy)
   ctx.scale(1, ry / rx)
   const pool = ctx.createRadialGradient(0, 0, 0, 0, 0, rx)
-  pool.addColorStop(0, `rgba(255, 190, 225, ${a.toFixed(2)})`)
-  pool.addColorStop(0.45, `rgba(255, 80, 160, ${(a * 0.45).toFixed(2)})`)
-  pool.addColorStop(1, 'rgba(255, 42, 133, 0)')
+  pool.addColorStop(0, `rgba(${amber ? '255, 214, 150' : '255, 190, 225'}, ${a.toFixed(2)})`)
+  pool.addColorStop(0.45, `rgba(${amber ? '255, 150, 50' : '255, 80, 160'}, ${(a * 0.45).toFixed(2)})`)
+  pool.addColorStop(1, amber ? 'rgba(255, 120, 20, 0)' : 'rgba(255, 42, 133, 0)')
   ctx.fillStyle = pool
   ctx.fillRect(-rx, -rx, rx * 2, rx * 2)
   ctx.restore()
@@ -3392,7 +3497,10 @@ function renderSegmentSprites(
     const visibleDestH = destH - clipH
     const visibleSrcH = spriteCanvas.height * (visibleDestH / destH)
 
-    if (item.kind === 'streetLight' && nightLevel > 0.05) renderLightPool(ctx, seg, item.offset)
+    const lamp = nightLevel > 0.05 ? LAMPS[item.kind] : undefined
+    const inLampZone = lamp !== undefined && seg.zoneName === lamp.zone
+    // (Neon City's street lights have pools too, but no shafts)
+    if (item.kind === 'streetLight' ? lamp : inLampZone) renderLightPool(ctx, seg, item.offset, item.kind === 'sodiumLamp')
 
     // Draw tree light shafts right behind the tree sprite so palm fronds & trunks naturally
     // silhouette the shaft origin and light only emerges out from the trees onto the roadside
@@ -3426,6 +3534,11 @@ function renderSegmentSprites(
       Math.round(destW),
       Math.round(visibleDestH),
     )
+
+    if (lamp && inLampZone) {
+      const bulbX = item.offset < 0 ? lamp.bulbX : 1 - lamp.bulbX
+      renderLampShaft(ctx, seg, lamp, item.offset, destX + destW * bulbX, destY + destH * lamp.bulbY, destW * lamp.bulbW)
+    }
 
     // Night: lit windows glow (their baked halo sprite, drawn additively). Each building
     // switches on at its own point through dusk, so the city lights up gradually
@@ -5141,6 +5254,51 @@ function renderSceneryGlints(
   ctx.restore()
 }
 
+/** A beat line passing under the car: how quickly its light fades, and when it's gone (seconds) */
+const BEAT_LIGHT_FADE = 0.14
+const BEAT_LIGHT_TIME = 0.6
+
+/** How bright the light from the line just crossed is: 0 = none, 1 = the first beat of a bar */
+function beatLight(state: GameState): number {
+  if (state.stripeBumpAge >= BEAT_LIGHT_TIME) return 0
+  return (state.roadBeatLast % 4 === 0 ? 1 : 0.75) * beatLineStrength(state)
+}
+
+/** One of the car's light masks (0 pink, 1 blue, 2 pink lamplight, 3 amber lamplight), at strength `a`. In car pixels. */
+function drawCarLight(ctx: DrawContext, masks: HTMLCanvasElement, which: 0 | 1 | 2 | 3, a: number): void {
+  if (a < 0.01) return
+  const height = masks.height / 4
+  ctx.save()
+  ;(ctx as Partial<GpuContext>).setEmissive?.(0.45)
+  // Mixed into the paint first: light only added on top washes the paint out
+  ctx.globalAlpha = a * 0.85
+  ctx.drawImage(masks, 0, which * height, masks.width, height, 0, 0, masks.width, height)
+  ctx.globalCompositeOperation = 'lighter'
+  ctx.globalAlpha = a * 0.6
+  ctx.drawImage(masks, 0, which * height, masks.width, height, 0, 0, masks.width, height)
+  ;(ctx as Partial<GpuContext>).setEmissive?.(true)
+  ctx.restore()
+}
+
+/** The same light on the tarmac under the car, drawn before the car */
+function renderBeatUnderglow(ctx: DrawContext, state: GameState, cx: number, y: number, w: number): void {
+  const a = beatLight(state) * Math.exp(-state.stripeBumpAge / (BEAT_LIGHT_FADE * 1.5))
+  if (a < 0.01) return
+  const [r, g, b] = roadWaveColour(state.roadBeatLast)
+  ctx.save()
+  ctx.globalCompositeOperation = 'lighter'
+  ctx.globalAlpha = a
+  ctx.translate(cx, y)
+  ctx.scale(1, 0.24)
+  const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, w)
+  glow.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.9)`)
+  glow.addColorStop(0.45, `rgba(${r}, ${g}, ${b}, 0.45)`)
+  glow.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`)
+  ctx.fillStyle = glow
+  ctx.fillRect(-w, -w, w * 2, w * 2)
+  ctx.restore()
+}
+
 function renderPlayerCar(
   ctx: DrawContext,
   state: GameState,
@@ -5341,6 +5499,8 @@ function renderPlayerCar(
     ghost,
   )
 
+  if (!ghost) renderBeatUnderglow(ctx, state, carX + carDrawW / 2, carY + carDrawH * 0.9, carDrawW * 0.95)
+
   // Keep the rear bumper & wing planted; add a subtle OutRun 2 body lean into deep ~45° slides
   const frameYaw = (frameIdx / Math.max(1, sprites.car.count - 1)) * 2 - 1
   const subRoll = clamp((state.visualYaw - frameYaw) * 0.055 - state.driftAngle * 0.032, -0.05, 0.05)
@@ -5364,6 +5524,16 @@ function renderPlayerCar(
     const rearCentre = (anchors.leftLight.x + anchors.rightLight.x + anchors.rightLight.w) / 2
     renderSceneryGlints(ctx, mask, chosen, basePercent + PLAYER_Z / SEGMENT_LENGTH,
       state.playerX + cameraLateral, rearCentre, state.driftDir ? state.visualYaw : 0)
+  }
+  const light = sprites.car.lightMasks?.[frameIdx]
+  if (light) {
+    const alpha = ctx.globalAlpha
+    for (const kind of ['streetLight', 'sodiumLamp'] as const) {
+      const lamp = LAMPS[kind]!
+      const lit = lampLightOnCar(kind, lamp, chosen, basePercent + PLAYER_Z / SEGMENT_LENGTH, state.playerX + cameraLateral)
+      drawCarLight(ctx, light, lamp.mask, lit * alpha)
+    }
+    drawCarLight(ctx, light, state.roadBeatLast % 2 === 0 ? 0 : 1, beatLight(state) * Math.exp(-state.stripeBumpAge / BEAT_LIGHT_FADE) * alpha)
   }
   ctx.restore()
 

@@ -24,6 +24,12 @@ export interface CarSpriteSet {
   shadows?: HTMLCanvasElement[];
   /** Player only: per-yaw glass and fender masks, pink and cyan stacked vertically. */
   reflectionMasks?: HTMLCanvasElement[];
+  /**
+   * Player only: per-yaw light on the car, stacked vertically: on the bottom of it in pink and
+   * blue (beat lines), then from above in pink and
+   * amber lamplight.
+   */
+  lightMasks?: HTMLCanvasElement[];
 }
 
 export const CAR_CANVAS_WIDTH = 340;

@@ -201,8 +201,8 @@ export interface RoadSegment {
   fork: number;
   /** Forks: ground colours right of centre, where they differ from the left (grassLight / grassDark) */
   vergeRight?: { light: string; dark: string };
-  /** Crash barrels stand here, between the two roads of a fork */
-  divider?: boolean;
+  /** Crash barrels stand here, between the two roads of a fork, under this gantry's name boards */
+  divider?: RoadsideSpriteKind;
   /** Sideways shift of the road centre in road-half-width units (used where a branch peels away) */
   lateral: number;
   /** Which side of the road has open sea (0 = none) */

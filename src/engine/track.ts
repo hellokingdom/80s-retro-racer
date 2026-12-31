@@ -514,7 +514,6 @@ class TrackBuilder {
       // Keep the sea clear of the right-hand road as the roads split
       if (seg.waterSide) seg.waterEdge += seg.fork * FORK_SEPARATION;
       if (this.dividerIndex === undefined && seg.fork >= FORK_DIVIDER_AT) {
-        seg.divider = true;
         this.dividerIndex = seg.index;
       }
     }
@@ -897,7 +896,8 @@ class TrackBuilder {
             this.addSprite(i, { kind: 'column', offset: -1.4, scale: 1.08 });
             this.addSprite(i, { kind: 'column', offset: 1.4, scale: 1.08 });
           }
-          if (local % 18 === 6) {
+          // (Far enough apart that the light on the car reads lamp by lamp, not as a flicker)
+          if (local % 36 === 6) {
             this.addSprite(i, { kind: 'streetLight', offset: -1.46, scale: 1.15 });
           }
           // Distant palms on the landward left & yachts out on the sparkling bay right
@@ -1161,6 +1161,7 @@ class TrackBuilder {
                     : zone.id === 'neonFork'
                       ? 'forkGantryNeon'
                       : 'forkGantry';
+        if (this.dividerIndex !== undefined) this.segments[this.dividerIndex].divider = gantry;
         // Early advance overhead gantry on the straight approach BEFORE the fork zone even begins!
         const earlyIdx = start - 130;
         if (earlyIdx >= 30) {
@@ -1532,8 +1533,8 @@ class TrackBuilder {
           if (local > 24 && local < len - 36 && local % 96 === 48) {
             this.addSprite(i, { kind: 'expresswayGantry', offset: 0, scale: 1 });
           }
-          // Curved twin-arm amber sodium expressway lamps
-          if (local % 12 === 4) {
+          // Curved twin-arm amber sodium expressway lamps, spaced so their light on the car doesn't flicker
+          if (local % 36 === 4) {
             this.addSprite(i, { kind: 'sodiumLamp', offset: -1.56, scale: 1.24 });
             this.addSprite(i, { kind: 'sodiumLamp', offset: 1.56, scale: 1.24 });
           }
