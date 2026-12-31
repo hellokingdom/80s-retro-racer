@@ -188,8 +188,14 @@ async function bootstrap(): Promise<void> {
   const trafficCarsHigh = sprites.trafficCarsHigh;
   const trafficCampersLow = sprites.trafficCampers;
   const trafficCampersHigh = sprites.trafficCampersHigh;
+  const trafficTruckLow = sprites.trafficTruck;
+  const trafficTruckHigh = sprites.trafficTruckHigh;
+  const trafficSuperbikeLow = sprites.trafficSuperbike;
+  const trafficSuperbikeHigh = sprites.trafficSuperbikeHigh;
   const trafficPoliceLow = sprites.trafficPolice;
   const trafficPoliceHigh = sprites.trafficPoliceHigh;
+  const trafficSurfWagonLow = sprites.trafficSurfWagon;
+  const trafficSurfWagonHigh = sprites.trafficSurfWagonHigh;
   const baseCrashRoll = sprites.carCrash;
   const baseCrashFlip = sprites.carCrashFlip;
   const paintedPlayerCache = new Map<
@@ -220,7 +226,10 @@ async function bootstrap(): Promise<void> {
     sprites.car = useElevated ? assets.carHigh : assets.carLow;
     sprites.trafficCars = useElevated ? trafficCarsHigh : trafficCarsLow;
     sprites.trafficCampers = useElevated ? trafficCampersHigh : trafficCampersLow;
+    sprites.trafficTruck = useElevated ? trafficTruckHigh : trafficTruckLow;
+    sprites.trafficSuperbike = useElevated ? trafficSuperbikeHigh : trafficSuperbikeLow;
     sprites.trafficPolice = useElevated ? trafficPoliceHigh : trafficPoliceLow;
+    sprites.trafficSurfWagon = useElevated ? trafficSurfWagonHigh : trafficSurfWagonLow;
   };
   const applyCarPaint = (paint: PlayerCarPaint): void => {
     activePaint = paint;

@@ -7,10 +7,10 @@ import {
   TRAFFIC_PAINTS,
 } from './carSprite';
 import { loadCamperHighSpriteSets, loadCamperSpriteSets } from './camperSprite';
-import { loadColaTruckSpriteSet } from './colaTruckSprite';
+import { loadColaTruckHighSpriteSet, loadColaTruckSpriteSet } from './colaTruckSprite';
 import { loadPoliceHighSpriteSet, loadPoliceSpriteSet } from './policeSprite';
-import { loadSuperbikeSpriteSet } from './superbikeSprite';
-import { loadSurfWagonSpriteSet } from './surfWagonSprite';
+import { loadSuperbikeHighSpriteSet, loadSuperbikeSpriteSet } from './superbikeSprite';
+import { loadSurfWagonHighSpriteSet, loadSurfWagonSpriteSet } from './surfWagonSprite';
 import { loadFerrariHighSpriteSet, loadFerrariSpriteSet, sliceTrafficFerrariSpriteSet } from './ferrariSprite';
 import { loadFerrariCrashFlipSet, loadFerrariCrashRollSet } from './ferrariCrashSprite';
 import { loadMiamiHdSprites, MIAMI_PALM_MIRROR_PAIRS, mirrorSpriteCanvas } from './miamiSprites';
@@ -1828,10 +1828,13 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
     trafficCampers,
     trafficCampersHigh,
     trafficTruck,
+    trafficTruckHigh,
     trafficSuperbike,
+    trafficSuperbikeHigh,
     trafficPolice,
     trafficPoliceHigh,
     trafficSurfWagon,
+    trafficSurfWagonHigh,
     miamiHd,
     worldHd,
   ] = await Promise.all([
@@ -1842,10 +1845,13 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
     loadCamperSpriteSets(),
     loadCamperHighSpriteSets(),
     loadColaTruckSpriteSet(),
+    loadColaTruckHighSpriteSet(),
     loadSuperbikeSpriteSet(),
+    loadSuperbikeHighSpriteSet(),
     loadPoliceSpriteSet(),
     loadPoliceHighSpriteSet(),
     loadSurfWagonSpriteSet(),
+    loadSurfWagonHighSpriteSet(),
     loadMiamiHdSprites(),
     loadWorldHdSprites(),
   ]);
@@ -2097,10 +2103,13 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
     trafficCampers,
     trafficCampersHigh,
     trafficTruck,
+    trafficTruckHigh,
     trafficSuperbike,
+    trafficSuperbikeHigh,
     trafficPolice,
     trafficPoliceHigh,
     trafficSurfWagon,
+    trafficSurfWagonHigh,
     trafficCarGreen: buildGreenPorscheSpriteSet(),
     props,
     propVariants,

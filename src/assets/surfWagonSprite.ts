@@ -1,4 +1,5 @@
 import surfWagonSheetUrl from './surfWagonSpriteSheet.webp';
+import surfWagonHighSheetUrl from './surfWagonHighSpriteSheet.webp';
 import type { CarAnchors, CarSpriteSet } from './carSprite';
 
 export const SURF_WAGON_CANVAS_WIDTH = 364;
@@ -93,9 +94,8 @@ function buildRollingWheelFrame(src: HTMLCanvasElement, anchors: CarAnchors): HT
   return out;
 }
 
-/** Loads the 80s Woodie Surf Wagon sprite sheet (13 turn angles × 2 wheel frames) */
-export async function loadSurfWagonSpriteSet(): Promise<CarSpriteSet> {
-  const sheet = await loadImage(surfWagonSheetUrl);
+async function sliceSurfWagonSheet(url: string): Promise<CarSpriteSet> {
+  const sheet = await loadImage(url);
   const frames: Array<[HTMLCanvasElement, HTMLCanvasElement]> = [];
 
   for (let i = 0; i < SURF_WAGON_YAW_STEPS; i++) {
@@ -129,4 +129,14 @@ export async function loadSurfWagonSpriteSet(): Promise<CarSpriteSet> {
     frames,
     anchors: SURF_WAGON_ANCHORS,
   };
+}
+
+/** Loads the low-angle 80s Woodie Surf Wagon sprite sheet (13 turn angles × 2 wheel frames) */
+export function loadSurfWagonSpriteSet(): Promise<CarSpriteSet> {
+  return sliceSurfWagonSheet(surfWagonSheetUrl);
+}
+
+/** Loads the ~12° elevated chase-cam Woodie Surf Wagon sprite sheet (for MED & HIGH camera modes) */
+export function loadSurfWagonHighSpriteSet(): Promise<CarSpriteSet> {
+  return sliceSurfWagonSheet(surfWagonHighSheetUrl);
 }

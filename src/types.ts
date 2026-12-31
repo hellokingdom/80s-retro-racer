@@ -681,14 +681,20 @@ export interface SpriteAtlas {
   trafficCampersHigh: CarSpriteSet[];
   /** Rare slow outer-lane 80s Turbo Cola cab-over box truck */
   trafficTruck: CarSpriteSet;
+  /** Elevated chase-cam 80s Turbo Cola cab-over box truck (for MED & HIGH camera perspectives) */
+  trafficTruckHigh: CarSpriteSet;
   /** Fast lane-weaving 80s Hang-On style superbike */
   trafficSuperbike: CarSpriteSet;
+  /** Elevated chase-cam 80s superbike (for MED & HIGH camera perspectives) */
+  trafficSuperbikeHigh: CarSpriteSet;
   /** 80s Highway Patrol police cruiser with flashing red/blue roof lightbar */
   trafficPolice: CarSpriteSet;
   /** Elevated chase-cam 80s Highway Patrol cruiser (for MED & HIGH camera perspectives) */
   trafficPoliceHigh: CarSpriteSet;
   /** 80s Woodie surf station wagon with roof surfboard */
   trafficSurfWagon: CarSpriteSet;
+  /** Elevated chase-cam 80s Woodie surf wagon (for MED & HIGH camera perspectives) */
+  trafficSurfWagonHigh: CarSpriteSet;
   /** Green Porsche-style car: built (and shown in the gallery) but not in traffic for now */
   trafficCarGreen: CarSpriteSet;
   /** Roadside props */
