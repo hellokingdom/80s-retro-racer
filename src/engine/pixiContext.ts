@@ -229,8 +229,7 @@ in float vTex;
 in vec4 vFog;
 in vec2 vScreen;
 ${Array.from({ length: 8 }, (_, i) => `uniform sampler2D uTex${i};`).join('\n')}
-uniform float uGain;
-uniform float uOcclude;
+uniform float uBloom;
 uniform float uGrade;
 uniform sampler2D uGradeMap;
 uniform float uPixelAA;
@@ -266,17 +265,22 @@ void main(void) {
 ${Array.from({ length: 8 }, (_, i) => `  else if (slot < ${i}.5) t = sampleTex(uTex${i}, vUV, duv, crisp);`).join('\n')}
   else t = vec4(1.0);
   vec4 c = t * vColor;
+  // Light (additive) quads are flagged by a negative fog red, which also says how strongly
+  // they bloom. Zero alpha makes the normal blend add them, so they share batches with solids.
+  bool light = vFog.r < -0.5;
+  vec3 fogColour = light ? vec3(0.0) : vFog.rgb;
   // Distance fog: towards the fog colour (premultiplied, so it keeps the shape's alpha)
-  c.rgb = mix(c.rgb, vFog.rgb * c.a, vFog.a);
+  c.rgb = mix(c.rgb, fogColour * c.a, vFog.a);
   // Colour grade (night) on solid things only: towards the map's colour by its alpha.
   // The map is premultiplied, as is c.
-  if (uGrade > 0.5) {
+  if (uGrade > 0.5 && !light) {
     vec4 g = texture(uGradeMap, vScreen);
     c.rgb = c.rgb * (1.0 - g.a) + g.rgb * c.a;
   }
-  // 1 normally; the batch's bloom strength when redrawn into the bloom. Solid batches are
-  // redrawn there in black (uOcclude), so they hide the light of anything behind them.
-  finalColor = uOcclude > 0.5 ? vec4(0.0, 0.0, 0.0, c.a) : c * uGain;
+  // Redrawn into the bloom (uBloom): lights at their bloom strength, and solid things in
+  // black, so they hide the light of anything behind them.
+  if (light) finalColor = vec4(c.rgb * (uBloom > 0.5 ? -vFog.r - 1.0 : 1.0), 0.0);
+  else finalColor = uBloom > 0.5 ? vec4(0.0, 0.0, 0.0, c.a) : c;
 }`;
 
 const CRT_VERTEX = /* glsl */ `
@@ -727,23 +731,17 @@ function quadIndices(): Buffer {
 }
 
 /**
- * A run of textured or solid quads drawn in one draw call: one texture (any number of
- * solid-colour quads mix in), one blend mode. Vertices are already in screen space.
+ * A run of quads drawn in one draw call: up to SLOTS textures (any number of solid-colour quads
+ * mix in), solid and light (additive) alike. Vertices are already in screen space.
  */
 class QuadBatch {
   readonly mesh: Mesh<Geometry, Shader>;
   /** Textures this batch samples, by slot */
   readonly sources: TextureSource[] = [];
   blend: BLEND_MODES = 'normal';
-  /** How strongly this additive batch blooms, 0..1 (see setEmissive) */
-  emissive = 1;
-  /**
-   * uGain: 1 for the frame, the bloom strength when redrawn into the bloom. uOcclude: 1 to
-   * draw it black (keeping its alpha) into the bloom, to block light behind it.
-   */
-  readonly gain = new UniformGroup({
-    uGain: { value: 1, type: 'f32' },
-    uOcclude: { value: 0, type: 'f32' },
+  readonly uniforms = new UniformGroup({
+    // 1 while redrawn into the bloom (see QUAD_FRAGMENT)
+    uBloom: { value: 0, type: 'f32' },
     // 1: colour graded by the grade map (see gradeScene)
     uGrade: { value: 0, type: 'f32' },
     // 1: pixel art is antialiased at texel edges (see sampleTex)
@@ -777,38 +775,37 @@ class QuadBatch {
       },
       indexBuffer: quadIndices(),
     });
-    const resources: Record<string, TextureSource | UniformGroup> = { gain: this.gain };
+    const resources: Record<string, TextureSource | UniformGroup> = { quads: this.uniforms };
     for (let i = 0; i < SLOTS; i++) resources[`uTex${i}`] = Texture.WHITE.source;
     resources.uGradeMap = Texture.WHITE.source;
     this.shader = new Shader({ glProgram: program, resources });
     this.mesh = new Mesh({ geometry: this.geometry, shader: this.shader });
   }
 
-  reset(blend: BLEND_MODES, emissive: number, pixelAA: boolean): void {
+  reset(blend: BLEND_MODES, pixelAA: boolean): void {
     const aa = pixelAA ? 1 : 0;
     let dirty = false;
-    if (this.gain.uniforms.uPixelAA !== aa) {
-      this.gain.uniforms.uPixelAA = aa;
+    if (this.uniforms.uniforms.uPixelAA !== aa) {
+      this.uniforms.uniforms.uPixelAA = aa;
       dirty = true;
     }
-    if (this.gain.uniforms.uGrade !== 0) {
-      this.gain.uniforms.uGrade = 0;
+    if (this.uniforms.uniforms.uGrade !== 0) {
+      this.uniforms.uniforms.uGrade = 0;
       dirty = true;
     }
-    const sz = this.gain.uniforms.uScreenSize;
+    const sz = this.uniforms.uniforms.uScreenSize;
     if (sz[0] !== SCREEN_WIDTH || sz[1] !== SCREEN_HEIGHT) {
       sz[0] = SCREEN_WIDTH;
       sz[1] = SCREEN_HEIGHT;
       dirty = true;
     }
-    if (dirty) this.gain.update();
+    if (dirty) this.uniforms.update();
     // Unbind the grade map: this batch may draw into it this frame, and WebGL skips a draw
     // whose target is also one of its textures
     if (this.shader.resources.uGradeMap !== Texture.WHITE.source) this.shader.resources.uGradeMap = Texture.WHITE.source;
     this.quads = 0;
     this.sources.length = 0;
     this.blend = blend;
-    this.emissive = emissive;
     this.mesh.blendMode = blend;
   }
 
@@ -819,8 +816,14 @@ class QuadBatch {
   /** Colour grade this batch from `map` (see PixiContext.gradeScene) */
   grade(map: TextureSource): void {
     if (this.shader.resources.uGradeMap !== map) this.shader.resources.uGradeMap = map;
-    this.gain.uniforms.uGrade = 1;
-    this.gain.update();
+    this.uniforms.uniforms.uGrade = 1;
+    this.uniforms.update();
+  }
+
+  /** Whether it's being redrawn into the bloom */
+  setBloom(on: boolean): void {
+    this.uniforms.uniforms.uBloom = on ? 1 : 0;
+    this.uniforms.update();
   }
 
   /** Slot for a texture in this batch (adding it if there's room), or -1 */
@@ -840,6 +843,8 @@ class QuadBatch {
   fogG = 0;
   fogB = 0;
   fogA = 0;
+  /** Next quad pushed: -1 = solid, else it's light, and how strongly it blooms (0..1) */
+  light = -1;
 
   /** Corners in order (top-left, top-right, bottom-right, bottom-left), colour premultiplied */
   push(
@@ -867,10 +872,10 @@ class QuadBatch {
     const slot = this.slot + (this.crisp ? 10 : 0);
     this.tex[t] = slot; this.tex[t + 1] = slot; this.tex[t + 2] = slot; this.tex[t + 3] = slot;
     const fog = this.fog;
-    // Added light fades out in fog rather than turning fog-coloured
-    const lit = this.blend === 'add' ? 0 : 1;
+    // Light fades out in fog rather than turning fog-coloured, so its fog red is free to flag it
+    const red = this.light < 0 ? this.fogR : -1 - this.light;
     for (let c = this.quads * 16, k = 0; k < 4; k++, c += 4) {
-      fog[c] = this.fogR * lit; fog[c + 1] = this.fogG * lit; fog[c + 2] = this.fogB * lit; fog[c + 3] = this.fogA;
+      fog[c] = red; fog[c + 1] = this.fogG; fog[c + 2] = this.fogB; fog[c + 3] = this.fogA;
     }
     this.quads += 1;
   }
@@ -943,7 +948,7 @@ export class PixiContext implements GpuContext {
   private runEmissive = 1;
   /** How strongly additive drawing blooms, 0..1 (see setEmissive) */
   private emissiveOn = 1;
-  /** Additive items that bloom at less than full strength (0 = not at all) */
+  /** Additive shapes that bloom at less than full strength (0 = not at all) */
   private readonly dimEmissive = new Map<Container, number>();
   /** Each quad batch, by its mesh */
   private readonly meshBatch = new Map<Container, QuadBatch>();
@@ -1292,15 +1297,19 @@ export class PixiContext implements GpuContext {
 
   /**
    * The batch to add a quad to (with its texture slot set): the current one unless shapes
-   * came in between, the blend mode changed, or it already samples 8 other textures
+   * came in between, the blend mode changed (solid and light share one), or it already
+   * samples SLOTS other textures
    */
   private batchFor(source: TextureSource | null): QuadBatch {
-    const blend = BLENDS[this.s.globalCompositeOperation] ?? 'normal';
+    const mode = BLENDS[this.s.globalCompositeOperation] ?? 'normal';
+    const blend = mode === 'add' ? 'normal' : mode;
+    const light = mode === 'add' ? this.emissiveOn : -1;
     const b = this.batch;
-    if (b && b.blend === blend && b.emissive === this.emissiveOn && !b.full) {
+    if (b && b.blend === blend && !b.full) {
       const slot = source ? b.slotOf(source) : 0;
       if (slot >= 0) {
         b.slot = slot;
+        b.light = light;
         b.crisp = source !== null && crispSources.has(source);
         this.applyFog(b);
         return b;
@@ -1314,13 +1323,13 @@ export class PixiContext implements GpuContext {
       this.batchPool.push(next);
     }
     this.batchesUsed += 1;
-    next.reset(blend, this.emissiveOn, this.aaOn);
+    next.reset(blend, this.aaOn);
+    next.light = light;
     this.meshBatch.set(next.mesh, next);
     next.slot = source ? next.slotOf(source) : 0;
     next.crisp = source !== null && crispSources.has(source);
     this.applyFog(next);
     this.items.push(next.mesh);
-    if (this.emissiveOn < 1) this.dimEmissive.set(next.mesh, this.emissiveOn);
     this.batch = next;
     return next;
   }
@@ -1970,24 +1979,6 @@ export class PixiContext implements GpuContext {
     queueMicrotask(() => this.present());
   }
 
-  /** Brightness of an item's light: quad batches through uGain, shapes through alpha */
-  private setGain(item: Container, k: number): void {
-    const batch = this.meshBatch.get(item);
-    if (batch) {
-      batch.gain.uniforms.uGain = k;
-      batch.gain.update();
-    } else item.alpha = k;
-  }
-
-  /** Draws an item black (alpha kept) in the bloom pass, so it hides glowing things behind it */
-  private setOcclude(item: Container, on: boolean): void {
-    const batch = this.meshBatch.get(item);
-    if (batch) {
-      batch.gain.uniforms.uOcclude = on ? 1 : 0;
-      batch.gain.update();
-    } else item.tint = on ? 0x000000 : 0xffffff;
-  }
-
   private renderItems(target?: RenderTexture, emissive?: RenderTexture): void {
     for (const page of this.glyphPages) {
       if (page.dirty) {
@@ -2010,21 +2001,27 @@ export class PixiContext implements GpuContext {
       // Again on black: the light the additive layers add is what glows. Solid things are
       // drawn too, in black, so light behind them (the sun's halo behind a hill of road, a
       // building's glow behind a nearer one) stays hidden instead of glowing through.
-      const solid: Container[] = [];
       for (const item of this.items) {
-        if (item.blendMode === 'add') {
+        const batch = this.meshBatch.get(item);
+        if (item.blendMode === 'normal') {
+          if (batch) batch.setBloom(true);
+          else item.tint = 0x000000;
+        } else if (item.blendMode === 'add') {
           const k = this.dimEmissive.get(item) ?? 1;
           item.visible = k > 0;
-          if (k < 1) this.setGain(item, k);
-        } else if (item.blendMode === 'normal') {
-          solid.push(item);
-          this.setOcclude(item, true);
+          item.alpha = k;
         } else item.visible = false;
       }
       this.renderer.render({ container: this.stage, target: emissive, clear: true, clearColor: [0, 0, 0, 1] });
-      for (const item of this.items) item.visible = true;
-      for (const item of this.dimEmissive.keys()) this.setGain(item, 1);
-      for (const item of solid) this.setOcclude(item, false);
+      for (const item of this.items) {
+        item.visible = true;
+        const batch = this.meshBatch.get(item);
+        if (batch) batch.setBloom(false);
+        else {
+          item.tint = 0xffffff;
+          item.alpha = 1;
+        }
+      }
       this.drawCalls += this.items.length;
     }
     this.stage.removeChildren();
