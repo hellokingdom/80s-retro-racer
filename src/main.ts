@@ -2078,12 +2078,17 @@ function stepSimulation(
         // boosted by S-bend chain multiplier AND an on-beat PERFECT BOOST bonus!
         const level = !offRoad && !crashed ? driftLevel(state.driftCharge) : 0;
         if (level > 0) {
+          // Perfect Boost is only active while Super Mode beat lines are showing on the road
+          const beatLinesShowing = state.superTimer > 0 && state.roadBeats.length > 0;
           const beatDist =
-            state.beatSynced && state.beatPeriod > 0
+            beatLinesShowing && state.beatSynced && state.beatPeriod > 0
               ? Math.min(state.beatPhase, 1 - state.beatPhase) * state.beatPeriod
               : Infinity;
           const perfectBeat =
-            state.phase === 'racing' && !state.autopilot && beatDist <= PERFECT_BOOST_WINDOW;
+            state.phase === 'racing' &&
+            !state.autopilot &&
+            beatLinesShowing &&
+            beatDist <= PERFECT_BOOST_WINDOW;
           const chainLinks = Math.max(0, state.driftChain - 1);
           const chainGrooveMult = 1 + chainLinks * 0.4;
           const chainBoostMult = 1 + Math.min(0.6, chainLinks * 0.15);
