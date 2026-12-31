@@ -368,8 +368,10 @@ export interface TrafficCar {
   paint: number;
   /** Still in front of you (used to count overtakes) */
   ahead: boolean;
-  /** Already awarded a mid-skid near-miss bonus on this pass */
-  nearMissed?: boolean;
+  /** Touched on this pass, so it can't count as a near miss */
+  touched?: boolean;
+  /** Closest you've been (centre to centre, road half-widths) while alongside on this pass */
+  passDx?: number;
   /** Highway Patrol pursuit alert: active when player closes in fast (rapid red/blue strobe & surge) */
   pursuit?: boolean;
 }
@@ -470,8 +472,14 @@ export interface GameState {
   brakeHoldTime: number;
   /** Seconds spent in the current drift (protects fresh brake-tap entries from early lift cancellation) */
   driftAge: number;
-  /** How long the player has been counter-steering a button drift (for flick-swap) */
-  counterSteerTime: number;
+  /** Seconds since a quick brake tap was let go (steering then starts a drift) */
+  brakeKickAge: number;
+  /** The drift button is still held from a drift that ended: let go before it starts another */
+  driftButtonSpent: boolean;
+  /** The last drift that earned a boost: seconds since, its direction and chain (to link S-bends) */
+  driftLinkAge: number;
+  driftLinkDir: -1 | 0 | 1;
+  driftLinkChain: number;
   /** True after tapping brake mid-drift: opposite stick swaps skid, brake+gas straightens up */
   brakeExitArmed: boolean;
   /** Highest throttle (0..1) applied during the current drift, to spot easing off the gas to straighten up */
@@ -490,6 +498,8 @@ export interface GameState {
   cameraZoom: number;
   /** Seconds since last mid-skid near-miss bonus */
   nearMissAge: number;
+  /** Close passes in a row, each within WEAVE_CHAIN_WINDOW of the last */
+  weaveChain: number;
   /** Side (-1 left, +1 right) the near-missed traffic car passed on */
   nearMissSide: -1 | 0 | 1;
   /** Seconds since last drift apex kerb clip bonus */
@@ -503,7 +513,7 @@ export interface GameState {
   /** Short arcade callout shown near the car (CHAIN x2!, CLOSE CALL!, APEX CLIP!, PERFECT BOOST!) */
   driftCalloutText: string;
   /** Colour palette hint for the drift callout */
-  driftCalloutKind: 'chain' | 'nearMiss' | 'apex' | 'perfectBoost';
+  driftCalloutKind: 'chain' | 'nearMiss' | 'apex' | 'perfectBoost' | 'good' | 'offBeat';
   /** Seconds since the drift callout triggered */
   driftCalloutAge: number;
   /** Spring-smoothed car body yaw (-1..+1 -> -42°..+42°) for accurate 3D rotation */
@@ -516,6 +526,10 @@ export interface GameState {
   boostTimer: number;
   /** Length of the current mini-turbo when it started (for the HUD bar) */
   boostDuration: number;
+  /** Top speed of the current boost (x MAX_SPEED), set by how close to the beat it was fired */
+  boostTop: number;
+  /** Drifts let go PERFECTLY on the beat in a row (GOOD keeps it, off the beat ends it) */
+  perfectStreak: number;
   /** Rolling over after a fast crash into traffic (null when driving normally) */
   crash: CrashState | null;
   /** Seconds left after a crash during which traffic can't hit you (the car blinks) */
@@ -671,19 +685,17 @@ export interface GameState {
   /** Seconds per beat when there's a steady beat (0 when there isn't) */
   beatPeriod: number;
   /**
-   * Beat stripes fixed on the road (course distance in world units), nearest first.
-   * `crossedAge` is seconds since the car drove over it (-1 until then).
+   * Beat stripes on the road (course distance in world units), nearest first. They reach the
+   * car on their beat (see roadBeats.ts). `crossedAge` is seconds since the car drove over it (-1 until then).
    */
   roadBeats: Array<{ at: number; beat: number; crossedAge: number }>;
   /** Seconds since the car last drove over a stripe, and how hard it bumped (1 on a downbeat) */
   stripeBumpAge: number;
   stripeBumpSize: number;
-  /** Seconds since the last PERFECT (on-beat) stripe, its points, and the run of them */
-  perfectAge: number;
-  perfectPoints: number;
-  perfectStreak: number;
-  /** Last beat number a stripe was laid for */
+  /** Beat number of the last stripe crossed */
   roadBeatLast: number;
+  /** Smoothed speed the stripes are spaced for (world units/s) */
+  roadBeatPace: number;
   /** 1 on the first beat of each 4-beat bar, decaying; drives the bigger super-mode hits */
   barPulse: number;
   barCount: number;

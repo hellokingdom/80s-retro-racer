@@ -40,6 +40,7 @@ body {
   border: 4px solid var(--bezel);
   border-radius: 12px;
   overflow: hidden;
+  overflow: clip; /* unlike hidden, can't be left scrolled off-position */
   box-shadow:
     0 0 0 2px rgba(44, 246, 255, 0.25),
     0 0 40px rgba(255, 42, 133, 0.22),

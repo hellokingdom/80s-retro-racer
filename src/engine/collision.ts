@@ -19,6 +19,7 @@ import { isHyper } from './score';
  * - Fast hits (closing speed of CRASH_SPEED or more) roll the car over: it tumbles through
  *   the air, lands, and you get control back a moment later with a short spell of ghosting
  *   (the car blinks and can't be hit again).
+ * - Clipping a car's corner (under SWIPE_OVERLAP) is always a side-swipe, whatever the speed.
  * - Slower hits bounce you off: from behind you lose speed and glance aside, and the other car
  *   is shoved forward; side-swipes knock you sideways.
  */
@@ -32,16 +33,20 @@ export const CAR_LENGTH = 280;
  * 80-93% of top speed, so flat out into a slower car rolls you; a faster one is a bounce.
  */
 export const CRASH_SPEED = MAX_SPEED * 0.16;
+/** Hits overlapping less than this share of the cars' widths are always a side-swipe, never a crash */
+const SWIPE_OVERLAP = 0.35;
+/** Closest-approach distance (centre to centre, road half-widths) that counts as a near miss */
+const NEAR_MISS_REACH = 0.35;
 /** Closing speed for a double roll / OutRun forward flip (e.g. boosting or hitting a truck) */
 const BIG_CRASH_SPEED = MAX_SPEED * 0.29;
 
 /** Seconds per 3D barrel-roll / forward-flip turn in the air, plus launch/landing arc time */
-const ROLL_TIME = 0.46;
-const HOP_EXTRA = 0.18;
+const ROLL_TIME = 0.34;
+const HOP_EXTRA = 0.14;
 /** Secondary suspension rebound hop right after touchdown onto the wheels */
-const BOUNCE_TIME = 0.28;
+const BOUNCE_TIME = 0.18;
 /** Seconds sliding and settling on all four wheels after the rebound before control returns */
-const LANDED_TIME = 0.56;
+const LANDED_TIME = 0.34;
 /** Ghosting after getting back on the road */
 const GHOST_TIME = 1.6;
 /** Minimum time between bumps */
@@ -179,6 +184,33 @@ function crashDuration(crash: CrashState): number {
 
 export type Impact = 'crash' | 'bump' | null;
 
+/** Length (world units) and half width (road half-widths) of a car's box, by vehicle */
+function carBox(car: TrafficCar): { length: number; halfWidth: number } {
+  const length =
+    car.kind === 'truck'
+      ? CAR_LENGTH * 1.35
+      : car.kind === 'camper'
+        ? CAR_LENGTH * 1.15
+        : car.kind === 'surfWagon'
+          ? CAR_LENGTH * 1.12
+          : car.kind === 'police'
+            ? CAR_LENGTH * 1.06
+            : car.kind === 'superbike'
+              ? CAR_LENGTH * 0.86
+              : CAR_LENGTH;
+  const halfWidth =
+    car.kind === 'truck'
+      ? CAR_HALF_WIDTH * 1.12
+      : car.kind === 'superbike'
+        ? CAR_HALF_WIDTH * 0.58
+        : car.kind === 'surfWagon'
+          ? CAR_HALF_WIDTH * 1.03
+          : car.kind === 'police'
+            ? CAR_HALF_WIDTH * 1.02
+            : CAR_HALF_WIDTH;
+  return { length, halfWidth };
+}
+
 /** Checks the player against every car on their road and reacts to the first contact. */
 export function checkTrafficCollisions(state: GameState, track: Track): Impact {
   if (state.phase !== 'racing' || state.crash || state.ghostTimer > 0 || state.bumpCooldown > 0) return null;
@@ -187,28 +219,7 @@ export function checkTrafficCollisions(state: GameState, track: Track): Impact {
   for (const car of state.traffic) {
     // Only cars on the same road, so both positions are measured across the same road
     if (car.route !== state.routeId || !onYourRoad(state, track, car)) continue;
-    const length =
-      car.kind === 'truck'
-        ? CAR_LENGTH * 1.35
-        : car.kind === 'camper'
-          ? CAR_LENGTH * 1.15
-          : car.kind === 'surfWagon'
-            ? CAR_LENGTH * 1.12
-            : car.kind === 'police'
-              ? CAR_LENGTH * 1.06
-              : car.kind === 'superbike'
-                ? CAR_LENGTH * 0.86
-                : CAR_LENGTH;
-    const halfWidth =
-      car.kind === 'truck'
-        ? CAR_HALF_WIDTH * 1.12
-        : car.kind === 'superbike'
-          ? CAR_HALF_WIDTH * 0.58
-          : car.kind === 'surfWagon'
-            ? CAR_HALF_WIDTH * 1.03
-            : car.kind === 'police'
-              ? CAR_HALF_WIDTH * 1.02
-              : CAR_HALF_WIDTH;
+    const { length, halfWidth } = carBox(car);
     const gap = progressOf(track, car.route, car.z) - playerZ; // + = it's in front
     if (Math.abs(gap) >= length) continue;
     const dx = state.playerX - trafficCarX(track, car);
@@ -219,33 +230,33 @@ export function checkTrafficCollisions(state: GameState, track: Track): Impact {
 }
 
 /**
- * Checks for a stylish mid-skid near-miss past traffic on the same road.
- * Returns the side (-1 left, +1 right) the passed car was on, or 0 if none.
+ * Checks for a near miss, gripping or drifting: overtaking a car that came close alongside
+ * without touching it. Counted once it's safely behind. Returns the side the car was on
+ * (-1 left, +1 right), or 0 if none.
  */
-export function checkDriftNearMiss(state: GameState, track: Track): -1 | 0 | 1 {
-  if (
-    state.phase !== 'racing' ||
-    state.crash ||
-    state.ghostTimer > 0 ||
-    state.driftDir === 0 ||
-    Math.abs(state.driftAngle) < 0.34 ||
-    state.speed < MAX_SPEED * 0.45
-  ) {
-    return 0;
-  }
+export function checkNearMiss(state: GameState, track: Track): -1 | 0 | 1 {
+  if (state.phase !== 'racing') return 0;
   const playerZ = progressOf(track, state.routeId, state.position + PLAYER_Z);
+  const counts = !state.crash && state.ghostTimer <= 0 && state.speed >= MAX_SPEED * 0.45;
+  let side: -1 | 0 | 1 = 0;
   for (const car of state.traffic) {
-    if (car.nearMissed || car.route !== state.routeId || !onYourRoad(state, track, car)) continue;
+    if (car.route !== state.routeId || !onYourRoad(state, track, car)) continue;
+    const { length } = carBox(car);
     const gap = progressOf(track, car.route, car.z) - playerZ;
-    if (gap < -CAR_LENGTH * 0.9 || gap > CAR_LENGTH * 0.75) continue;
-    const dx = state.playerX - trafficCarX(track, car);
-    const absDx = Math.abs(dx);
-    if (absDx >= CAR_HALF_WIDTH * 2 && absDx <= 0.62) {
-      car.nearMissed = true;
-      return dx > 0 ? -1 : 1;
+    if (gap >= length) {
+      // Ahead of you: a fresh pass
+      car.passDx = undefined;
+      car.touched = false;
+    } else if (gap > -length) {
+      const dx = state.playerX - trafficCarX(track, car);
+      if (!counts) car.touched = true;
+      if (car.passDx === undefined || Math.abs(dx) < Math.abs(car.passDx)) car.passDx = dx;
+    } else if (car.passDx !== undefined) {
+      if (!car.touched && counts && Math.abs(car.passDx) <= NEAR_MISS_REACH) side = car.passDx > 0 ? -1 : 1;
+      car.passDx = undefined;
     }
   }
-  return 0;
+  return side;
 }
 
 /**
@@ -291,8 +302,9 @@ export function computeSlipstream(state: GameState, track: Track): number {
 
 function hit(state: GameState, car: TrafficCar, gap: number, dx: number, carLength: number, touchWidth: number): Impact {
   const away: -1 | 1 = dx > 0 ? 1 : dx < 0 ? -1 : Math.random() < 0.5 ? -1 : 1;
-  // How far the boxes overlap along and across the road (0 = just touching, 1 = fully)
-  const alongOverlap = 1 - Math.abs(gap) / carLength;
+  car.touched = true;
+  state.weaveChain = 0;
+  // How far the boxes overlap across the road (0 = just touching, 1 = fully)
   const acrossOverlap = 1 - Math.abs(dx) / touchWidth;
   const closing = gap > 0 ? state.speed - car.speed : car.speed - state.speed;
   const shoveCap =
@@ -310,8 +322,8 @@ function hit(state: GameState, car: TrafficCar, gap: number, dx: number, carLeng
   const wasDrifting = state.driftDir !== 0;
   state.bumpCooldown = BUMP_COOLDOWN;
 
-  // Mostly alongside: a side-swipe. OutRun 2 SP drift shield preserves speed & keeps the slide alive!
-  if (acrossOverlap < alongOverlap * 0.6 || closing <= 0) {
+  // A clipped corner or alongside: a side-swipe. OutRun 2 SP drift shield preserves speed & keeps the slide alive!
+  if (acrossOverlap < SWIPE_OVERLAP || closing <= 0) {
     state.playerX += away * (touchWidth - Math.abs(dx));
     state.lateralVelocity = away * Math.min(3, 1.15 + Math.abs(state.lateralVelocity) * 0.5);
     if (!wasDrifting) {
@@ -384,9 +396,9 @@ export function updateCrash(state: GameState, dt: number, forkShift: number): bo
   if (!crash) return false;
 
   crash.time += dt;
-  // Tumbling scrubs off speed fast, sliding on the roof and wheels even faster
+  // Scrubs off about half your speed in all, so you're soon back in the flow
   const airborne = crash.time < crashAirTime(crash);
-  state.speed *= Math.exp(-(airborne ? 1.6 : 3.2) * dt);
+  state.speed *= Math.exp(-(airborne ? 0.6 : 1.0) * dt);
   state.lateralVelocity *= Math.exp(-2.4 * dt);
   state.driftDir = 0;
   state.driftCharge = 0;

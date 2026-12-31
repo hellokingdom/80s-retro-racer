@@ -134,7 +134,7 @@ export function computeAutopilot(state: GameState, track: Track): AutopilotComma
 
   // Speed: fast on straights, ease off for upcoming tight corners
   const boosting = state.boostTimer > 0;
-  const cornerDrag = clamp(Math.abs(peak) * 0.045, 0, 0.2);
+  const cornerDrag = clamp(Math.abs(peak) * 0.012, 0, 0.055);
   const targetSpeed = boosting ? MAX_SPEED * 1.12 : MAX_SPEED * (0.97 - cornerDrag);
 
   return { steer: clamp(steer, -1, 1), drift: wantsDrift, targetSpeed };

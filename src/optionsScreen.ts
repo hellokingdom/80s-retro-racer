@@ -1,6 +1,6 @@
 import { PAL, TRIM_PINK, ditherRect, drawKey, drawPanel, makeCanvas, pixelText } from './pixelUi';
 
-export type OptionId = 'fullscreen' | 'touchControls' | 'music' | 'sfx' | 'crt' | 'camera' | 'timerMode' | 'performanceMode';
+export type OptionId = 'fullscreen' | 'touchControls' | 'music' | 'sfx' | 'audioDelay' | 'crt' | 'camera' | 'timerMode' | 'performanceMode';
 
 export interface OptionItem {
   id: OptionId;
@@ -66,7 +66,7 @@ const ROW_X = 14;
 const ROW_W = W - ROW_X * 2;
 const ROW_TOP = 40;
 const ROW_H = 22;
-const ROW_GAP = 4;
+const ROW_GAP = 1;
 const KEY_H = 18;
 const OK_KEY = { x: 62, w: 92 };
 const BACK_KEY = { x: 166, w: 92 };
@@ -163,7 +163,7 @@ export function createOptionsScreen(
         const choices = r.item.choices;
         const active = r.item.getIndex();
         const gap = 3;
-        const keyW = choices.length >= 3 ? 32 : 48;
+        const keyW = choices.length > 4 ? 26 : choices.length >= 3 ? 32 : 48;
         const totalW = choices.length * keyW + (choices.length - 1) * gap;
         const kx = ROW_X + ROW_W - (totalW + 4);
         for (let ci = 0; ci < choices.length; ci++) {

@@ -302,7 +302,8 @@ function placeAt(
   }
   car.choices = choices;
   car.ahead = true;
-  car.nearMissed = false;
+  car.touched = false;
+  car.passDx = undefined;
   car.pursuit = false;
   car.route = 'trunk';
   car.z = progress;

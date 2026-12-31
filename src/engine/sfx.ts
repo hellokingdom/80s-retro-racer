@@ -506,10 +506,9 @@ export function playTierUpSfx(hyper: boolean): void {
 
 /**
  * Tactile 80s synth-road thump + crisp tire snap when running over a glowing beat line across
- * the track. Bar downbeats hit slightly deeper/brighter, and on-beat (PERFECT) crossings add a
- * subtle crystalline synth ping.
+ * the track. Bar downbeats hit slightly deeper/brighter.
  */
-export function playBeatLineSfx(downbeat: boolean, perfect: boolean): void {
+export function playBeatLineSfx(downbeat: boolean): void {
   const ac = audio();
   if (!ac) return;
 
@@ -521,11 +520,6 @@ export function playBeatLineSfx(downbeat: boolean, perfect: boolean): void {
 
   // 3. Subtle retro synth pulse body
   tone(ac, downbeat ? 220 : 185, 0, 0.045, downbeat ? 0.038 : 0.024, 'triangle', downbeat ? 110 : 120);
-
-  // 4. Sparkling harmonic ping when hitting the line right on the beat
-  if (perfect) {
-    tone(ac, downbeat ? 880 : 659.25, 0.004, 0.078, 0.042, 'sine', downbeat ? 1046.5 : 783.99);
-  }
 }
 
 export interface CarAudioInput {

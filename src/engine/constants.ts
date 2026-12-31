@@ -81,7 +81,9 @@ export const ROAD_SPRITE_WIDTH_RATIO = 1.25;
 
 /** Driving physics */
 export const MAX_SPEED = SEGMENT_LENGTH * 158; // ~31,600 world units/sec (blistering arcade pace; HUD maps to 320 km/h)
-export const BOOST_MAX_SPEED = MAX_SPEED * 1.22; // ~390 km/h during drift exit turbo boost
+/** Boost top speed (x MAX_SPEED) by how close to a beat the drift was let go */
+export const BOOST_TOP = { off: 1.12, good: 1.2, perfect: 1.28 } as const;
+export const BOOST_MAX_SPEED = MAX_SPEED * BOOST_TOP.perfect; // ~410 km/h on a PERFECT boost
 export const ACCEL = MAX_SPEED / 3.6;
 export const BOOST_ACCEL = MAX_SPEED / 1.35;
 export const BRAKING = -MAX_SPEED * 1.2;
@@ -101,12 +103,13 @@ export const STEER_SPEED = 3.85;
  * Arcade drifting, after OutRun 2 (tap the brake and steer to throw the car sideways, then
  * steer to hold the angle) with Mario Kart's mini-turbo on the way out.
  *
- * Start a drift at speed by steering with the drift button held, or by tapping the brake and
- * steering within DRIFT_BRAKE_TAP_WINDOW. A button drift lasts while the button is held; a
+ * Start a drift at speed by steering with the drift button held, or by quickly tapping the
+ * brake and steering within DRIFT_KICK_WINDOW. A button drift lasts while the button is held; a
  * brake drift lasts until the tyres catch under counter-steer or a second brake tap breaks it out.
  *
- * With the button held, counter-steering hard flicks the drift the other way, keeping the
- * charge, so S-bends chain into one long drift.
+ * Counter-steering never flips a drift by itself, so you can dodge with it. To chain S-bends,
+ * tap the brake and steer the other way (keeps the charge), or let go and press drift again
+ * the other way within DRIFT_LINK_WINDOW.
  *
  * In the drift, steering sets the slip angle and the line together: steer into the bend for
  * a deep angle and a tighter line, let go to hold about DRIFT_NEUTRAL_ANGLE and the line, or
@@ -116,8 +119,14 @@ export const STEER_SPEED = 3.85;
 export const DRIFT_MIN_SPEED_RATIO = 0.42;
 /** Steering needed to start or swap a drift */
 export const DRIFT_ENTRY_STEER = 0.24;
-/** A brake press this recent (seconds) plus steering starts a drift or swaps skid direction */
+/** Mid-drift: a brake press this recent (seconds) plus opposite steering swaps skid direction */
 export const DRIFT_BRAKE_TAP_WINDOW = 0.45;
+/** Only a brake tap this short (seconds) can start a drift; holding it longer is just braking */
+export const DRIFT_KICK_MAX_HOLD = 0.2;
+/** Steering within this long (seconds) of letting go of a brake tap starts the drift */
+export const DRIFT_KICK_WINDOW = 0.3;
+/** Letting go of one drift and throwing the car the other way within this (seconds) keeps the chain */
+export const DRIFT_LINK_WINDOW = 0.6;
 /** Brief window (seconds) after tapping brake mid-drift to detect an opposite-stick swap before breaking out */
 export const DRIFT_BRAKE_SWAP_GRACE = 0.14;
 /** Max wait (seconds) after a mid-drift brake tap before straightening up when coasting */
@@ -152,14 +161,14 @@ export interface DriftProfile {
 /**
  * Single tuned OutRun 2 drift profile:
  * - Virtually lane-holding at neutral stick (whisper of apex bias without veering on entry)
- * - Responsive inward carving (0.84) & agile steerMult (1.12) to tuck cleanly through sweepers & hairpins
- * - Angle-coupled counter-steer (0.56) that unwinds the nose cleanly before sliding wide (no crab-sliding)
+ * - Inward carving (0.5) gentle enough to hold full steer through a bend without diving off the inside
+ * - Strong, angle-coupled counter-steer (1.1) to dodge outward around traffic mid-drift, that unwinds the nose cleanly before sliding wide (no crab-sliding)
  * - Almost total centrifugal cancellation on matching bends so drifting carves hairpins flat-out
  */
 export const DRIFT_PROFILE: DriftProfile = {
   carveBias: 0.05,
-  inwardGain: 0.84,
-  counterGain: 0.56,
+  inwardGain: 0.5,
+  counterGain: 1.1,
   steerMult: 1.12,
   centrifugalMult: 0.08,
   centrifugalFloor: 0,
@@ -208,17 +217,27 @@ export function driftCurveMatch(curve: number, driftDir: -1 | 0 | 1): number {
 export function driftCentrifugalMult(curve: number, driftDir: -1 | 0 | 1): number {
   return DRIFT_PROFILE.centrifugalMult - driftCurveMatch(curve, driftDir) * (DRIFT_PROFILE.centrifugalMult - DRIFT_PROFILE.centrifugalFloor);
 }
-/**
- * Charge per second (peaks in the 70-95% slip sweet spot).
- */
-export const DRIFT_CHARGE_RATE = 1.1;
-/** Counter-steering a button drift this hard for this long flicks it the other way, charge kept (a shorter tap just runs wide) */
-export const DRIFT_SWITCH_STEER = 0.55;
-export const DRIFT_SWITCH_TIME = 0.22;
+/** Charge per beat, sideways through a matching bend: levels at 1, 2 and 4 beats (DRIFT_LEVELS) */
+export const DRIFT_CHARGE_PER_BEAT = 0.25;
+/** Share of that rate on a straight, or drifting against the bend */
+export const DRIFT_CHARGE_STRAIGHT = 0.12;
+/** Beat length (seconds) to charge by when there's no beat, and its limits for very fast or slow songs */
+const DEFAULT_BEAT = 0.5;
+const MIN_CHARGE_BEAT = 0.36;
+const MAX_CHARGE_BEAT = 0.7;
+
+/** Drift charge per second: from the slip angle and how well the drift fits the bend, not steering lock */
+export function driftChargeRate(driftAngle: number, curve: number, driftDir: -1 | 0 | 1, beatPeriod: number): number {
+  const beat = beatPeriod > 0 ? Math.min(MAX_CHARGE_BEAT, Math.max(MIN_CHARGE_BEAT, beatPeriod)) : DEFAULT_BEAT;
+  const slip = Math.min(1, Math.max(0, (Math.abs(driftAngle) - 0.25) / 0.4));
+  const bend = Math.min(1, Math.max(0, (curve * driftDir - 0.3) / 1.2));
+  return (DRIFT_CHARGE_PER_BEAT / beat) * slip * (DRIFT_CHARGE_STRAIGHT + (1 - DRIFT_CHARGE_STRAIGHT) * bend);
+}
 /** Groove for releasing a drift at each mini-turbo level (feeds the score tiers) */
 export const DRIFT_GROOVE = [4, 8, 14] as const;
-/** Timing window (seconds from nearest beat) for an on-beat PERFECT BOOST drift release */
-export const PERFECT_BOOST_WINDOW = 0.125;
+/** Letting go of a drift within this many seconds of a beat is PERFECT, or GOOD */
+export const BEAT_PERFECT_WINDOW = 0.05;
+export const BEAT_GOOD_WINDOW = 0.1;
 
 /** Drift lateral line curve for steering input into the drift (-1 full counter .. +1 full lock in) */
 export function driftLine(intoDrift: number): number {
@@ -259,13 +278,13 @@ export const CAR_YAW_SHIFT = 64;
 export const CAR_DRIFT_YAW_DEPTH = 0;
 export const CAR_DRIFT_HOLD_DEPTH = 0;
 /**
- * Mini-turbo levels, like Mario Kart's blue / orange / pink sparks: hold the drift longer
- * (and steer into it to charge faster) for a longer boost on release.
+ * Mini-turbo levels, like Mario Kart's blue / orange / pink sparks: hold the drift through
+ * more of the bend for a longer boost on release.
  */
 export const DRIFT_LEVELS: ReadonlyArray<{ charge: number; boost: number; colour: string; name: string }> = [
-  { charge: 0.35, boost: 0.55, colour: '#2cf6ff', name: 'TURBO' },
-  { charge: 0.7, boost: 1.0, colour: '#ff9a2e', name: 'SUPER' },
-  { charge: 1.0, boost: 1.6, colour: '#ff2a85', name: 'ULTRA' },
+  { charge: 0.25, boost: 0.6, colour: '#2cf6ff', name: 'TURBO' },
+  { charge: 0.5, boost: 1.0, colour: '#ff9a2e', name: 'SUPER' },
+  { charge: 1.0, boost: 1.8, colour: '#ff2a85', name: 'ULTRA' },
 ];
 /** Minimum charge for any mini-turbo */
 export const DRIFT_BOOST_THRESHOLD = DRIFT_LEVELS[0].charge;

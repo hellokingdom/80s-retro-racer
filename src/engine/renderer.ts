@@ -11,7 +11,7 @@ import { BRIDGE_LENGTH, BRIDGE_SCALE, LANDMARK_KINDS } from './routeLandmarks'
 import { computeCrashPose } from './collision'
 import { canvasChanged } from './pixiContext'
 import type { DrawContext, GpuContext } from './pixiContext'
-import { ROAD_BEAT_AHEAD, STRIPE_BUMP_TIME } from './roadBeats'
+import { STRIPE_BUMP_TIME } from './roadBeats'
 import { progressOf } from './traffic'
 import { formatParDelta, parDelta, parFor } from './par'
 import { MAP_CROP, SATNAV, createSatnavFrame, routeMapFor } from './routeMap'
@@ -1541,23 +1541,25 @@ function renderLaserFan(
 }
 
 /**
- * Super-mode beat stripes: glowing bands painted across the road, one per beat, fixed in
- * place on the track (see roadBeats.ts for where they go). You drive over them, crossing one
- * on each beat at a steady speed. They're drawn through the road's own projection, so they
+ * Beat stripes: glowing bands painted across the road, one per beat, each reaching the car on
+ * its beat (see roadBeats.ts for where they go). They're drawn through the road's own projection, so they
  * follow bends, hills and forks.
  *
  * Colour: the beat colour split into separate red, green and blue copies a little apart
  * along the road, adding back to the beat colour where they overlap and fringing at the
  * edges. Bar downbeats get a wider, brighter stripe. Every stripe flares on each beat.
  */
+/** How long before its beat a stripe starts to show (beats), and its brightness at the car */
+const STRIPE_LEAD_BEATS = 0.75
+const STRIPE_GLOW = 1.3
+
 function renderRoadWave(
   ctx: DrawContext,
   track: Track,
   state: GameState,
   roadAt: (n: number) => RoadSegment | undefined,
 ): void {
-  const boost = superBoost(state)
-  if (boost <= 0 || state.roadBeats.length === 0) return
+  if (state.roadBeats.length === 0) return
   const camera = progressOf(track, state.routeId, state.position)
   const flare = 1 + ROAD_STRIPE_FLARE * state.beatPulse
 
@@ -1567,12 +1569,15 @@ function renderRoadWave(
   for (let i = state.roadBeats.length - 1; i >= 0; i--) {
     const stripe = state.roadBeats[i]
     const depth = stripe.at - camera
-    // Fade in over the far end of the road so stripes don't pop in at the horizon
-    const fade = clamp((ROAD_BEAT_AHEAD - depth) / (ROAD_BEAT_AHEAD * 0.3), 0, 1)
+    // Only the last cue: you follow the beat by ear, and its line lights up over the final
+    // STRIPE_LEAD_BEATS before it's under the car
+    const lead = STRIPE_LEAD_BEATS * state.beatPeriod * state.roadBeatPace
+    const near = lead > 0 ? clamp(1 - (depth - PLAYER_Z) / lead, 0, 1) : 0
+    const glow = near * near * STRIPE_GLOW
     // Just driven over: its white edge flashes briefly
     const hit =
       stripe.crossedAge >= 0 ? Math.max(0, 1 - stripe.crossedAge / ROAD_STRIPE_HIT_TIME) : 0
-    drawRoadStripe(ctx, roadAt, depth, stripe.beat, boost * fade * flare, hit)
+    drawRoadStripe(ctx, roadAt, depth, stripe.beat, glow * flare, hit)
   }
   ctx.globalAlpha = 1
   ctx.globalCompositeOperation = 'source-over'
@@ -1596,8 +1601,13 @@ function drawRoadStripe(
   const strength = ROAD_WAVE_BRIGHTNESS * boost * accent
   if (strength < 0.01) return
 
-  // Fixed size on the road, so perspective shrinks distant stripes like real markings
-  const length = ROAD_STRIPE_LENGTH * (downbeat ? 1.3 : 1)
+  // Fixed size on the road, so perspective shrinks distant stripes like real markings, but never
+  // thinner than STRIPE_MIN_PX: you have to see them coming to time a drift release by them
+  const z = Math.max(depth, ROAD_WAVE_NEAREST)
+  const pxPerUnit = (CAMERA_HEIGHT * CAMERA_DEPTH * (SCREEN_HEIGHT / 2)) / (z * z)
+  const length = Math.max(ROAD_STRIPE_LENGTH * (downbeat ? 1.3 : 1), STRIPE_MIN_PX / pxPerUnit)
+  // Fewer, thicker steps far away (steps under half a pixel aren't drawn)
+  const steps = clamp(Math.floor(length * pxPerUnit), 1, ROAD_WAVE_STEPS)
   const split = length * ROAD_WAVE_SPLIT * accent
   const [cr, cg, cb] = roadWaveColour(beat)
   const width = ROAD_WAVE_WIDTH * (downbeat ? 1.15 : 1)
@@ -1605,12 +1615,12 @@ function drawRoadStripe(
   // Red copy nearest, blue farthest: each a bright near edge fading off along the road
   for (let ch = 0; ch < 3; ch++) {
     const dz = (ch - 1) * split
-    for (let k = 0; k < ROAD_WAVE_STEPS; k++) {
-      const alpha = strength * ROAD_WAVE_FALLOFF[k]
+    for (let k = 0; k < steps; k++) {
+      const alpha = strength * ROAD_WAVE_FALLOFF[Math.floor((k * ROAD_WAVE_STEPS) / steps)]
       if (alpha < 0.01) continue
       setFill(ctx, ch === 0 ? cr : 0, ch === 1 ? cg : 0, ch === 2 ? cb : 0, Math.min(1, alpha))
-      const z0 = depth + dz + (k / ROAD_WAVE_STEPS) * length
-      const z1 = depth + dz + ((k + 1) / ROAD_WAVE_STEPS) * length
+      const z0 = depth + dz + (k / steps) * length
+      const z1 = depth + dz + ((k + 1) / steps) * length
       fillRoadBand(ctx, roadAt, z0, z1, width)
     }
   }
@@ -1618,7 +1628,7 @@ function drawRoadStripe(
   setFill(ctx, cr, cg, cb, Math.min(1, strength * 0.25))
   fillRoadBand(ctx, roadAt, depth, depth + length * 0.6, width * 1.35)
   setFill(ctx, 255, 255, 255, Math.min(1, strength * (0.85 + 0.5 * hit)))
-  fillRoadBand(ctx, roadAt, depth, depth + length / ROAD_WAVE_STEPS / 2, width)
+  fillRoadBand(ctx, roadAt, depth, depth + Math.max(length / ROAD_WAVE_STEPS / 2, 0.8 / pxPerUnit), width)
 }
 
 /** Stripe brightness along its length, step by step (bright near edge, fading off) */
@@ -3704,6 +3714,8 @@ const ROAD_WAVE_STEPS = 8
 const ROAD_STRIPE_FLARE = 0.8
 /** How long a stripe flashes after you drive over it (seconds) */
 const ROAD_STRIPE_HIT_TIME = 0.35
+/** Distant stripes are drawn at least this tall (screen pixels) */
+const STRIPE_MIN_PX = 2.5
 /** Stripe peak brightness (additive) */
 const ROAD_WAVE_BRIGHTNESS = 0.8
 /** Opacity of the stripes, applied on top of their brightness */
@@ -5341,10 +5353,12 @@ function renderDriftCallout(ctx: DrawContext, state: GameState): void {
         ? flash
           ? 'gold'
           : 'white'
-        : state.driftCalloutKind === 'nearMiss'
+        : state.driftCalloutKind === 'nearMiss' || state.driftCalloutKind === 'good'
           ? flash
             ? 'cyan'
             : 'gold'
+          : state.driftCalloutKind === 'offBeat'
+          ? 'white'
           : flash
             ? 'orange'
             : 'gold'

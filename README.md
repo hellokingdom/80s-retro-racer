@@ -78,7 +78,7 @@ The course is fixed and written out by hand in `src/engine/course.ts`. Edit that
   - Collect 100 groove to reach SUPER x2, 50 more for ULTRA x3, and 50 more for HYPER x5. You start in GROOVE x1.
   - In SUPER and ULTRA each pickup you miss costs 2 groove. If the meter goes below empty, you drop back a tier with the meter half full. Missed pickups stay on the road.
   - HYPER mode stays on until the end of the run.
-  - Traffic no longer scores points.
+  - Passing traffic closely without touching it is a CLOSE CALL: groove and extra boost time, more for each one in a row.
 
 ## Spotify now playing
 
@@ -105,7 +105,17 @@ When Spotify is connected, each race starts with a SELECT MUSIC screen.
 
 ## Beat sync
 
-The visuals pulse on the music's beat. Super points mode turns the effects up, adds a sky flash on the first beat of every bar, and sends a neon wave down the road that lands on each beat.
+The visuals pulse on the music's beat. Super points mode turns the effects up and adds a sky flash on the first beat of every bar.
+
+Neon beat lines run down the road for the whole race, and each one reaches your car exactly on its beat. **Let go of a drift as a line reaches you** for the fastest boost:
+
+| Release | Timing | Boost top speed |
+| --- | --- | --- |
+| PERFECT | within 50 ms | 1.28x |
+| GOOD | within 100 ms | 1.20x |
+| EARLY / LATE | any other time | 1.12x |
+
+PERFECTs in a row make the boost last longer. Drifts charge in beats: about 1, 2 and 4 beats through a bend reach the three boost levels, and straights charge at about an eighth of that. If you're using Bluetooth headphones, set **AUDIO LAG** in Options so the lines match what you hear. It applies when the beat is lined up from the song; the mic and taps already include the delay.
 
 - **Tempo:** When Spotify is connected, each song's BPM is looked up from [ReccoBeats](https://reccobeats.com) by its Spotify ID. Results are cached in localStorage. Spotify's own beat data is no longer available to new apps.
 - **Alignment:** Press `B` to let the mic hear the music. Its beats line the clock up, and the HUD shows `♪ 128 LOCK` once locked. The clock then keeps time through quiet parts.

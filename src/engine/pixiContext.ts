@@ -1066,6 +1066,12 @@ export class PixiContext implements GpuContext {
     this.resizeOutput();
   }
 
+  /** Remakes the canvas's drawing surface at its current size (after full screen settles) */
+  rebuildOutput(): void {
+    this.dropTargets();
+    this.resizeOutput(true);
+  }
+
   private resizeOutput(force = false): void {
     const res = this.crtOn ? this.outScale : this.gameRes;
     if (force || Math.abs(this.renderer.resolution - res) > 1e-6 || this.renderer.width !== this.viewWidth) {

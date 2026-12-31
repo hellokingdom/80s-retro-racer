@@ -303,7 +303,8 @@ export class BeatClock {
       return { beat: true, index, phase };
     }
     if (index < this.lastIndex - 1) this.lastIndex = index;
-    return { beat: false, index: this.lastIndex, phase };
+    // Pulled back just before a beat already counted: hold on that beat rather than skip ahead
+    return { beat: false, index: this.lastIndex, phase: index < this.lastIndex ? 0 : phase };
   }
 
   /** Short HUD label: tempo and what it's lined up with */

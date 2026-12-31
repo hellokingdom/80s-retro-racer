@@ -35,6 +35,7 @@ import {
   BEAT_PULSE_DECAY,
   BOOST_ACCEL,
   BOOST_MAX_SPEED,
+  BOOST_TOP,
   BRAKING,
   CAMERA_DEPTH,
   CAMERA_PERSPECTIVE,
@@ -46,6 +47,10 @@ import {
   DRIFT_BRAKE_SWAP_GRACE,
   DRIFT_BRAKE_TAP_WINDOW,
   DRIFT_COAST_STRAIGHTEN_TIME,
+  DRIFT_KICK_MAX_HOLD,
+  DRIFT_KICK_WINDOW,
+  DRIFT_LINK_WINDOW,
+  driftChargeRate,
   DRIFT_ENTRY_STEER,
   DRIFT_GROOVE,
   DRIFT_LEVELS,
@@ -63,11 +68,8 @@ import {
   GRIP_UNDERSTEER_CURVE,
   GRIP_YAW_SCALE,
   driftLevel,
-  DRIFT_CHARGE_RATE,
   DRIFT_DRAG,
   DRIFT_MIN_SPEED_RATIO,
-  DRIFT_SWITCH_STEER,
-  DRIFT_SWITCH_TIME,
   FINISH_HOLD_SECONDS,
   FIXED_DT,
   FORK_SEPARATION,
@@ -76,7 +78,6 @@ import {
   MAX_SPEED,
   OFF_ROAD_DECEL,
   OFF_ROAD_LIMIT,
-  PERFECT_BOOST_WINDOW,
   PLAYER_Z,
   playerCarPlacement,
   SCREEN_HEIGHT,
@@ -136,7 +137,8 @@ import { PadUi } from './padUi';
 import { MusicSelect } from './spotify/musicSelect';
 import { SpotifyNowPlaying } from './spotify/nowPlaying';
 import { BIOME_LIGHTING, choicesTo, forkOffset, isOffRoad, nextRouteId, ROUTE_NAMES } from './engine/route';
-import { checkDriftNearMiss, checkTrafficCollisions, computeCrashPose, computeSlipstream, updateCrash } from './engine/collision';
+import { checkNearMiss, checkTrafficCollisions, computeCrashPose, computeSlipstream, updateCrash } from './engine/collision';
+import { beatOffset, extendBoost, rateBeat, startBoost } from './engine/boost';
 import { resetRoadBeats, updateRoadBeats } from './engine/roadBeats';
 import type { Impact } from './engine/collision';
 import { START_LINE_SEGMENT } from './engine/course';
@@ -153,6 +155,16 @@ import type { GameState, InputState, RouteId, SpriteAtlas, TimerMode, Track } fr
 const STAGE_RESCUE_CAP = 4.0;
 const VINYL_TIME_RESCUE = 0.5;
 const PERFECT_BEAT_TIME_RESCUE = 1.0;
+
+/** Boost seconds for a near miss, and extra for each one before it in the chain (up to a limit) */
+const NEAR_MISS_BOOST = 0.35;
+const NEAR_MISS_BOOST_PER_LINK = 0.1;
+const WEAVE_CHAIN_MAX = 5;
+/** Another near miss within this long (seconds) carries the chain on */
+const WEAVE_CHAIN_WINDOW = 3;
+/** Extra boost time for each PERFECT release in a row, and how many count */
+const PERFECT_STREAK_BONUS = 0.15;
+const PERFECT_STREAK_MAX = 4;
 
 function awardTimeRescue(state: GameState, rawSeconds: number, label: string): void {
   if (
@@ -171,6 +183,9 @@ function awardTimeRescue(state: GameState, rawSeconds: number, label: string): v
   state.timeBonusAge = 0;
   state.timeBonusText = label;
 }
+
+/** AUDIO DELAY choices in Options (milliseconds) */
+const AUDIO_DELAYS_MS: readonly number[] = [0, 50, 100, 150, 200, 250];
 
 async function bootstrap(): Promise<void> {
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
@@ -215,8 +230,25 @@ async function bootstrap(): Promise<void> {
     ctx.setDisplaySize(cssW, window.devicePixelRatio || 1);
   };
   syncDisplaySize();
-  new ResizeObserver(syncDisplaySize).observe(canvas);
-  window.addEventListener('orientationchange', () => setTimeout(syncDisplaySize, 120));
+  // (The probe's content box changes with the safe-area insets, which can arrive after the resize)
+  const sizeObserver = new ResizeObserver(syncDisplaySize);
+  sizeObserver.observe(canvas);
+  sizeObserver.observe(safeProbe);
+  // Going in or out of full screen animates through several sizes: once it has settled, undo
+  // any scroll it left behind, measure again and rebuild the drawing surface at the final size
+  let settleTimer = 0;
+  const settleDisplay = (): void => {
+    clearTimeout(settleTimer);
+    settleTimer = window.setTimeout(() => {
+      window.scrollTo(0, 0);
+      for (const el of [document.body, document.querySelector('.arcade-shell'), bezel]) el?.scrollTo(0, 0);
+      syncDisplaySize();
+      ctx.rebuildOutput();
+    }, 250);
+  };
+  for (const type of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(type, settleDisplay);
+  window.addEventListener('resize', settleDisplay);
+  window.addEventListener('orientationchange', settleDisplay);
   window.visualViewport?.addEventListener('resize', syncDisplaySize);
   matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener('change', syncDisplaySize);
 
@@ -317,6 +349,9 @@ async function bootstrap(): Promise<void> {
 
   const savedTimerMode: TimerMode =
     localStorage.getItem('beatRacer.timerMode') === 'free' ? 'free' : 'arcade';
+  // How late you hear the music (Bluetooth headphones can be 100-250 ms): beats wait for it
+  const savedDelay = Number(localStorage.getItem('beatRacer.audioDelay'));
+  let audioDelay = AUDIO_DELAYS_MS.includes(savedDelay) ? savedDelay / 1000 : 0;
   let performanceMode = localStorage.getItem('beatRacer.perfMode') === '1';
   const CAMERA_MODES = ['low', 'med', 'high'] as const;
   const savedCamera = localStorage.getItem('beatRacer.camera');
@@ -339,7 +374,11 @@ async function bootstrap(): Promise<void> {
     brakeWasHeld: false,
     brakeHoldTime: 0,
     driftAge: 0,
-    counterSteerTime: 0,
+    brakeKickAge: 99,
+    driftButtonSpent: false,
+    driftLinkAge: 99,
+    driftLinkDir: 0,
+    driftLinkChain: 0,
     brakeExitArmed: false,
     driftPeakThrottle: 0,
     driftCenterCoastTime: 0,
@@ -349,6 +388,7 @@ async function bootstrap(): Promise<void> {
     cameraRoll: 0,
     cameraZoom: 1,
     nearMissAge: 99,
+    weaveChain: 0,
     nearMissSide: 0,
     apexClipAge: 99,
     apexCooldown: 0,
@@ -362,13 +402,13 @@ async function bootstrap(): Promise<void> {
     driftCharge: 0,
     boostTimer: 0,
     boostDuration: 0,
+    boostTop: 1,
     beatPeriod: 0,
     roadBeats: [],
     roadBeatLast: -Infinity,
+    roadBeatPace: MAX_SPEED,
     stripeBumpAge: Infinity,
     stripeBumpSize: 0,
-    perfectAge: Infinity,
-    perfectPoints: 0,
     perfectStreak: 0,
     crash: null,
     ghostTimer: 0,
@@ -1082,6 +1122,19 @@ async function bootstrap(): Promise<void> {
             },
           },
           {
+            id: 'audioDelay',
+            label: 'AUDIO LAG',
+            choices: AUDIO_DELAYS_MS.map(String),
+            get: () => audioDelay > 0,
+            set: () => {},
+            getIndex: () => Math.max(0, AUDIO_DELAYS_MS.indexOf(Math.round(audioDelay * 1000))),
+            setIndex: (index) => {
+              const ms = AUDIO_DELAYS_MS[index] ?? 0;
+              audioDelay = ms / 1000;
+              localStorage.setItem('beatRacer.audioDelay', String(ms));
+            },
+          },
+          {
             id: 'crt',
             label: 'CRT MODE',
             get: () => ctx.crtEnabled,
@@ -1536,7 +1589,6 @@ async function bootstrap(): Promise<void> {
       const prevRouteId = state.routeId;
       const prevPickups = state.pickupCount;
       const prevTier = state.boostTier;
-      const prevPerfectStreak = state.perfectStreak;
       const prevBoostTimer = state.boostTimer;
       const prevCrash = state.crash;
       const prevTimeRemaining = state.timeRemaining;
@@ -1673,18 +1725,8 @@ async function bootstrap(): Promise<void> {
           }
         }
         if (state.stripeBumpAge === 0) {
-          playBeatLineSfx(state.stripeBumpSize >= 0.9, state.perfectAge === 0);
-          if (
-            state.perfectStreak > prevPerfectStreak &&
-            state.perfectStreak >= 4 &&
-            state.perfectStreak % 4 === 0
-          ) {
-            playVocalCallout(
-              state.perfectStreak >= 8
-                ? ['feel_the_beat', 'party_time']
-                : ['feel_the_beat', 'oh_yeah', 'awesome'],
-            );
-          }
+          // (The thump on every beat is saved for SUPER mode)
+          if (state.superTimer > 0) playBeatLineSfx(((state.roadBeatLast % 4) + 4) % 4 === 0);
         }
         // Skid-swap twin exhaust backfire + chain hype
         if (state.driftBackfireAge === 0) {
@@ -1708,11 +1750,14 @@ async function bootstrap(): Promise<void> {
         if (state.perfectBoostAge === 0) {
           playPerfectBoostSfx();
           if (!rescuedOnBeat) {
-            playVocalCallout(['perfect_boost', 'on_beat_turbo'], 'priority');
+            playVocalCallout(
+              state.perfectStreak >= 3 ? ['feel_the_beat', 'party_time'] : ['perfect_boost', 'on_beat_turbo'],
+              'priority',
+            );
           }
         }
         // Big drift exit turbo (SUPER / ULTRA drift levels)
-        if (state.phase === 'racing' && state.boostTimer > prevBoostTimer + 0.1 && state.perfectBoostAge > 0.05) {
+        if (state.phase === 'racing' && state.boostTimer > prevBoostTimer + 0.1 && state.perfectBoostAge > 0.05 && state.nearMissAge > 0) {
           if (state.boostDuration >= 1.5) {
             playVocalCallout(['turbo_boost', 'sick_drift']);
           } else if (state.boostDuration >= 0.95) {
@@ -1721,6 +1766,8 @@ async function bootstrap(): Promise<void> {
         }
       }
       accumulator -= FIXED_DT;
+      // Keep beat timing exact when a frame runs several steps (the clock sets it again below)
+      if (state.beatPeriod > 0) state.beatPhase += FIXED_DT / state.beatPeriod;
     }
 
     // Continuous engine, tire skidding & off-road gravel audio (muted on menus / SFX off)
@@ -1782,7 +1829,8 @@ async function bootstrap(): Promise<void> {
         tempoTrackId = localMusic.id;
         clock.setSong(localMusic.bpm);
       }
-      clock.setSongStart(localMusic.songStartSec(nowS));
+      const start = localMusic.songStartSec(nowS);
+      clock.setSongStart(start === null ? null : start + audioDelay);
     } else {
       // Song tempo: look it up when the Spotify track changes
       const trackId = spotify.track?.id ?? '';
@@ -1800,7 +1848,7 @@ async function bootstrap(): Promise<void> {
         }
       }
       clock.setSongStart(
-        spotify.status === 'playing' && spotify.track ? nowS - spotify.positionMs(now) / 1000 : null,
+        spotify.status === 'playing' && spotify.track ? nowS - spotify.positionMs(now) / 1000 + audioDelay : null,
       );
     }
 
@@ -1816,7 +1864,9 @@ async function bootstrap(): Promise<void> {
     if (micBeat) lastMicBeatAt = nowS;
     const noBeatSource = !clock.active && nowS - lastMicBeatAt > FALLBACK_AFTER;
     let fallbackBeat = false;
-    if (noBeatSource && state.superTimer > 0) {
+    // (Also while racing, so there are always beat lines to boost on)
+    const usingFallback = noBeatSource && (state.superTimer > 0 || state.phase === 'racing');
+    if (usingFallback) {
       fallbackPhase += rawDt / (60 / FALLBACK_BPM);
       if (fallbackPhase >= 1) {
         fallbackPhase -= Math.floor(fallbackPhase);
@@ -1825,7 +1875,6 @@ async function bootstrap(): Promise<void> {
     } else {
       fallbackPhase = 0.999; // first fallback beat lands as soon as it's needed
     }
-    const usingFallback = noBeatSource && state.superTimer > 0;
     const beat = clock.active ? tick.beat : micBeat || fallbackBeat;
     state.beatPulse *= Math.exp(-rawDt * BEAT_PULSE_DECAY);
     state.barPulse *= Math.exp(-rawDt * BAR_PULSE_DECAY);
@@ -1954,6 +2003,7 @@ function computePar(track: Track, template: GameState, sprites: SpriteAtlas, rac
     sim.phase = 'racing';
     sim.phaseTime = 0;
     sim.beatSynced = false;
+    sim.beatPeriod = 0; // par shouldn't depend on what's playing
 
     const trace: number[] = [];
     for (let step = 0; step <= steps; step++) {
@@ -2018,7 +2068,11 @@ function resetToGrid(state: GameState, headless = false): void {
   state.brakeWasHeld = false;
   state.brakeHoldTime = 0;
   state.driftAge = 0;
-  state.counterSteerTime = 0;
+  state.brakeKickAge = 99;
+  state.driftButtonSpent = false;
+  state.driftLinkAge = 99;
+  state.driftLinkDir = 0;
+  state.driftLinkChain = 0;
   state.brakeExitArmed = false;
   state.driftPeakThrottle = 0;
   state.driftCenterCoastTime = 0;
@@ -2028,6 +2082,7 @@ function resetToGrid(state: GameState, headless = false): void {
   state.cameraRoll = 0;
   state.cameraZoom = 1;
   state.nearMissAge = 99;
+  state.weaveChain = 0;
   state.nearMissSide = 0;
   state.apexClipAge = 99;
   state.apexCooldown = 0;
@@ -2039,6 +2094,8 @@ function resetToGrid(state: GameState, headless = false): void {
   state.visualYawVel = 0;
   state.driftCharge = 0;
   state.boostTimer = 0;
+  state.boostTop = 1;
+  state.perfectStreak = 0;
   state.crash = null;
   state.ghostTimer = 0;
   resetRoadBeats(state);
@@ -2255,9 +2312,16 @@ function stepSimulation(
   const freshBrakePress = wantsBrake && !state.brakeWasHeld;
   if (freshBrakePress) state.brakeTapAge = 0;
   else state.brakeTapAge += dt;
+  // Letting go of a quick tap is the kick that starts a drift; a longer press is just braking
+  if (!wantsBrake && state.brakeWasHeld && state.brakeHoldTime <= DRIFT_KICK_MAX_HOLD) state.brakeKickAge = 0;
+  else state.brakeKickAge += dt;
   state.brakeHoldTime = wantsBrake ? state.brakeHoldTime + dt : 0;
   state.brakeWasHeld = wantsBrake;
   const brakeTap = state.brakeTapAge < DRIFT_BRAKE_TAP_WINDOW;
+  const brakeKick = !wantsBrake && state.brakeKickAge < DRIFT_KICK_WINDOW;
+  if (!wantsDrift) state.driftButtonSpent = false;
+  const driftPressed = wantsDrift && !state.driftButtonSpent;
+  state.driftLinkAge += dt;
 
   const profile = DRIFT_PROFILE;
 
@@ -2267,13 +2331,15 @@ function stepSimulation(
     state.driftAge = 0;
     state.driftPeakThrottle = 0;
     state.driftCenterCoastTime = 0;
-    if (canDrift && (wantsDrift || brakeTap) && Math.abs(rawSteer) >= DRIFT_ENTRY_STEER) {
+    if (canDrift && (driftPressed || brakeKick) && Math.abs(rawSteer) >= DRIFT_ENTRY_STEER) {
       const dir = rawSteer > 0 ? 1 : -1;
       state.driftDir = dir;
-      state.driftChain = 1;
+      // Straight out of one drift and into the other way: the chain carries on
+      const linked = state.driftLinkAge < DRIFT_LINK_WINDOW && state.driftLinkDir === -dir;
+      state.driftChain = linked ? state.driftLinkChain + 1 : 1;
       state.driftAge = 0;
-      state.driftByBrake = !wantsDrift;
-      state.counterSteerTime = 0;
+      state.driftByBrake = !driftPressed;
+      state.brakeKickAge = 99;
       state.brakeExitArmed = false;
       state.driftPeakThrottle = throttle;
       state.driftCenterCoastTime = 0;
@@ -2300,31 +2366,26 @@ function stepSimulation(
       state.brakeExitArmed = true;
     }
 
-    // 1. Snappy brake-tap direction swap: press brake + push stick the other way (before/while hitting gas)
+    // Brake-tap direction swap: press brake + push stick the other way (before/while hitting gas).
+    // Counter-steering alone never swaps, so it's free for dodging.
     const brakeSwap =
       !state.autopilot && canDrift && (state.brakeExitArmed || brakeTap) && oppSteer >= DRIFT_ENTRY_STEER;
-    // 2. Button-drift counter-flick swap
-    const counter = wantsDrift && oppSteer >= DRIFT_SWITCH_STEER;
-    state.counterSteerTime = counter ? state.counterSteerTime + dt : 0;
-    const buttonSwap =
-      !state.driftByBrake &&
-      !state.autopilot &&
-      canDrift &&
-      counter &&
-      state.counterSteerTime >= DRIFT_SWITCH_TIME;
 
-    if (brakeSwap || buttonSwap) {
+    if (brakeSwap) {
       const nextDir: -1 | 1 = state.driftDir > 0 ? -1 : 1;
       state.driftDir = nextDir;
       state.driftChain = Math.max(2, state.driftChain + 1);
       state.driftBackfireAge = 0;
       state.driftByBrake = !wantsDrift;
-      state.counterSteerTime = 0;
       state.brakeExitArmed = false;
       state.driftCenterCoastTime = 0;
       state.brakeTapAge = 99;
-      // Keep charge + reward chaining S-bends with an extra charge kick & track depth!
-      state.driftCharge = clamp(state.driftCharge * 0.92 + 0.14, 0, 1);
+      // Keep charge + reward chaining real S-bends (not wiggling on a straight) with extra charge
+      state.driftCharge = clamp(
+        state.driftCharge * 0.92 + 0.14 * driftCurveMatch(currentSegment.curve, nextDir),
+        0,
+        1,
+      );
       state.driftDepth = Math.max(state.driftDepth * 0.82, 0.22);
       // Whip the tail cleanly across centre through every yaw frame into the new direction
       state.driftAngle = nextDir * Math.max(0.45, Math.abs(state.driftAngle) * 0.55);
@@ -2375,52 +2436,60 @@ function stepSimulation(
         // boosted by S-bend chain multiplier AND an on-beat PERFECT BOOST bonus!
         const level = !offRoad && !crashed ? driftLevel(state.driftCharge) : 0;
         if (level > 0) {
-          // Perfect Boost is only active while Super Mode beat lines are showing on the road
-          const beatLinesShowing = state.superTimer > 0 && state.roadBeats.length > 0;
-          const beatDist =
-            beatLinesShowing && state.beatSynced && state.beatPeriod > 0
-              ? Math.min(state.beatPhase, 1 - state.beatPhase) * state.beatPeriod
-              : Infinity;
-          const perfectBeat =
-            state.phase === 'racing' &&
-            !state.autopilot &&
-            beatLinesShowing &&
-            beatDist <= PERFECT_BOOST_WINDOW;
+          // Judged at the moment you acted: a brake tap or a coast takes a moment to break out
+          const actedAgo = brakeBreakOut
+            ? state.brakeTapAge
+            : throttleStraighten && !throttleLifted
+              ? state.driftCenterCoastTime
+              : 0;
+          const timed = state.phase === 'racing' && !state.autopilot;
+          const offset = timed ? beatOffset(state, actedAgo) : null;
+          const rating = rateBeat(offset);
+          const perfectBeat = rating === 'perfect';
+          if (perfectBeat) state.perfectStreak += 1;
+          else if (rating === 'off') state.perfectStreak = 0;
           const chainLinks = Math.max(0, state.driftChain - 1);
           const chainGrooveMult = 1 + chainLinks * 0.4;
           const chainBoostMult = 1 + Math.min(0.6, chainLinks * 0.15);
-          const effLevel = perfectBeat ? Math.min(DRIFT_LEVELS.length, level + 1) : level;
-          state.boostTimer =
-            DRIFT_LEVELS[effLevel - 1].boost * chainBoostMult * (perfectBeat ? 1.2 : 1.0);
-          state.boostDuration = state.boostTimer;
+          const streakMult =
+            1 + PERFECT_STREAK_BONUS * Math.min(PERFECT_STREAK_MAX, Math.max(0, state.perfectStreak - 1));
+          startBoost(state, DRIFT_LEVELS[level - 1].boost * chainBoostMult * streakMult, BOOST_TOP[rating]);
+          state.driftLinkAge = 0;
+          state.driftLinkDir = state.driftDir;
+          state.driftLinkChain = state.driftChain;
           // Slingshot exit surge when straightening cleanly out of a corner (especially on snap-straight!)
           if (throttleStraighten || Math.abs(currentSegment.curve) < 1.8) {
-            state.speed = Math.min(
-              BOOST_MAX_SPEED,
-              Math.max(state.speed, MAX_SPEED) + MAX_SPEED * (0.04 + 0.025 * effLevel),
+            state.speed = Math.max(
+              state.speed,
+              Math.min(MAX_SPEED * state.boostTop, Math.max(state.speed, MAX_SPEED) + MAX_SPEED * (0.04 + 0.025 * level)),
             );
-            if (effLevel >= 2 || perfectBeat) {
+            if (level >= 2 || perfectBeat) {
               state.driftBackfireAge = 0;
             }
           }
           if (state.phase === 'racing') {
-            const grooveAward = Math.round(
-              DRIFT_GROOVE[effLevel - 1] * chainGrooveMult * (perfectBeat ? 1.35 : 1.0),
-            );
-            scoreDrift(state, grooveAward);
+            scoreDrift(state, Math.round(DRIFT_GROOVE[level - 1] * chainGrooveMult * (perfectBeat ? 1.5 : 1.0)));
+            const chainText = state.driftChain >= 2 ? ` CHAIN X${state.driftChain}` : '';
+            state.driftCalloutAge = 0;
             if (perfectBeat) {
               state.perfectBoostAge = 0;
-              state.driftCalloutText =
-                state.driftChain >= 2 ? `PERFECT CHAIN X${state.driftChain}!` : 'PERFECT BOOST!';
+              state.driftCalloutText = chainText
+                ? `PERFECT${chainText}!`
+                : state.perfectStreak >= 2
+                  ? `PERFECT X${state.perfectStreak}!`
+                  : 'PERFECT BOOST!';
               state.driftCalloutKind = 'perfectBoost';
-              state.driftCalloutAge = 0;
               if (!headless) {
                 awardTimeRescue(state, PERFECT_BEAT_TIME_RESCUE, '+1.0S BEAT!');
               }
-            } else if (state.driftChain >= 2) {
+            } else if (offset !== null) {
+              state.driftCalloutText = `${rating === 'good' ? 'GOOD' : offset < 0 ? 'EARLY' : 'LATE'}${chainText}`;
+              state.driftCalloutKind = rating === 'good' ? 'good' : 'offBeat';
+            } else if (chainText) {
               state.driftCalloutText = `CHAIN X${state.driftChain} BOOST!`;
               state.driftCalloutKind = 'chain';
-              state.driftCalloutAge = 0;
+            } else {
+              state.driftCalloutAge = 99;
             }
           }
         }
@@ -2429,7 +2498,7 @@ function stepSimulation(
         state.driftChain = 0;
         state.driftAge = 0;
         state.driftByBrake = false;
-        state.counterSteerTime = 0;
+        state.driftButtonSpent = wantsDrift && !state.autopilot;
         state.brakeExitArmed = false;
         state.driftPeakThrottle = 0;
         state.driftCenterCoastTime = 0;
@@ -2467,12 +2536,8 @@ function stepSimulation(
         : 8.5;
     state.driftAngle += (targetDriftAngle - state.driftAngle) * Math.min(1, dt * angleRate);
 
-    // Reward real corner drifting & deep 42° sideways angles (curves charge up to 1.55x faster than straights!)
-    const absSlip = Math.abs(state.driftAngle);
-    const inSweetSpot = absSlip >= 0.72;
-    const sweetMult = inSweetSpot ? 1.35 : 1.0;
-    const curveMult = 0.72 + curveMatch * 0.83;
-    const chargeRate = DRIFT_CHARGE_RATE * (0.65 + Math.max(0, intoDrift) * 0.65) * sweetMult * curveMult;
+    // Reward real corner drifting: charge builds in beats while sideways through a matching bend
+    const chargeRate = driftChargeRate(state.driftAngle, currentSegment.curve, state.driftDir, state.beatPeriod);
     state.driftCharge = clamp(state.driftCharge + chargeRate * dt, 0, 1);
   } else {
     // Snappy straighten-up & smooth forward slingshot back toward the camera
@@ -2487,9 +2552,8 @@ function stepSimulation(
   }
 
   // --- 3. Longitudinal Speed, OutRun 2 SP Slipstreaming & Drift Exit Boost ---
-  if (state.boostTimer > 0) {
-    state.boostTimer = Math.max(0, state.boostTimer - dt);
-  }
+  // The grass kills a boost
+  state.boostTimer = offRoad ? 0 : Math.max(0, state.boostTimer - dt);
 
   // Smooth OutRun 2 SP slipstream intensity behind traffic ahead (adds up to +24 km/h top-end power!)
   const rawSlipstream = headless ? 0 : computeSlipstream(state, track);
@@ -2498,11 +2562,13 @@ function stepSimulation(
 
   const boosting = state.boostTimer > 0;
   const slipstreamTop = MAX_SPEED * (1 + 0.075 * state.slipstream);
-  // OutRun 2 SP drift-carry: drifting freezes earned slipstream overspeed much longer instead of clamping it down!
-  const overspeedBleed = state.driftDir !== 0 ? 0.06 : 0.35;
-  const topSpeed = boosting
-    ? BOOST_MAX_SPEED
-    : Math.max(slipstreamTop, state.speed - MAX_SPEED * overspeedBleed * dt);
+  // OutRun 2 SP drift-carry: drifting through a bend holds on to overspeed much longer
+  // (sliding down a straight doesn't, or wiggling would beat cornering)
+  const overspeedBleed = 0.35 - 0.29 * curveMatch;
+  const topSpeed = Math.max(
+    boosting ? MAX_SPEED * state.boostTop : slipstreamTop,
+    state.speed - MAX_SPEED * overspeedBleed * dt,
+  );
   // Brief brake tap while turning acts as an OutRun 2 weight-transfer kick instead of slamming speed down
   const isWeightTransferTap =
     wantsBrake &&
@@ -2690,8 +2756,14 @@ function stepSimulation(
     } else {
       // Counter-steering unwinds the nose first instead of crab-sliding against steeply rotated tyres,
       // opening outward lateral control smoothly as the car straightens!
-      const straightness = clamp(1 - (Math.abs(state.driftAngle) - 0.28) / 0.72, 0.32, 1.0);
+      const straightness = clamp(1 - (Math.abs(state.driftAngle) - 0.28) / 0.72, 0.55, 1.0);
       targetLatVel = baseDriftLat * straightness;
+    }
+    // Tyres bite near the inside kerb: ease off the last of the dive so full lock skims the
+    // apex instead of dropping the car on the grass (not at forks, where the edge moves)
+    const inside = state.playerX * state.driftDir;
+    if (currentSegment.fork === 0 && targetLatVel * state.driftDir > 0 && inside > 0.55) {
+      targetLatVel *= clamp((0.98 - inside) / 0.43, 0, 1);
     }
   } else {
     // Crisp high-speed grip through sweeping bends; tighter hairpins reward kicking into a drift
@@ -2770,19 +2842,22 @@ function stepSimulation(
     return;
   }
 
-  // --- 7. Traffic: drive it on, check hits, and reward mid-skid near-misses ---
+  // --- 7. Traffic: drive it on, check hits, and reward near misses ---
   if (state.phase === 'racing' || state.phase === 'finished' || state.phase === 'timeout') {
     updateTraffic(state, track, dt);
   }
   spawnImpactEffects(state, checkTrafficCollisions(state, track));
   updateCrashEffects(state);
-  const nearMissSide = checkDriftNearMiss(state, track);
+  const nearMissSide = checkNearMiss(state, track);
   if (nearMissSide !== 0) {
+    state.weaveChain = state.nearMissAge < WEAVE_CHAIN_WINDOW ? state.weaveChain + 1 : 1;
+    const links = Math.min(WEAVE_CHAIN_MAX, state.weaveChain) - 1;
+    extendBoost(state, NEAR_MISS_BOOST + NEAR_MISS_BOOST_PER_LINK * links);
     state.nearMissAge = 0;
     state.nearMissSide = nearMissSide;
-    state.driftCharge = clamp(state.driftCharge + 0.24, 0, 1);
-    scoreDrift(state, 5);
-    state.driftCalloutText = 'CLOSE CALL!';
+    if (state.driftDir !== 0) state.driftCharge = clamp(state.driftCharge + 0.12, 0, 1);
+    scoreDrift(state, 3 + links);
+    state.driftCalloutText = state.weaveChain >= 2 ? `CLOSE CALL X${state.weaveChain}!` : 'CLOSE CALL!';
     state.driftCalloutKind = 'nearMiss';
     state.driftCalloutAge = 0;
     const nmPlace = playerCarPlacement(state.visualYaw, state.driftDepth, CAR_CANVAS_WIDTH, CAR_CANVAS_HEIGHT);
