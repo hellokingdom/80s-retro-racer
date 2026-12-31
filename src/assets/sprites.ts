@@ -6,7 +6,7 @@ import {
   buildPaintedCarSpriteSets,
   TRAFFIC_PAINTS,
 } from './carSprite';
-import { loadCamperSpriteSets } from './camperSprite';
+import { loadCamperHighSpriteSets, loadCamperSpriteSets } from './camperSprite';
 import { loadColaTruckSpriteSet } from './colaTruckSprite';
 import { loadPoliceHighSpriteSet, loadPoliceSpriteSet } from './policeSprite';
 import { loadSuperbikeSpriteSet } from './superbikeSprite';
@@ -1826,6 +1826,7 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
     carCrash,
     carCrashFlip,
     trafficCampers,
+    trafficCampersHigh,
     trafficTruck,
     trafficSuperbike,
     trafficPolice,
@@ -1839,6 +1840,7 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
     loadFerrariCrashRollSet(),
     loadFerrariCrashFlipSet(),
     loadCamperSpriteSets(),
+    loadCamperHighSpriteSets(),
     loadColaTruckSpriteSet(),
     loadSuperbikeSpriteSet(),
     loadPoliceSpriteSet(),
@@ -2093,6 +2095,7 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
     trafficCars: buildPaintedCarSpriteSets(trafficBase, TRAFFIC_PAINTS),
     trafficCarsHigh: buildPaintedCarSpriteSets(trafficBaseHigh, TRAFFIC_PAINTS),
     trafficCampers,
+    trafficCampersHigh,
     trafficTruck,
     trafficSuperbike,
     trafficPolice,

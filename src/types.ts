@@ -677,6 +677,8 @@ export interface SpriteAtlas {
   trafficCarsHigh: CarSpriteSet[];
   /** Slower, rarer vintage camper bus traffic sets (classic red + two-tone variants) */
   trafficCampers: CarSpriteSet[];
+  /** Elevated chase-cam vintage camper bus traffic sets (for MED & HIGH camera perspectives) */
+  trafficCampersHigh: CarSpriteSet[];
   /** Rare slow outer-lane 80s Turbo Cola cab-over box truck */
   trafficTruck: CarSpriteSet;
   /** Fast lane-weaving 80s Hang-On style superbike */

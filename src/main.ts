@@ -186,6 +186,8 @@ async function bootstrap(): Promise<void> {
   const basePlayerCarHigh = sprites.carHigh;
   const trafficCarsLow = sprites.trafficCars;
   const trafficCarsHigh = sprites.trafficCarsHigh;
+  const trafficCampersLow = sprites.trafficCampers;
+  const trafficCampersHigh = sprites.trafficCampersHigh;
   const trafficPoliceLow = sprites.trafficPolice;
   const trafficPoliceHigh = sprites.trafficPoliceHigh;
   const baseCrashRoll = sprites.carCrash;
@@ -217,6 +219,7 @@ async function bootstrap(): Promise<void> {
     const useElevated = CAMERA_PERSPECTIVE !== 'low';
     sprites.car = useElevated ? assets.carHigh : assets.carLow;
     sprites.trafficCars = useElevated ? trafficCarsHigh : trafficCarsLow;
+    sprites.trafficCampers = useElevated ? trafficCampersHigh : trafficCampersLow;
     sprites.trafficPolice = useElevated ? trafficPoliceHigh : trafficPoliceLow;
   };
   const applyCarPaint = (paint: PlayerCarPaint): void => {
