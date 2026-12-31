@@ -209,7 +209,7 @@ export interface RoadSegment {
   foggy: boolean;
   /** Chequered start/finish line painted across the road */
   checker: boolean;
-  /** Glowing arcade checkpoint stripe painted across the road at fork stage entries */
+  /** A floating checkpoint hologram stands across the road here (see renderCheckpointGate) */
   checkpoint?: boolean;
   sprites: RoadsideSprite[];
   /** Music pickups floating over the road on this segment */

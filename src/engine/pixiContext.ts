@@ -87,6 +87,12 @@ export interface GpuContext extends DrawContext {
    * starts just below the horizon at `horizonY` (screen units)
    */
   setScreenFx(shimmer: number, horizonY: number, time: number, boostWarp?: number): void;
+  /**
+   * Bends the picture behind a chequered pane of light this frame, like looking through glass
+   * blocks. The pane is `cols` x `rows` squares between two corners (screen units); nothing
+   * below `clipY` bends, and `amount` is 0..1.
+   */
+  setGlassPane(x0: number, y0: number, x1: number, y1: number, cols: number, rows: number, clipY: number, amount: number): void;
   /** Fills a convex four-cornered shape with the current fill, without building a path */
   fillQuad(x0: number, y0: number, x1: number, y1: number, x2: number, y2: number, x3: number, y3: number): void;
   /** Draws an image multiplied by a colour (e.g. 0xff0000 keeps only its red channel) */
@@ -314,6 +320,8 @@ uniform float uShimmer;
 uniform float uHorizon;
 uniform float uTime;
 uniform float uBoostWarp;
+uniform vec4 uPane;
+uniform vec4 uPaneGrid;
 out vec4 finalColor;
 
 // Sharp bilinear: game pixels stay crisp squares, only their edges blend (over about one
@@ -359,8 +367,29 @@ void main(void) {
     uv = clamp(uv - rel * (boostEdge * 0.016), 0.001, 0.999);
   }
 
+  // Pane of light across the road (checkpoint): each square magnifies what's behind it like a
+  // glass block, and ripples run through the lot. The car and top HUD in front stay sharp.
+  vec2 paneFringe = vec2(0.0);
+  if (uPaneGrid.w > 0.001) {
+    vec2 size = uPane.zw - uPane.xy;
+    vec2 p = (uv - uPane.xy) / size;
+    vec2 rim = smoothstep(vec2(0.0), vec2(0.012, 0.05), p) * smoothstep(vec2(0.0), vec2(0.012, 0.05), 1.0 - p);
+    vec2 fromCar = abs(uv - vec2(0.5, 0.86)) - vec2(0.13, 0.13);
+    float amount = uPaneGrid.w * rim.x * rim.y * step(uv.y, uPaneGrid.z)
+      * smoothstep(0.0, 0.03, max(fromCar.x, fromCar.y)) * smoothstep(0.17, 0.2, uv.y);
+    vec2 cell = p * uPaneGrid.xy;
+    vec2 q = fract(cell) - 0.5;
+    float solid = 1.0 - mod(floor(cell.x) + floor(cell.y), 2.0);
+    vec2 square = size / uPaneGrid.xy;
+    uv -= q * square * mix(0.22, 0.6, solid) * amount;
+    vec2 ripple = vec2(sin(p.y * 24.0 - uTime * 7.0) + 0.5 * sin(p.x * 31.0 + uTime * 5.0), cos(p.x * 26.0 + uTime * 6.0));
+    // (Capped, so it doesn't tear the picture apart as the pane fills the screen)
+    uv += ripple * min(square * 0.07, vec2(0.004, 0.007)) * amount;
+    paneFringe = vec2(min(square.x * 0.05, 0.0018) * amount, 0.0);
+  }
+
   // Colour fringing, stronger towards the edges (crisp outer-edge RGB speed split on Perfect Boost)
-  vec2 fringe = (uv - 0.5) * uFringe / uSrcSize.x + boostDir * (boostEdge * 0.004);
+  vec2 fringe = (uv - 0.5) * uFringe / uSrcSize.x + boostDir * (boostEdge * 0.004) + paneFringe;
   vec3 col = vec3(scene(uv + fringe).r, scene(uv).g, scene(uv - fringe).b);
 
   // Halation: a small blurred copy, mostly of the bright parts, added back on
@@ -546,6 +575,8 @@ class CrtPass {
     uHorizon: { value: 0.5, type: 'f32' },
     uTime: { value: 0, type: 'f32' },
     uBoostWarp: { value: 0, type: 'f32' },
+    uPane: { value: new Float32Array(4), type: 'vec4<f32>' },
+    uPaneGrid: { value: new Float32Array(4), type: 'vec4<f32>' },
   });
   private readonly shader: Shader;
 
@@ -574,8 +605,11 @@ class CrtPass {
     crt: boolean,
     bloom: TextureSource | null,
     fx: { shimmer: number; horizon: number; time: number; boostWarp: number },
+    pane: { rect: Float32Array; grid: Float32Array },
   ): void {
     const u = this.uniforms.uniforms;
+    u.uPane.set(pane.rect);
+    u.uPaneGrid.set(pane.grid);
     u.uShimmer = fx.shimmer;
     u.uHorizon = fx.horizon;
     u.uTime = fx.time % 1000;
@@ -1161,6 +1195,13 @@ export class PixiContext implements GpuContext {
     f.g = g / 255;
     f.b = b / 255;
     f.a = Math.min(1, Math.max(0, amount));
+  }
+
+  /** Glass pane for the final pass: corners (0..1 of the screen), and columns, rows, clip, amount */
+  private pane = { rect: new Float32Array(4), grid: new Float32Array(4) };
+  setGlassPane(x0: number, y0: number, x1: number, y1: number, cols: number, rows: number, clipY: number, amount: number): void {
+    this.pane.rect.set([x0 / SCREEN_WIDTH, y0 / SCREEN_HEIGHT, x1 / SCREEN_WIDTH, y1 / SCREEN_HEIGHT]);
+    this.pane.grid.set([cols, rows, clipY / SCREEN_HEIGHT, amount]);
   }
 
   private screenFx = { shimmer: 0, horizon: 0.5, time: 0, boostWarp: 0 };
@@ -1999,7 +2040,7 @@ export class PixiContext implements GpuContext {
   private present(): void {
     this.presentQueued = false;
     this.drawCalls = 0;
-    if (this.crtOn || this.bloomOn || this.aaOn || this.screenFx.shimmer > 0 || this.screenFx.boostWarp > 0.001) {
+    if (this.crtOn || this.bloomOn || this.aaOn || this.screenFx.shimmer > 0 || this.screenFx.boostWarp > 0.001 || this.pane.grid[3] > 0) {
       // Draw the frame at game resolution (4x multisampled with antialiasing on), then
       // through the final pass (CRT and / or bloom) at screen resolution
       this.sceneRT ??= RenderTexture.create({
@@ -2013,7 +2054,7 @@ export class PixiContext implements GpuContext {
       this.renderItems(this.sceneRT, this.bloomOn ? this.bloom!.emissive : undefined);
       const glow = this.bloomOn ? this.bloom!.run(this.renderer, this.sceneRT.source) : null;
       this.crt ??= new CrtPass();
-      this.crt.prepare(this.sceneRT.source, this.crtOn ? this.outScale : this.gameRes, this.crtOn, glow, this.screenFx);
+      this.crt.prepare(this.sceneRT.source, this.crtOn ? this.outScale : this.gameRes, this.crtOn, glow, this.screenFx, this.pane);
       this.renderer.render({ container: this.crt.stage, clear: true });
       this.drawCalls += this.bloomOn ? 6 : 1;
       for (const rt of this.retired) rt.destroy(true);
@@ -2021,6 +2062,7 @@ export class PixiContext implements GpuContext {
     } else {
       this.renderItems();
     }
+    this.pane.grid[3] = 0;
     this.graphicsUsed = 0;
     this.batchesUsed = 0;
     this.copiesUsed = 0;

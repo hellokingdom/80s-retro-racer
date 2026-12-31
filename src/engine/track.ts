@@ -2240,10 +2240,9 @@ export function buildTrack(course: CourseLayout = { routes: COURSE }): Track {
   const routes = {} as Record<RouteId, Route>;
   for (const id of ALL_ROUTES) {
     routes[id] = builders[id].build();
-    // Mark the entry gate of every post-fork stage as a physical checkpoint road line
+    // Mark the entry gate of every post-fork stage with a checkpoint hologram
     if (id !== 'trunk') {
       if (routes[id].segments[0]) routes[id].segments[0].checkpoint = true;
-      if (routes[id].segments[1]) routes[id].segments[1].checkpoint = true;
     }
   }
   const offset = { trunk: 0 } as Record<RouteId, number>;
@@ -2279,7 +2278,7 @@ export function buildDemoTrack(): Track {
 
 /**
  * Builds a linear, single-path 3-act Arcade Course (no forks) with 2 mid-course physical
- * checkpoint lines + overhead checkpoint gantries and a full checkered finish line.
+ * checkpoint holograms + overhead checkpoint gantries and a full checkered finish line.
  */
 export function buildArcadeCourseTrack(course: ArcadeCourseDef): Track {
   const builder = new TrackBuilder('trunk', 0);
@@ -2304,7 +2303,6 @@ export function buildArcadeCourseTrack(course: ArcadeCourseDef): Track {
   const route = builder.build();
   for (const cp of checkpoints) {
     if (route.segments[cp]) route.segments[cp].checkpoint = true;
-    if (route.segments[cp + 1]) route.segments[cp + 1].checkpoint = true;
     // Overhead gantry right on the checkpoint line for clear sightlines
     route.segments[cp]?.sprites.push({ kind: 'expresswayGantry', offset: 0, scale: 1 });
   }

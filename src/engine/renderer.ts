@@ -497,7 +497,7 @@ export function renderFrame(
   frameShaftPass = 0
 
   // 4. Back-to-Front Roadside Sprites and traffic ahead of the player car
-  for (const { seg, n } of entries) {
+  for (const { seg, n, isAlt } of entries) {
     if (n < 1 || seg.p1.camera.z < PLAYER_Z) continue
     setDistanceFog(ctx, state, seg.p1.camera.z)
     // Scenery fades in out of the distance instead of popping in at the draw limit
@@ -505,6 +505,7 @@ export function renderFrame(
     if (seg.bridgeStep !== undefined) renderBridgeCables(ctx, seg, seg.bridgeStep)
     if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state, coastalPass ? n : -1, atmosphere, n)
     sceneryAlpha = 1
+    if (seg.checkpoint) renderCheckpointGate(ctx, seg, state, !isAlt)
     if (seg.pickups.length > 0) renderSegmentPickups(ctx, seg, sprites, state)
     const cars = carsBySeg.get(seg)
     if (cars && projected.has(seg))
@@ -529,12 +530,13 @@ export function renderFrame(
     basePercent,
     cameraLateral,
   )
+  renderCheckpointBurst(ctx, state)
   renderPickupFlash(ctx, state)
   renderParticles(ctx, state, 'front')
   renderLightStreaks(ctx, state)
 
   // Very close roadside sprites passing between the car and camera
-  for (const { seg, n } of entries) {
+  for (const { seg, n, isAlt } of entries) {
     if (
       n < 1 ||
       seg.p1.camera.z >= PLAYER_Z ||
@@ -544,6 +546,7 @@ export function renderFrame(
     }
     if (seg.bridgeStep !== undefined) renderBridgeCables(ctx, seg, seg.bridgeStep)
     if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state, coastalPass ? n : -1, atmosphere, n)
+    if (seg.checkpoint) renderCheckpointGate(ctx, seg, state, !isAlt)
     if (seg.pickups.length > 0) renderSegmentPickups(ctx, seg, sprites, state)
     const cars = carsBySeg.get(seg)
     if (cars) renderTraffic(ctx, track, seg, cars, sprites, state)
@@ -1581,6 +1584,105 @@ function renderRoadWave(
     drawRoadStripe(ctx, roadAt, depth, stripe.beat, glow * flare, hit)
   }
   ctx.globalAlpha = 1
+  ctx.globalCompositeOperation = 'source-over'
+}
+
+/** Checkpoint hologram: squares across and up, and how far it floats off the road (road half-widths) */
+const GATE_COLS = 14
+const GATE_ROWS = 3
+const GATE_FLOAT = 0.07
+/** Half its width (road half-widths) */
+const GATE_HALF = 0.98
+/** How long its squares scatter after you drive through (seconds) */
+const GATE_BURST_TIME = 0.55
+
+/**
+ * Checkpoint: a glowing deep purple chequered pane of light floating across the road, which
+ * you drive through. It stands upright, so it's drawn at one depth, and hills hide its foot.
+ * On the GPU it also bends the view behind it (`bends`: only one pane a frame can).
+ */
+function renderCheckpointGate(ctx: DrawContext, seg: RoadSegment, state: GameState, bends: boolean): void {
+  const { x, y, w } = seg.p1.screen
+  const z = seg.p1.camera.z
+  if (w < 3 || z <= CAMERA_DEPTH) return
+  const clip = seg.clip
+  const cell = (w * GATE_HALF * 2) / GATE_COLS
+  const left = x - w * GATE_HALF
+  const right = x + w * GATE_HALF
+  const bottom = y - w * (GATE_FLOAT + 0.012 * Math.sin(state.time * 2.4))
+  const top = bottom - cell * GATE_ROWS
+  if (top >= clip || right < 0 || left > SCREEN_WIDTH) return
+  // Thins out as it sweeps past the camera, so it never blots out the screen
+  const near = clamp(z / PLAYER_Z, 0, 1)
+  const a = near * near * (0.9 + 0.1 * Math.sin(state.time * 23)) * (0.85 + 0.15 * state.beatPulse)
+  const rect = (x0: number, y0: number, x1: number, y1: number): void => {
+    y1 = Math.min(y1, clip)
+    x0 = Math.max(x0, 0)
+    x1 = Math.min(x1, SCREEN_WIDTH)
+    if (y1 > y0 && x1 > x0) ctx.fillRect(x0, y0, x1 - x0, y1 - y0)
+  }
+
+  const gpu = ctx as Partial<GpuContext>
+  if (bends && cell >= 3) gpu.setGlassPane?.(left, top, right, bottom, GATE_COLS, GATE_ROWS, clip, near)
+  const squares = (odd: number): void => {
+    for (let r = 0; r < GATE_ROWS; r++) {
+      for (let c = (r + odd) % 2; c < GATE_COLS; c += 2) rect(left + c * cell, top + r * cell, left + (c + 1) * cell, top + (r + 1) * cell)
+    }
+  }
+
+  // Deep purple squares with clear, faintly tinted ones between, solid enough for a bright sky
+  setFill(ctx, 46, 4, 104, a * (cell < 1.5 ? 0.6 : 0.84))
+  if (cell < 1.5) rect(left, top, right, bottom)
+  else {
+    squares(0)
+    setFill(ctx, 40, 8, 90, a * 0.18)
+    squares(1)
+  }
+
+  // It's made of light: the squares glow, more so in the dark, and the whole pane blooms
+  ctx.globalCompositeOperation = 'lighter'
+  gpu.setEmissive?.(true)
+  setFill(ctx, 120, 16, 255, a * (0.26 + 0.24 * nightLevel + 0.16 * state.beatPulse))
+  if (cell < 1.5) rect(left, top, right, bottom)
+  else squares(0)
+  // Light it throws on the road below
+  setFill(ctx, 130, 40, 255, a * 0.4)
+  rect(left, y - w * 0.012, right, y + w * 0.04)
+  // A bright scan line rising through it
+  const height = bottom - top
+  const line = Math.max(1, w * 0.012)
+  const scan = bottom - ((state.time * 0.8) % 1) * height
+  setFill(ctx, 190, 110, 255, a * 0.6)
+  rect(left, scan - line, right, scan)
+  // Glowing top and bottom edges, and an emitter up each side, each in a softer halo
+  const post = Math.max(1, w * 0.022)
+  for (const [grow, alpha] of [[6, 0.12], [2.5, 0.26], [0, 0.95]] as const) {
+    const g = line * grow
+    setFill(ctx, 170, 80, 255, a * alpha)
+    rect(left, top - line - g, right, top + g)
+    rect(left, bottom - g, right, bottom + line + g)
+    rect(left - post - g, top - line * 3, left + g, y)
+    rect(right - g, top - line * 3, right + post + g, y)
+  }
+  ctx.globalCompositeOperation = 'source-over'
+}
+
+/** Just through a checkpoint: its squares of light scatter outwards from the car */
+function renderCheckpointBurst(ctx: DrawContext, state: GameState): void {
+  const t = state.parSplitAge / GATE_BURST_TIME
+  if (t >= 1 || state.parSplit === null) return
+  const out = 1 - (1 - t) * (1 - t)
+  const cx = SCREEN_WIDTH / 2
+  const cy = SCREEN_HEIGHT - 95
+  ctx.globalCompositeOperation = 'lighter'
+  for (let i = 0; i < 30; i++) {
+    const angle = Math.PI * (1.04 + 0.92 * ((i * 0.618) % 1)) // fans out above the road
+    const reach = 60 + out * SCREEN_WIDTH * (0.2 + 0.32 * ((i * 0.377) % 1))
+    const size = (5 + 9 * ((i * 0.733) % 1)) * (1 - 0.6 * t)
+    if (i % 3 === 0) setFill(ctx, 200, 130, 255, 0.85 * (1 - t))
+    else setFill(ctx, 130, 30, 255, 0.85 * (1 - t))
+    ctx.fillRect(cx + Math.cos(angle) * reach - size / 2, cy + Math.sin(angle) * reach * 0.6 - size / 2, size, size)
+  }
   ctx.globalCompositeOperation = 'source-over'
 }
 
@@ -3625,15 +3727,6 @@ function renderRoadDeckOnly(
       const row = (t < 0.5 ? 0 : 1) + (seg.index % 2)
       for (let c = 0; c < cols; c++) {
         ctx.fillStyle = (c + row) % 2 === 0 ? '#f8f6ff' : '#14101f'
-        ctx.fillRect(left + c * cw, y, cw + 0.5, 1)
-      }
-    } else if (seg.checkpoint) {
-      const cols = 12
-      const left = centerX - halfRoadW * ASPHALT_RATIO
-      const cw = (halfRoadW * ASPHALT_RATIO * 2) / cols
-      const row = (t < 0.5 ? 0 : 1) + (seg.index % 2)
-      for (let c = 0; c < cols; c++) {
-        ctx.fillStyle = (c + row) % 2 === 0 ? '#ffe96b' : '#2cf6ff'
         ctx.fillRect(left + c * cw, y, cw + 0.5, 1)
       }
     }
