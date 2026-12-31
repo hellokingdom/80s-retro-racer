@@ -1,4 +1,4 @@
-import { COURSE } from './course';
+import { COURSE, FORK_LENGTH, forkSweep } from './course';
 import type { CourseStep, ForkKind, SectionStep } from './course';
 import { ALL_ROUTES, ROUTE_TREE, cumulativeDifficulty } from './route';
 import type { RouteId } from '../types';
@@ -84,8 +84,6 @@ const FINISH_EARLIEST = 0.6;
 const FINISH_LATEST = 1.35;
 /** Straight run-off after the furthest possible finish */
 const RUNOFF = 420;
-/** Fork length in segments (matches FORK_LENGTH in track.ts) */
-const FORK_SEGMENTS = 640;
 const MAX_CURVE = 2.6;
 /**
  * Easy (left) and hard (right) roads, by cumulativeDifficulty (-1..+1):
@@ -160,8 +158,6 @@ const FORK_KIND: Partial<Record<RouteId, ForkKind>> = {
   woods: 'woods',
   neon: 'neon',
 };
-/** Roads that start with a quiet approach road after the first fork */
-const APPROACH: Partial<Record<RouteId, CourseStep>> = { forest: COURSE.forest[0], beach: COURSE.beach[0] };
 
 /**
  * Rough real-world length of a song's course in km (the HUD shows top speed as 320 km/h,
@@ -193,11 +189,9 @@ function seededRandom(seed: string): () => number {
 const sectionLength = (s: CourseStep): number =>
   s.type === 'section'
     ? s.enter + s.hold + s.leave
-    : s.type === 'approach'
-      ? s.shapes.reduce((sum, [e, h, l]) => sum + e + h + l, 0)
-      : s.type === 'fork'
-        ? FORK_SEGMENTS
-        : s.lead + s.runoff;
+    : s.type === 'fork'
+      ? FORK_LENGTH
+      : s.lead + s.runoff;
 
 /**
  * Lays sections from `from` up to `to` segments (positions along the whole run), one area
@@ -402,7 +396,7 @@ export function generateCourse(song: SongShape): GeneratedCourse {
     hill: 0,
   });
   trunk.add({ type: 'fork', kind: 'main' });
-  trunkLen += leadIn + FORK_SEGMENTS;
+  trunkLen += leadIn + FORK_LENGTH;
 
   const routes = { trunk: trunk.steps } as Record<RouteId, CourseStep[]>;
   const finish: Partial<Record<RouteId, FinishPlan>> = {};
@@ -424,12 +418,10 @@ export function generateCourse(song: SongShape): GeneratedCourse {
     startOf[id] = start;
     const zones = ROUTE_ZONES[id as Exclude<RouteId, 'trunk'>];
     const w = writer(cumulativeDifficulty(id));
-    const approach = APPROACH[id];
-    let len = 0;
-    if (approach) {
-      w.add(approach);
-      len = sectionLength(approach);
-    }
+    // Out of the fork: sweep away to this road's own side
+    const sweep = forkSweep(zones[0], ROUTE_TREE[parent]?.left === id ? -1 : 1);
+    w.add(sweep);
+    let len = sectionLength(sweep);
 
     const forkKind = FORK_KIND[id];
     if (forkKind) {
@@ -445,7 +437,7 @@ export function generateCourse(song: SongShape): GeneratedCourse {
         hill: 0,
       });
       w.add({ type: 'fork', kind: forkKind });
-      len += leadIn + FORK_SEGMENTS;
+      len += leadIn + FORK_LENGTH;
     } else {
       const earliest = Math.max(phraseSegs, MIN_FINAL_PLAY, Math.round(total * FINISH_EARLIEST - start));
       const desiredTotal = Math.max(total, start + earliest + 300);

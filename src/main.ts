@@ -137,7 +137,7 @@ import { PadUi } from './padUi';
 import { MusicSelect } from './spotify/musicSelect';
 import { SpotifyNowPlaying } from './spotify/nowPlaying';
 import { BIOME_LIGHTING, choicesTo, forkOffset, isOffRoad, nextRouteId, ROUTE_NAMES } from './engine/route';
-import { checkNearMiss, checkTrafficCollisions, computeCrashPose, computeSlipstream, updateCrash } from './engine/collision';
+import { checkNearMiss, checkTrafficCollisions, computeCrashPose, computeSlipstream, DIVIDER_HALF_WIDTH, hitDivider, updateCrash } from './engine/collision';
 import { beatOffset, extendBoost, rateBeat, startBoost } from './engine/boost';
 import { resetRoadBeats, updateRoadBeats } from './engine/roadBeats';
 import type { Impact } from './engine/collision';
@@ -361,6 +361,7 @@ async function bootstrap(): Promise<void> {
   const state: GameState = {
     routeId: 'trunk',
     forkChoice: 'right',
+    forkLocked: false,
     fogMix: 0,
     position: 0,
     playerX: 0,
@@ -521,6 +522,8 @@ async function bootstrap(): Promise<void> {
   let lastCountdownSpoken = 0;
   let launchCalloutDone = false;
   let forkWarnedRoute: RouteId | null = null;
+  /** "Fork ahead" is called this many segments before the road splits (2 seconds flat out) */
+  const FORK_CALL_AHEAD = Math.round((2 * MAX_SPEED) / SEGMENT_LENGTH);
   let lowTimeSpoken = false;
 
   /** True while the Sonic-esque song title card is still covering the grid before the car slide-in reveal */
@@ -1676,7 +1679,7 @@ async function bootstrap(): Promise<void> {
         if (state.phase === 'racing' && track.children[state.routeId] && forkWarnedRoute !== state.routeId) {
           const route = track.routes[state.routeId];
           const segIdx = Math.floor(state.position / SEGMENT_LENGTH);
-          const lookSeg = route.segments[Math.min(route.segments.length - 1, segIdx + 95)];
+          const lookSeg = route.segments[Math.min(route.segments.length - 1, segIdx + FORK_CALL_AHEAD)];
           if (lookSeg && lookSeg.fork > 0) {
             forkWarnedRoute = state.routeId;
             const kids = track.children[state.routeId];
@@ -2101,6 +2104,7 @@ function resetToGrid(state: GameState, headless = false): void {
   state.crash = null;
   state.ghostTimer = 0;
   resetRoadBeats(state);
+  state.forkLocked = false;
   state.bumpCooldown = 0;
   state.shake = 0;
   state.particles.length = 0;
@@ -2253,13 +2257,13 @@ function stepSimulation(
 
   // At a fork the road ahead follows whichever side the player leans to. In auto mode,
   // commit the planned branch for this depth up front so steering & projection agree smoothly.
-  if (track.children[state.routeId]) {
+  if (track.children[state.routeId] && !state.forkLocked) {
     if (state.autopilot) {
       state.forkChoice = (state.runCount >> track.depth[state.routeId]) & 1 ? 'right' : 'left';
     } else if (currentSegment.fork > 0.05) {
-      if (state.playerX < -0.35) {
+      if (state.playerX < -0.25) {
         state.forkChoice = 'left';
-      } else if (state.playerX > 0.35) {
+      } else if (state.playerX > 0.25) {
         state.forkChoice = 'right';
       }
     }
@@ -2652,6 +2656,7 @@ function stepSimulation(
     state.position -= track.routes[state.routeId].length;
     state.pickupCheckedTo -= track.routes[state.routeId].segments.length;
     state.routeId = next;
+    state.forkLocked = false;
     // New road's centre line may be shifted sideways; keep the car where it is in the world
     state.playerX -= track.routes[state.routeId].segments[0].lateral;
     // Through a fork: split time against the par driver + OutRun checkpoint time extension
@@ -2792,6 +2797,21 @@ function stepSimulation(
   state.playerX = clamp(state.playerX + state.lateralVelocity * dt, -xLimit, xLimit);
   if (Math.abs(state.playerX) >= xLimit - 0.01) {
     state.lateralVelocity *= 0.4;
+  }
+
+  // Past a fork's divider there's no changing roads, and hitting it head on is a crash
+  const divider = route.dividerIndex;
+  if (divider !== undefined && state.routeId === route.id && (state.position + PLAYER_Z) / SEGMENT_LENGTH >= divider) {
+    if (!state.forkLocked) {
+      state.forkLocked = true;
+      if (!state.autopilot) state.forkChoice = state.playerX < 0 ? 'left' : 'right';
+      if (!headless && hitDivider(state)) spawnImpactEffects(state, 'crash');
+    }
+    const side = state.forkChoice === 'left' ? -1 : 1;
+    if (state.playerX * side < DIVIDER_HALF_WIDTH) {
+      state.playerX = side * DIVIDER_HALF_WIDTH;
+      if (state.lateralVelocity * side < 0) state.lateralVelocity = 0;
+    }
   }
 
   // --- 5. Physically Grounded Spring-Damped 3D Car Yaw ---

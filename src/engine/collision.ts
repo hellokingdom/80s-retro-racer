@@ -206,6 +206,34 @@ function carBox(car: TrafficCar): { length: number; halfWidth: number } {
   return { length, halfWidth };
 }
 
+/** Half width of the crash barrels at a fork, plus half a car (road half-widths) */
+export const DIVIDER_HALF_WIDTH = 0.2 + CAR_HALF_WIDTH;
+
+/** Reaching a fork's divider: crashes if you're about to hit it. Returns whether you did. */
+export function hitDivider(state: GameState): boolean {
+  if (state.phase !== 'racing' || state.crash || state.ghostTimer > 0) return false;
+  if (Math.abs(state.playerX) >= DIVIDER_HALF_WIDTH || state.speed < CRASH_SPEED) return false;
+  startCrash(state, state.playerX < 0 ? -1 : 1, state.speed >= BIG_CRASH_SPEED);
+  return true;
+}
+
+/** Sends the car rolling (or flipping, on a big hit) towards `dir`, with everything a crash costs */
+function startCrash(state: GameState, dir: -1 | 1, big: boolean): void {
+  state.driftDir = 0;
+  state.driftCharge = 0;
+  state.crash = { time: 0, dir, rolls: big ? 2 : 1, mode: big ? 'flip' : 'roll' };
+  state.lateralVelocity = dir * 1.6;
+  state.boostTimer = 0;
+  state.pickupStreak = 0;
+  state.weaveChain = 0;
+  state.shake = 1;
+  // A crash costs a boost tier (not in HYPER, which you keep until it drains)
+  if (state.boostTier > 0 && !isHyper(state)) {
+    state.boostTier -= 1;
+    state.groove = 0;
+  }
+}
+
 /** Checks the player against every car on their road and reacts to the first contact. */
 export function checkTrafficCollisions(state: GameState, track: Track): Impact {
   if (state.phase !== 'racing' || state.crash || state.ghostTimer > 0 || state.bumpCooldown > 0) return null;
@@ -323,24 +351,7 @@ function hit(state: GameState, car: TrafficCar, gap: number, dx: number, carLeng
   // Head-on enough and fast: sideways 3D barrel roll, or on huge impacts a classic OutRun
   // bonnet-down vertical forward flip!
   if (closing >= CRASH_SPEED) {
-    state.driftDir = 0;
-    state.driftCharge = 0;
-    const bigHit = closing >= BIG_CRASH_SPEED;
-    state.crash = {
-      time: 0,
-      dir: away,
-      rolls: bigHit ? 2 : 1,
-      mode: bigHit ? 'flip' : 'roll',
-    };
-    state.lateralVelocity = away * 1.6;
-    state.boostTimer = 0;
-    state.pickupStreak = 0;
-    state.shake = 1;
-    // A crash costs a boost tier (not in HYPER, which you keep until it drains)
-    if (state.boostTier > 0 && !isHyper(state)) {
-      state.boostTier -= 1;
-      state.groove = 0;
-    }
+    startCrash(state, away, closing >= BIG_CRASH_SPEED);
     // The other car is shoved on down the road
     car.speed = Math.min(shoveCap, car.speed + closing * 0.4);
     car.z += (carLength - Math.abs(gap)) * (gap > 0 ? 1 : -1);

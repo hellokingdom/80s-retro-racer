@@ -388,8 +388,6 @@ export function renderFrame(
     const alt = track.routes[altId!].segments
     const rel = relativeOffsets(track, altId!)
     const altSide: -1 | 1 = sideOf(track, altId!) < 0 ? -1 : 1
-    const separation = (k: number): number =>
-      2 * FORK_SEPARATION + ALT_DIVERGE * smoothstep(k / ALT_DIVERGE_LENGTH)
     const fromN = Math.max(0, junctionN)
     const sharedCursor: Cursor = {
       curveX: 0,
@@ -407,12 +405,12 @@ export function renderFrame(
       altVisible,
       (n, seg) => {
         // Followed road's centre, plus how far the two branches' curves have pulled apart
-        // since the junction, plus the side-by-side separation (which keeps widening)
+        // since the junction, plus the side-by-side separation
         const k = n - junctionN
         const at = (j: number, nn: number): number =>
           (chosenX[nn] ?? 0) +
           (rel[j] ?? rel[rel.length - 1]) +
-          (chosenSeg(nn).lateral + altSide * separation(j)) * ROAD_HALF_WIDTH
+          (chosenSeg(nn).lateral + altSide * 2 * FORK_SEPARATION) * ROAD_HALF_WIDTH
         // projectPoint adds world.x back on, so return only the offset beyond it
         return [at(k, n) - seg.p1.world.x, at(k + 1, n + 1) - seg.p2.world.x]
       },
@@ -505,7 +503,8 @@ export function renderFrame(
     if (seg.bridgeStep !== undefined) renderBridgeCables(ctx, seg, seg.bridgeStep)
     if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state, coastalPass ? n : -1, atmosphere, n)
     sceneryAlpha = 1
-    if (seg.checkpoint) renderCheckpointGate(ctx, seg, state, !isAlt)
+    if (seg.divider) renderForkDivider(ctx, seg, state)
+    if (seg.checkpoint) renderCheckpointGate(ctx, seg, state, !isAlt, isAlt ? gateColour(altId) : gateColour(kids ? kids[state.forkChoice] : null))
     if (seg.pickups.length > 0) renderSegmentPickups(ctx, seg, sprites, state)
     const cars = carsBySeg.get(seg)
     if (cars && projected.has(seg))
@@ -546,7 +545,8 @@ export function renderFrame(
     }
     if (seg.bridgeStep !== undefined) renderBridgeCables(ctx, seg, seg.bridgeStep)
     if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state, coastalPass ? n : -1, atmosphere, n)
-    if (seg.checkpoint) renderCheckpointGate(ctx, seg, state, !isAlt)
+    if (seg.divider) renderForkDivider(ctx, seg, state)
+    if (seg.checkpoint) renderCheckpointGate(ctx, seg, state, !isAlt, isAlt ? gateColour(altId) : gateColour(kids ? kids[state.forkChoice] : null))
     if (seg.pickups.length > 0) renderSegmentPickups(ctx, seg, sprites, state)
     const cars = carsBySeg.get(seg)
     if (cars) renderTraffic(ctx, track, seg, cars, sprites, state)
@@ -1502,13 +1502,6 @@ function relativeOffsets(track: Track, altId: RouteId): number[] {
   return out
 }
 
-/** The branch you're not following swings this much further away from the one you are */
-const ALT_DIVERGE = 3.0
-const ALT_DIVERGE_LENGTH = 460
-const smoothstep = (t: number): number => {
-  const c = Math.min(1, Math.max(0, t))
-  return c * c * (3 - 2 * c)
-}
 
 /**
  * Hyper mode: laser beams fanning up from behind the sun. The fan sweeps slowly, jumps on
@@ -1601,7 +1594,7 @@ const GATE_BURST_TIME = 0.55
  * you drive through. It stands upright, so it's drawn at one depth, and hills hide its foot.
  * On the GPU it also bends the view behind it (`bends`: only one pane a frame can).
  */
-function renderCheckpointGate(ctx: DrawContext, seg: RoadSegment, state: GameState, bends: boolean): void {
+function renderCheckpointGate(ctx: DrawContext, seg: RoadSegment, state: GameState, bends: boolean, glow: Rgb): void {
   const { x, y, w } = seg.p1.screen
   const z = seg.p1.camera.z
   if (w < 3 || z <= CAMERA_DEPTH) return
@@ -1642,27 +1635,85 @@ function renderCheckpointGate(ctx: DrawContext, seg: RoadSegment, state: GameSta
   // It's made of light: the squares glow, more so in the dark, and the whole pane blooms
   ctx.globalCompositeOperation = 'lighter'
   gpu.setEmissive?.(true)
-  setFill(ctx, 120, 16, 255, a * (0.26 + 0.24 * nightLevel + 0.16 * state.beatPulse))
+  setFill(ctx, 60 + glow[0] * 0.4, 8 + glow[1] * 0.25, 90 + glow[2] * 0.6, a * (0.26 + 0.24 * nightLevel + 0.16 * state.beatPulse))
   if (cell < 1.5) rect(left, top, right, bottom)
   else squares(0)
   // Light it throws on the road below
-  setFill(ctx, 130, 40, 255, a * 0.4)
+  setFill(ctx, ...glow, a * 0.4)
   rect(left, y - w * 0.012, right, y + w * 0.04)
   // A bright scan line rising through it
   const height = bottom - top
   const line = Math.max(1, w * 0.012)
   const scan = bottom - ((state.time * 0.8) % 1) * height
-  setFill(ctx, 190, 110, 255, a * 0.6)
+  setFill(ctx, ...glow, a * 0.7)
   rect(left, scan - line, right, scan)
   // Glowing top and bottom edges, and an emitter up each side, each in a softer halo
   const post = Math.max(1, w * 0.022)
   for (const [grow, alpha] of [[6, 0.12], [2.5, 0.26], [0, 0.95]] as const) {
     const g = line * grow
-    setFill(ctx, 170, 80, 255, a * alpha)
+    setFill(ctx, ...glow, a * alpha)
     rect(left, top - line - g, right, top + g)
     rect(left, bottom - g, right, bottom + line + g)
     rect(left - post - g, top - line * 3, left + g, y)
     rect(right - g, top - line * 3, right + post + g, y)
+  }
+  ctx.globalCompositeOperation = 'source-over'
+}
+
+type Rgb = readonly [number, number, number]
+/** Violet, or at a fork the colour of the road the pane stands on */
+function gateColour(route: RouteId | null): Rgb {
+  if (!route) return [170, 80, 255]
+  const n = parseInt(ROUTE_COLOURS[route].slice(1), 16)
+  return [n >> 16, (n >> 8) & 255, n & 255]
+}
+
+/** The point of no return at a fork: crash barrels under a board of flashing chevrons */
+function renderForkDivider(ctx: DrawContext, seg: RoadSegment, state: GameState): void {
+  const { x, y, w } = seg.p1.screen
+  if (w < 12) return
+  const u = w / 100 // 1/100 of the road's half width
+  const rect = (x0: number, up: number, width: number, height: number): void => {
+    const top = y - (up + height) * u
+    const bottom = Math.min(seg.clip, y - up * u)
+    if (bottom > top) ctx.fillRect(x + x0 * u, top, width * u, bottom - top)
+  }
+  // Board on two posts
+  ctx.fillStyle = '#2b1757'
+  rect(-15, 0, 2.5, 26)
+  rect(12.5, 0, 2.5, 26)
+  ctx.fillStyle = '#ffe96b'
+  rect(-24, 23, 48, 21)
+  ctx.fillStyle = '#1b0a48'
+  rect(-22.5, 24.5, 45, 18)
+  // Barrels
+  for (const bx of [-20, -6.5, 7]) {
+    ctx.fillStyle = '#ff7b29'
+    rect(bx, 0, 13, 19)
+    ctx.fillStyle = '#c94f12'
+    rect(bx + 9.5, 0, 3.5, 19)
+    ctx.fillStyle = '#fff8e8'
+    rect(bx, 4, 13, 3.5)
+    rect(bx, 11, 13, 3.5)
+  }
+  // Chevrons pointing each way, chasing outwards
+  const lit = Math.floor(state.time * 8) % 3
+  for (const side of [-1, 1] as const) {
+    for (let k = 0; k < 2; k++) {
+      const on = lit > k
+      const chevron = (colour: string): void => {
+        ctx.fillStyle = colour
+        for (let row = 0; row < 7; row++) {
+          const tip = 3 + k * 9 + (3 - Math.abs(row - 3)) * 1.7
+          rect(side > 0 ? tip : -tip - 4.5, 26.5 + row * 2, 4.5, 2)
+        }
+      }
+      ctx.globalCompositeOperation = 'source-over'
+      chevron(on ? '#e0600c' : '#5a2440')
+      if (!on) continue
+      ctx.globalCompositeOperation = 'lighter'
+      chevron('#50280a')
+    }
   }
   ctx.globalCompositeOperation = 'source-over'
 }
@@ -3559,6 +3610,15 @@ function renderRoadGroundOnly(
 
   ctx.fillStyle = seg.isLight ? seg.grassLight : seg.grassDark
   ctx.fillRect(0, yTop, SCREEN_WIDTH, yBottom - yTop)
+
+  // Forks: right of centre is the ground of the area that road leads to
+  if (seg.vergeRight) {
+    ctx.fillStyle = seg.isLight ? seg.vergeRight.light : seg.vergeRight.dark
+    for (let y = yTop; y < yBottom; y++) {
+      const x = Math.max(0, lerp(seg.p2.screen.x, seg.p1.screen.x, clamp((y - seg.p2.screen.y) / spanY, 0, 1)))
+      if (x < SCREEN_WIDTH) ctx.fillRect(x, y, SCREEN_WIDTH - x, 1)
+    }
+  }
 
   if (seg.waterSide !== 0) {
     for (let y = yTop; y < yBottom; y++) {
@@ -6635,8 +6695,8 @@ function forkStartOf(segments: readonly { fork: number }[]): number {
   }
   return start
 }
-/** The EASY / HARD sign shows from this many segments before a fork until the roads part */
-const FORK_SIGN_AHEAD = 260
+/** The road signs show from this many segments before a fork */
+const FORK_SIGN_AHEAD = 316
 
 /**
  * Directly under the main race clock: compact progress bar + ETA countdown to the next fork
@@ -6750,19 +6810,29 @@ function renderBranchProgress(ctx: DrawContext, state: GameState, track: Track):
   */
 }
 
-/** Approaching a fork: the left road is the easy one, the right road the hard one */
+/**
+ * Approaching a fork: where each road goes, with the one you're heading for lit up. The left
+ * road is the easy one, the right road the hard one. Past the divider only your road shows.
+ */
 function renderForkSign(ctx: DrawContext, state: GameState, track: Track): boolean {
-  if (state.phase !== 'racing' || !track.children[state.routeId]) return false
-  const route = track.routes[state.routeId]
-  const start = forkStartOf(route.segments)
-  if (start < 0) return false
-  const here = Math.floor(state.position / SEGMENT_LENGTH)
-  const seg = route.segments[here]
-  if (here < start - FORK_SIGN_AHEAD || (seg && seg.fork > 0.5)) return false
-  const y = 128
-  const leaning = state.playerX < -0.5 ? -1 : state.playerX > 0.5 ? 1 : 0
-  drawArcadeText(ctx, '◀ EASY', SCREEN_WIDTH / 2 - 150, y, leaning < 0 ? 'green' : 'white', 1, 'center')
-  drawArcadeText(ctx, 'HARD ▶▶▶', SCREEN_WIDTH / 2 + 150, y, leaning > 0 ? 'red' : 'white', 1, 'center')
+  const kids = track.children[state.routeId]
+  if (state.phase !== 'racing' || !kids) return false
+  const start = forkStartOf(track.routes[state.routeId].segments)
+  if (start < 0 || Math.floor(state.position / SEGMENT_LENGTH) < start - FORK_SIGN_AHEAD) return false
+  const leaning = state.forkLocked ? (state.forkChoice === 'left' ? -1 : 1) : state.playerX < -0.25 ? -1 : state.playerX > 0.25 ? 1 : 0
+  const flash = Math.floor(state.time * 8) % 2 === 0
+  for (const side of [-1, 1] as const) {
+    if (state.forkLocked && side !== leaning) continue
+    const name = ROUTE_NAMES[side < 0 ? kids.left : kids.right]
+    const label = side < 0 ? `◀ ${name}` : `${name} ▶`
+    // Long names sit closer in, so they stay clear of the picture of the crew
+    const x = SCREEN_WIDTH / 2 + side * Math.min(150, 200 - measureArcadeText(label, 0.9) / 2)
+    const mine = side === leaning
+    // Neither picked yet: both flash
+    const pal: HudPalette = mine ? (side < 0 ? 'green' : 'red') : leaning === 0 && flash ? 'gold' : leaning === 0 ? 'white' : 'dim'
+    drawArcadeText(ctx, label, x, 122, pal, mine ? 0.9 : 0.78, 'center')
+    drawArcadeText(ctx, side < 0 ? 'EASY' : 'HARD', x, 142, mine ? 'white' : 'dim', 0.6, 'center')
+  }
   return true
 }
 

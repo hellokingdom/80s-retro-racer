@@ -199,6 +199,10 @@ export interface RoadSegment {
   grassDark: string;
   /** 0..1 how far the road has split into two (0 = single road, 1 = fully forked) */
   fork: number;
+  /** Forks: ground colours right of centre, where they differ from the left (grassLight / grassDark) */
+  vergeRight?: { light: string; dark: string };
+  /** Crash barrels stand here, between the two roads of a fork */
+  divider?: boolean;
   /** Sideways shift of the road centre in road-half-width units (used where a branch peels away) */
   lateral: number;
   /** Which side of the road has open sea (0 = none) */
@@ -274,6 +278,8 @@ export interface Route {
   length: number;
   /** Segment index of the finish line (branches only) */
   finishIndex?: number;
+  /** Segment index of the divider in this road's fork: past it you can't change roads */
+  dividerIndex?: number;
   /** Song courses: the finish line may move within these segment indices */
   finishRange?: [number, number];
 }
@@ -468,6 +474,8 @@ export interface GameState {
   routeId: RouteId;
   /** Branch the road ahead will take at the fork (follows which side the player leans to) */
   forkChoice: ForkChoice;
+  /** Past the divider: the road at this fork is chosen */
+  forkLocked: boolean;
   /** 0..1 smoothed fog amount for misty forest zones */
   fogMix: number;
   /** Player forward distance along the current route (world Z units) */

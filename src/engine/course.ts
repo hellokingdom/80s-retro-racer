@@ -1,17 +1,16 @@
 import type { RouteId } from '../types';
-import { cumulativeDifficulty } from './route';
+import { cumulativeDifficulty, ROUTE_TREE } from './route';
 import type { ZoneId } from './track';
 
 /**
  * The course, written out by hand. Edit this file to change the layout.
  *
- * OutRun style: the road forks two or three times, and there are five finishes.
+ * OutRun style: every run passes three forks, so there are eight finishes (left road first):
  *
- *   START -> shared road -> FORK -+- forest -> FORK -+- ancient ruins  -> FINISH
- *                                 |                  '- deep forest    -> FINISH
- *                                 '- beach  -> FORK -+- neon city      -> FINISH
- *                                                    '- coast highway -> FORK -+- autumn roads   -> FINISH
- *                                                                              '- surf coast     -> FINISH
+ *   shared road -> forest -> ruins -> temple | desert
+ *                         -> woods -> mist   | autumn
+ *               -> beach  -> neon  -> downtown | causeway
+ *                         -> coast -> canyon | surf
  *
  * Every number here is fixed, so the road is identical on every run. Roadside scenery
  * is placed by fixed per-zone patterns, so that is identical on every run too.
@@ -34,19 +33,6 @@ export interface SectionStep {
 
 /** [enter, hold, leave, curve, hill] */
 export type SectionShape = [number, number, number, number, number];
-
-export interface ApproachStep {
-  type: 'approach';
-  zone: ZoneId;
-  shapes: SectionShape[];
-  /** Ground colours at the open midpoint and at the end (where the next biome takes over) */
-  midLight: string;
-  midDark: string;
-  toLight: string;
-  toDark: string;
-  /** Sea rises into view on this side between these segment indices (relative to the approach start) */
-  sea?: { side: -1 | 1; from: number; to: number; farEdge: number };
-}
 
 export interface ForkStep {
   type: 'fork';
@@ -71,7 +57,7 @@ export interface FinishStep {
   runoff: number;
 }
 
-export type CourseStep = SectionStep | ApproachStep | ForkStep | FinishStep;
+export type CourseStep = SectionStep | ForkStep | FinishStep;
 
 const s = (
   zone: ZoneId,
@@ -87,32 +73,22 @@ export const START_LINE_SEGMENT = 30;
 
 export type CourseLayoutSteps = Record<RouteId, CourseStep[]>;
 
-const FOREST_APPROACH: ApproachStep = {
-  type: 'approach',
-  zone: 'forestApproach',
-  shapes: [
-    [60, 90, 60, -1.4, 6],
-    [50, 110, 60, 0.9, -4],
-  ],
-  midLight: '#4a7a3c',
-  midDark: '#3d6832',
-  toLight: '#1c5e45',
-  toDark: '#154b37',
-};
+/** Fork length (segments): the road splits in two along it, then each road sweeps away */
+export const FORK_LENGTH = 480;
 
-const COAST_APPROACH: ApproachStep = {
-  type: 'approach',
-  zone: 'coastApproach',
-  shapes: [
-    [60, 90, 60, 1.4, -4],
-    [50, 110, 60, -0.9, 2],
-  ],
-  midLight: '#8f9a5e',
-  midDark: '#7d8851',
-  toLight: '#ecd092',
-  toDark: '#dfc07f',
-  sea: { side: 1, from: 150, to: 430, farEdge: 18 },
-};
+/**
+ * Every road after a fork opens with a long bend to its own side, so you can drift into the
+ * road you've picked. It eases in, so the two roads stay in view together as they part. The
+ * right-hand (hard) road's is tighter.
+ */
+export function forkSweep(zone: ZoneId, side: -1 | 1): SectionStep {
+  return s(zone, 100, 80, 70, side < 0 ? -2.3 : 2.75, 0);
+}
+/** Which side of its fork a route leaves on (0 for the shared road) */
+function forkSideOf(id: RouteId): -1 | 0 | 1 {
+  const kids = Object.values(ROUTE_TREE);
+  return kids.some((k) => k?.left === id) ? -1 : kids.some((k) => k?.right === id) ? 1 : 0;
+}
 
 const HAND_COURSE: CourseLayoutSteps = {
   // ---- Shared road: sunny Miami beachfront -> promenade -> lush palm boulevard ----
@@ -140,7 +116,8 @@ const HAND_COURSE: CourseLayoutSteps = {
 
   // ---- Left: lush spring blossom hills (distinct from Autumn & Cypress later!) ----
   forest: [
-    FOREST_APPROACH,
+    s('blossomHills', 60, 90, 60, -1.4, 6),
+    s('blossomHills', 50, 110, 60, 0.9, -4),
     s('blossomHills', 35, 90, 35, -2.8, 26),
     s('blossomHills', 35, 80, 35, 2.4, -14),
     s('blossomHills', 30, 75, 30, -2.0, 18),
@@ -222,7 +199,8 @@ const HAND_COURSE: CourseLayoutSteps = {
 
   // ---- Right: beach -> lively boardwalk ----
   beach: [
-    COAST_APPROACH,
+    s('miamiBeach', 60, 90, 60, 1.4, -4),
+    s('miamiBeach', 50, 110, 60, -0.9, 2),
     s('miamiBeach', 30, 80, 30, 2.0, 4),
     s('miamiBeach', 30, 80, 30, -2.4, -6),
     s('miamiBeach', 30, 100, 30, 0, 2), // beachfront straight
@@ -340,5 +318,11 @@ function sweepBends(routeId: RouteId, steps: CourseStep[]): CourseStep[] {
 }
 
 export const COURSE: CourseLayoutSteps = Object.fromEntries(
-  Object.entries(HAND_COURSE).map(([id, steps]) => [id, sweepBends(id as RouteId, steps)]),
+  Object.entries(HAND_COURSE).map(([key, steps]) => {
+    const id = key as RouteId;
+    const side = forkSideOf(id);
+    const first = steps[0];
+    const bends = sweepBends(id, steps);
+    return [id, side !== 0 && first.type === 'section' ? [forkSweep(first.zone, side), ...bends] : bends];
+  }),
 ) as CourseLayoutSteps;

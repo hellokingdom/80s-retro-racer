@@ -61,7 +61,7 @@ The course is fixed and written out by hand in `src/engine/course.ts`. Edit that
 
 - Each run starts on the grid with a 3-second countdown under the START banner.
 - The sky follows the race: full day for the first quarter, sunset around 60% of the way, and night with the moon and stars by the finish line.
-- **OutRun-style branching:** The road forks up to three times, so there are five finishes.
+- **OutRun-style branching:** The road forks three times, so there are eight finishes.
   - The shared road runs through Ocean Drive, Palm Canopy, Neon Causeway, Sunset Promenade and Midtown Strip to the first fork: **FOREST** or **BEACH**.
   - The forest road passes Blossom Hills and Cypress Ridge to the **FOREST FORK**: **ANCIENT RUINS** or **DEEP FOREST**.
   - The ruins end at the **RUINS FORK**: **LOST TEMPLE** or **DESERT HIGHWAY** (saguaros, Joshua trees and red-rock mesas).
@@ -69,12 +69,12 @@ The course is fixed and written out by hand in `src/engine/course.ts`. Edit that
   - Past the Deep Forest, the **MISTY HOLLOW** route runs through the Lake District: **Patterdale** (Ullswater on the left behind a dry-stone wall, fields behind walls and post and rail fences, oaks and birches, Herdwick sheep, bracken, waterfalls off the fellside) and up **Kirkstone Pass** (walls on both kerbs, crags close to the road, waterfalls down the gullies, the Kirkstone Pass Inn near the top, and the fells all round).
   - The beach road passes Miami Beach (open sand, umbrellas, lifeguard towers, sailboats) and the Boardwalk to the **COAST FORK**: **NEON CITY** or **COAST HIGHWAY**.
   - The Coast Highway runs right along the sea to the **SHORE FORK**: **AUTUMN ROADS** (inland through the autumn trees) or **SURF COAST** (beach huts, tiki bars, surfboards, volleyball nets, a lighthouse).
-  - At each fork, steer onto the left or right road. Each side shows a taste of where it goes, with signs overhead. Fork areas keep low scenery near the road, and each new road starts clear on the side facing the other road.
-- Each of the five routes ends at a FINISH banner. Your time is shown, then press `Enter` to race again.
+  - At each fork, steer onto the left or right road. Each side takes on the ground, trees and buildings of the area it leads to, and a line of notes leads into each road (double notes and a vinyl on the hard one). Crash barrels under flashing chevrons mark the point of no return: past them your road is chosen, and hitting them is a crash. Each road then sweeps away to its own side, so you can drift into it.
+- Each of the eight routes ends at a FINISH banner. Your time is shown, then press `Enter` to race again.
 - Course maps are hidden for now.
-- Autopilot works through all five finishes in turn.
+- Autopilot works through all eight finishes in turn.
 - **Music pickups and boost tiers:** now and then a straight row of 8 to 10 notes floats down one lane of the road. A gold note is worth 3 groove, a cyan double note 6, and a vinyl record 15. Some rows end in a vinyl. Each pickup also scores 10 points per groove, times your tier's multiplier.
-  - Rows only appear on straight road at least 25 segments from any corner, away from forks and the start and finish lines, with a long gap between them. The standard course has about 8 rows per run.
+  - Rows only appear on straight road at least 25 segments from any corner, away from the start and finish lines, with a long gap between them. The standard course has about 8 rows per run.
   - Collect 100 groove to reach SUPER x2, 50 more for ULTRA x3, and 50 more for HYPER x5. You start in GROOVE x1.
   - In SUPER and ULTRA each pickup you miss costs 2 groove. If the meter goes below empty, you drop back a tier with the meter half full. Missed pickups stay on the road.
   - HYPER mode stays on until the end of the run.
@@ -140,6 +140,6 @@ Picking a song builds a course for it (`src/engine/courseGen.ts`):
 - **PAR is the song:** Before the race, a par driver (the autopilot on its own, with no traffic) drives every path with the game's physics, and each finish line goes where it is when the song ends. A run as good as the par driver crosses the line on the last note. Faster and you finish early while the song plays on over the results; slower and the clock turns red for **OVERTIME** (the built-in track loops, Spotify carries on into your queue).
   - Under the clock, `PAR` shows how far ahead (green, `-`) or behind (red, `+`) the par driver you are, with a split as you pass each fork.
   - The results card shows your time against par and a medal: gold at par or better, silver within 5% over, bronze within 15%. Every second under par is worth 1,000 points, times your score multiplier.
-  - **Forks:** the left road is the easy one (gentler bends, fewer hairpins, lighter traffic) and the right road the hard one (more and sharper hairpins, heavier traffic, more music pickups). Both have the same par. An `◀ EASY` / `HARD ▶▶▶` sign shows as you approach.
+  - **Forks:** the left road is the easy one (gentler bends, fewer hairpins, lighter traffic) and the right road the hard one (more and sharper hairpins, heavier traffic, more music pickups). Both have the same par. As you approach, signs name both roads (`EASY` on the left, `HARD` on the right) and light up the one you're heading for.
 - **Built-in soundtrack:** racing without Spotify builds Pacific Mile its own course the same way, with par from its length. The hand-made course in `course.ts` gets a par from the par driver's time if it's raced.
 - **No song:** `Backspace` on the select screen, or racing without Spotify, uses the hand-made course in `course.ts`.

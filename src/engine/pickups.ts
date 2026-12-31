@@ -28,6 +28,8 @@ export function collectPickups(state: GameState, track: Track): { vinyls: number
     if (!seg) break;
     for (const p of seg.pickups) {
       if (state.collected.has(p.id)) continue;
+      // At a fork, the notes on the other road aren't yours to miss
+      if (seg.fork > 0 && Math.sign(p.x) !== (state.forkChoice === 'left' ? -1 : 1)) continue;
       // Each segment is only checked once, as the car reaches it: collected if close
       // enough, otherwise missed (and left floating there as you drive past)
       if (Math.abs(state.playerX - p.x) <= PICKUP_REACH) {

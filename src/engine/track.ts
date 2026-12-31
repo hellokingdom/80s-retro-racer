@@ -13,7 +13,7 @@ import { installCoastPrototype } from './coastTerrain';
 import { stageLandmark } from './routeLandmarks';
 import { easeIn, easeInOut, easeOut } from './projection';
 import { ALL_ROUTES, FINISH_ROUTES, ROUTE_TREE, roadDifficulty } from './route';
-import { COURSE, START_LINE_SEGMENT } from './course';
+import { COURSE, FORK_LENGTH, START_LINE_SEGMENT } from './course';
 import type { CourseStep, ForkKind } from './course';
 import { expandArcadeActSteps, type ArcadeCourseDef } from './arcadeCourses';
 
@@ -29,8 +29,6 @@ export type ZoneId =
   | 'fork'
   | 'deepForest'
   | 'miamiBeach'
-  | 'forestApproach'
-  | 'coastApproach'
   | 'desert'
   | 'neonCity'
   | 'ancientRuins'
@@ -279,30 +277,7 @@ const ZONES: Record<ZoneId, ZoneStyle> = {
     grassLight: '#6e7d40',
     grassDark: '#5c6934',
   },
-  forestApproach: {
-    id: 'forestApproach',
-    name: 'FOREST ROAD',
-    grassLight: '#247a52',
-    grassDark: '#1b6142',
-  },
-  coastApproach: {
-    id: 'coastApproach',
-    name: 'COAST ROAD',
-    grassLight: '#f5d996',
-    grassDark: '#e6c57e',
-  },
 };
-
-/** Section shape: [enter, hold, leave, curve, hillDelta] */
-type SectionShape = [number, number, number, number, number];
-
-/** Ground colour stops for an approach road: fork -> open midpoint -> next biome */
-interface ApproachStyle {
-  midLight: string;
-  midDark: string;
-  toLight: string;
-  toDark: string;
-}
 
 const hexToRgb = (h: string): [number, number, number] => [
   parseInt(h.slice(1, 3), 16),
@@ -315,10 +290,6 @@ const mixHex = (a: string, b: string, t: number): string => {
   const c = ca.map((v, i) => Math.round(v + (cb[i] - v) * t));
   return `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 };
-/** Three-stop colour blend: a at t=0, b at t=0.5, c at t=1 */
-const mix3 = (a: string, b: string, c: string, t: number): string =>
-  t < 0.5 ? mixHex(a, b, t * 2) : mixHex(b, c, (t - 0.5) * 2);
-
 /** Zones that keep their own loose tree layout (not snapped into even rows) */
 const LOOSE_LAYOUT_ZONES = new Set([
   'MIAMI BEACH',
@@ -345,6 +316,17 @@ const ISLAND_SCRUB: Partial<Record<ZoneId, RoadsideSpriteKind>> = {
   ruinsFork: 'rubble',
 };
 
+/** Tall scenery lining each side of a fork [left, right], from the area that road leads to */
+const FORK_TASTE: Partial<Record<ZoneId, readonly [RoadsideSpriteKind[], RoadsideSpriteKind[]]>> = {
+  fork: [['jacaranda', 'pine', 'birch'], ['palmLeftUpright', 'royalPalm', 'fanPalm']],
+  forestFork: [['ruinColumn', 'ruinColumnBroken', 'ruinStatue'], ['pine', 'pine', 'cypress']],
+  beachFork: [['neonTowerPink', 'neonTowerCyan', 'neonSignArcade'], ['umbrellaPine', 'cypress']],
+  shoreFork: [['oliveTree', 'cypress', 'tuscanVilla'], ['fanPalm', 'surfboards', 'beachHutPink']],
+  ruinsFork: [['lotusColumn', 'anubisShrine', 'obelisk'], ['cactus', 'joshuaTree', 'cactus']],
+  woodsFork: [['birch', 'pine', 'umbrellaPine'], ['autumnMaple']],
+  neonFork: [['neonTowerPink', 'neonBillTower', 'sodiumLamp'], ['royalPalm', 'streetLight', 'neonTowerCyan']],
+};
+
 /** The fork zone (ground colour, signs, scenery) for each kind of fork */
 const FORK_ZONE_OF_KIND: Partial<Record<ForkKind, ZoneId>> = {
   forest: 'forestFork',
@@ -354,14 +336,12 @@ const FORK_ZONE_OF_KIND: Partial<Record<ForkKind, ZoneId>> = {
   woods: 'woodsFork',
   neon: 'neonFork',
 };
-/** After a fork: segments over which full-height scenery fades in, and how long the side
- * facing the other road stays clear (the other road is drawn beside you for ~480) */
-const ENTRY_RAMP = 620;
-const ENTRY_INNER_CLEAR = 560;
-/** After a fork: ground colour and sea blend from the fork into the new area over this many segments */
+/** After a fork: segments over which scenery thickens up, and how long the side facing the
+ * other road stays clear (by then the roads have swept well apart) */
+const ENTRY_RAMP = 260;
+const ENTRY_INNER_CLEAR = 200;
+/** After a fork: the sea blends from the fork into the new area over this many segments */
 const ENTRY_BLEND = 600;
-/** After a fork: the first bend fades in over this many segments, so the road leaves the fork in a smooth curve */
-const ENTRY_CURVE_EASE = 360;
 /** After a fork: keep both branches 100% flat until well beyond draw distance, then ease hills in slowly */
 const ENTRY_HILL_FLAT = 260;
 const ENTRY_HILL_EASE = 260;
@@ -418,11 +398,16 @@ const PICKUP_VINYL_CHANCE = 0.4;
 /** Extra distance billboards stand back from the road (road half-widths) */
 const BILLBOARD_SETBACK = 0.22;
 
-/** Fork geometry (segments): unhurried split so both branches stay level and readable */
-const FORK_LENGTH = 640;
 /** The single road stays whole for this long, then splits smoothly over FORK_SPLIT_LENGTH */
-const FORK_WHOLE_LENGTH = 90;
-const FORK_SPLIT_LENGTH = 480;
+const FORK_WHOLE_LENGTH = 20;
+const FORK_SPLIT_LENGTH = 400;
+/** The divider (crash barrels) stands where the roads are this far apart: your choice is made */
+const FORK_DIVIDER_AT = 0.86;
+/** Each side of a fork takes on its new area's ground colour over this many segments */
+const FORK_VERGE_BLEND = 280;
+/** Notes leading into each road of a fork: from this far split, this many segments apart */
+const FORK_NOTES_FROM = 0.5;
+const FORK_NOTE_SPACING = 30;
 /** Each branch starts centred on its own fork road, then eases to the centre line. Long and
  * gentle, because this sideways shift shows on screen as a straight diagonal, not a curve. */
 const BRANCH_PEEL_LENGTH = 680;
@@ -456,6 +441,7 @@ class TrackBuilder {
   private readonly spans: ZoneSpan[] = [];
   private readonly lineSprites: Array<{ index: number; banner: 'startBanner' | 'finishBanner' }> = [];
   private finishIndex?: number;
+  private dividerIndex?: number;
   /** Which side of its parent's fork this route leaves on (0 = the trunk) */
   private entrySide: -1 | 0 | 1 = 0;
   /** Last segment of the parent's fork, to blend this route's start from */
@@ -525,15 +511,35 @@ class TrackBuilder {
       seg.fork = smoothstep((j - FORK_WHOLE_LENGTH) / FORK_SPLIT_LENGTH);
       // Keep the sea clear of the right-hand road as the roads split
       if (seg.waterSide) seg.waterEdge += seg.fork * FORK_SEPARATION;
+      if (this.dividerIndex === undefined && seg.fork >= FORK_DIVIDER_AT) {
+        seg.divider = true;
+        this.dividerIndex = seg.index;
+      }
     }
     return this;
+  }
+
+  /** Ground colours this road starts with */
+  entryGround(): { light: string; dark: string } {
+    return { light: this.segments[0].grassLight, dark: this.segments[0].grassDark };
+  }
+
+  /** Each side of this road's fork turns into the area that side leads to */
+  paintForkVerges(left: { light: string; dark: string }, right: { light: string; dark: string }): void {
+    const start = this.segments.length - FORK_LENGTH;
+    for (let j = 0; j < FORK_LENGTH; j++) {
+      const seg = this.segments[start + j];
+      const t = smoothstep(j / FORK_VERGE_BLEND);
+      seg.vergeRight = { light: mixHex(seg.grassLight, right.light, t), dark: mixHex(seg.grassDark, right.dark, t) };
+      seg.grassLight = mixHex(seg.grassLight, left.light, t);
+      seg.grassDark = mixHex(seg.grassDark, left.dark, t);
+    }
   }
 
   /**
    * Branch starts centred on its own fork road (`side` -1 left / +1 right), then eases in.
    * Both branches stay completely flat for ENTRY_HILL_FLAT segments (beyond draw distance so
-   * forks never shift height relative to each other while visible together), then ease hills
-   * and curves in smoothly.
+   * forks never shift height relative to each other while visible together), then ease hills in.
    */
   peelFrom(side: -1 | 1, from?: RoadSegment): this {
     this.entrySide = side;
@@ -543,9 +549,6 @@ class TrackBuilder {
     const peel = Math.min(BRANCH_PEEL_LENGTH, forkAt > 0 ? forkAt : this.segments.length);
     for (let j = 0; j < peel; j++) {
       this.segments[j].lateral = side * FORK_SEPARATION * (1 - smoothstep(j / peel));
-    }
-    for (let j = 0; j < Math.min(ENTRY_CURVE_EASE, this.segments.length); j++) {
-      this.segments[j].curve *= smoothstep(j / ENTRY_CURVE_EASE);
     }
     // Keep both branches strictly flat past the fork until committed, then gently ramp hills in
     let y = this.startY;
@@ -566,8 +569,8 @@ class TrackBuilder {
   }
 
   /**
-   * Blends the start of a branch out of its parent's fork: ground colour fades from the
-   * fork's verge into this area's, and the sea carries on from where it was at the fork,
+   * Blends the start of a branch out of its parent's fork (whose ground already matches this
+   * side, see paintForkVerges): the sea carries on from where it was at the fork,
    * then closes in to this area's shoreline or recedes out of sight.
    */
   private blendEntry(): void {
@@ -581,8 +584,6 @@ class TrackBuilder {
     for (let j = 0; j < count; j++) {
       const seg = this.segments[j];
       const t = smoothstep(j / count);
-      seg.grassLight = mixHex(from.grassLight, seg.grassLight, t);
-      seg.grassDark = mixHex(from.grassDark, seg.grassDark, t);
       if (from.waterSide && !seg.waterSide) {
         seg.waterSide = from.waterSide;
         seg.waterEdge = fromEdge + (FAR_SEA_EDGE - fromEdge) * t;
@@ -609,42 +610,6 @@ class TrackBuilder {
         this.segments[j].grassDark = mixHex(aD, bD, t);
       }
     }
-  }
-
-  /**
-   * Quiet road straight after the fork: scenery starts sparse and fills in, and the
-   * ground colour blends from the fork's verge, through an open midpoint, into the
-   * next biome's colour. Built as one zone span so scenery density follows the whole length.
-   */
-  addApproach(zoneId: ZoneId, shapes: SectionShape[], style: ApproachStyle): this {
-    const startIdx = this.segments.length;
-    const spanCount = this.spans.length;
-    for (const [enter, hold, leave, curve, hill] of shapes) {
-      this.addSection(zoneId, enter, hold, leave, curve, hill);
-    }
-    this.spans.splice(spanCount);
-    this.spans.push({ zone: ZONES[zoneId], start: startIdx, end: this.segments.length });
-
-    const from = ZONES.fork;
-    const len = this.segments.length - startIdx;
-    for (let j = 0; j < len; j++) {
-      const seg = this.segments[startIdx + j];
-      const t = smoothstep(j / len);
-      seg.grassLight = mix3(from.grassLight, style.midLight, style.toLight, t);
-      seg.grassDark = mix3(from.grassDark, style.midDark, style.toDark, t);
-    }
-    return this;
-  }
-
-  /** Sea comes into view from far off and closes in on the road over the given segment range. */
-  bringInSea(side: -1 | 1, fromIdx: number, toIdx: number, farEdge: number): this {
-    for (let i = fromIdx; i < this.segments.length; i++) {
-      const seg = this.segments[i];
-      seg.waterSide = side;
-      const t = smoothstep((i - fromIdx) / Math.max(1, toIdx - fromIdx));
-      seg.waterEdge = farEdge + (SEA_EDGE - farEdge) * t;
-    }
-    return this;
   }
 
   private addSegment(curve: number, endY: number, zone: ZoneStyle): void {
@@ -1187,15 +1152,15 @@ class TrackBuilder {
                       ? 'forkGantryNeon'
                       : 'forkGantry';
         // Early advance overhead gantry on the straight approach BEFORE the fork zone even begins!
-        const earlyIdx = start - 95;
+        const earlyIdx = start - 130;
         if (earlyIdx >= 30) {
           this.addSprite(earlyIdx, { kind: gantry, offset: 0, scale: 1 });
         }
         for (let i = start; i < end; i++) {
           const local = i - start;
           const split = FORK_SEPARATION * this.segments[i].fork;
-          // Multiple clear eye-level overhead gantries (no middle post!) before & into the turn
-          if (local === 40 || local === 180 || local === 330) {
+          // A last overhead gantry (no middle post!) just before the road splits
+          if (local === 20) {
             this.addSprite(i, { kind: gantry, offset: 0, scale: 1 });
           }
           for (const side of [-1, 1] as const) {
@@ -1205,8 +1170,24 @@ class TrackBuilder {
               this.addSprite(i, { ...low, offset: side * (edge + 0.12 + rand(i * 3.1 + side) * 0.85) });
             }
           }
-          // Low scrub on the island once there's room between the two roads
-          if (split > 1.6 && local % 10 === 0) {
+          // A taste of where each road goes: its own trees and buildings along its outer side
+          for (const side of [-1, 1] as const) {
+            const taste = FORK_TASTE[zone.id]?.[side < 0 ? 0 : 1];
+            if (!taste) continue;
+            const phase = side < 0 ? 0 : 4;
+            const near = (local + phase) % 9 === 0;
+            if (!near && (local + phase) % 13 !== 6) continue;
+            let kind = taste[Math.floor(rand(i * 4.7 + side) * taste.length)];
+            if (kind.startsWith('palmLeft')) kind = this.pickPalm(side, i * 3.3).kind;
+            this.addSprite(i, {
+              kind,
+              offset: side * (split + (near ? 1.75 : 3.1) + rand(i * 6.3 + side) * (near ? 0.5 : 1.6)),
+              scale: 1.2 + rand(i * 2.3 + side) * 0.35,
+              ...(kind === 'autumnMaple' ? { variant: TREE_SHADES + Math.floor(rand(i * 8.9) * TREE_AUTUMN) } : {}),
+            });
+          }
+          // Low scrub on the island once there's room between the two roads (behind the divider)
+          if (this.dividerIndex !== undefined && i > this.dividerIndex + 6 && local % 10 === 0) {
             this.addSprite(i, { kind: ISLAND_SCRUB[zone.id] ?? 'dryShrub', offset: 0, scale: 1 });
           }
         }
@@ -1865,15 +1846,6 @@ class TrackBuilder {
         case 'section':
           this.addSection(step.zone, step.enter, step.hold, step.leave, step.curve, step.hill);
           break;
-        case 'approach': {
-          const startIdx = this.segments.length;
-          this.addApproach(step.zone, step.shapes, step);
-          if (step.sea) {
-            const { side, from, to, farEdge } = step.sea;
-            this.bringInSea(side, startIdx + from, startIdx + to, farEdge);
-          }
-          break;
-        }
         case 'fork':
           this.addForkZone(step.kind);
           break;
@@ -1932,6 +1904,7 @@ class TrackBuilder {
       segments: this.segments,
       length: this.segments.length * SEGMENT_LENGTH,
       finishIndex: this.finishIndex,
+      dividerIndex: this.dividerIndex,
     };
   }
 
@@ -1942,10 +1915,9 @@ class TrackBuilder {
    * than random scatter. Far background trees are left as placed.
    */
   /**
-   * Straight after a fork, a route starts quiet: for the first stretch the side facing the
-   * other road is kept clear (both roads are on screen side by side, so anything there
-   * would sit on or over the other road), and on the outer side only low props appear at
-   * first, with taller scenery fading in as you get into the new area.
+   * Straight after a fork the side facing the other road is kept clear (both roads are on
+   * screen side by side, so anything there would sit on or over the other road). The outer
+   * side carries on from the fork's own scenery, thickening up over ENTRY_RAMP.
    */
   private thinEntry(): void {
     if (!this.entrySide) return;
@@ -1954,7 +1926,7 @@ class TrackBuilder {
     for (let j = 0; j < count; j++) {
       const seg = this.segments[j];
       const t = j / ENTRY_RAMP;
-      const tallChance = smoothstep((t - 0.4) / 0.6);
+      const tallChance = 0.5 + 0.5 * t;
       seg.sprites = seg.sprites.filter((sp, k) => {
         if (Math.sign(sp.offset) === inner && j < ENTRY_INNER_CLEAR) return false;
         if (LOW_PROPS.has(sp.kind)) return true;
@@ -2012,6 +1984,16 @@ class TrackBuilder {
       }
       const gapScale = roadDifficulty(this.routeId) > 0 ? HARD_ROAD_PICKUP_GAP : 1;
       i += len + Math.floor((PICKUP_GAP_MIN + r(7) * (PICKUP_GAP_MAX - PICKUP_GAP_MIN)) * gapScale);
+    }
+
+    // Into each road of the fork: plain notes for the easy one, double notes and a vinyl for the hard one
+    const forkFrom = this.segments.findIndex((seg) => seg.fork >= FORK_NOTES_FROM);
+    if (forkFrom < 0) return;
+    for (let idx = forkFrom; idx < n; idx += FORK_NOTE_SPACING) {
+      const x = FORK_SEPARATION * this.segments[idx].fork;
+      const last = idx + FORK_NOTE_SPACING >= n;
+      const id = routeNo * 1_000_000 + 500_000 + idx * 2;
+      this.segments[idx].pickups.push({ id, kind: 'note', x: -x }, { id: id + 1, kind: last ? 'vinyl' : 'doubleNote', x });
     }
   }
 
@@ -2239,6 +2221,8 @@ export function buildTrack(course: CourseLayout = { routes: COURSE }): Track {
 
   const routes = {} as Record<RouteId, Route>;
   for (const id of ALL_ROUTES) {
+    const kids = ROUTE_TREE[id];
+    if (kids) builders[id].paintForkVerges(builders[kids.left].entryGround(), builders[kids.right].entryGround());
     routes[id] = builders[id].build();
     // Mark the entry gate of every post-fork stage with a checkpoint hologram
     if (id !== 'trunk') {
