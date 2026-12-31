@@ -351,6 +351,38 @@ body {
   -webkit-user-select: none;
 }
 
+/* COURSE SELECT: pixel-art arcade course selector (courseSelectScreen.ts) */
+.course-select-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  overflow: hidden;
+  background: transparent;
+}
+
+.course-select-overlay[hidden] {
+  display: none;
+}
+
+.course-dash {
+  position: relative;
+  z-index: 1;
+  width: calc(84 * var(--u));
+  aspect-ratio: 420 / 264;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.course-stage-hit {
+  position: absolute;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
 .car-stage-hit {
   position: absolute;
   touch-action: pan-y;

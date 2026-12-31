@@ -16,12 +16,13 @@ function carSegmentIndex(state: GameState): number {
  * it drove past as missed). Only while racing;
  * otherwise it just keeps up with the car.
  */
-export function collectPickups(state: GameState, track: Track): void {
+export function collectPickups(state: GameState, track: Track): { vinyls: number } {
   const carIdx = carSegmentIndex(state);
   if (state.phase !== 'racing') {
     state.pickupCheckedTo = carIdx + 1;
-    return;
+    return { vinyls: 0 };
   }
+  let vinyls = 0;
   for (let i = Math.max(0, state.pickupCheckedTo); i <= carIdx; i++) {
     const seg = segmentAt(track, state.routeId, i, state.forkChoice);
     if (!seg) break;
@@ -32,12 +33,14 @@ export function collectPickups(state: GameState, track: Track): void {
       if (Math.abs(state.playerX - p.x) <= PICKUP_REACH) {
         state.collected.add(p.id);
         collectPickup(state, p.kind);
+        if (p.kind === 'vinyl') vinyls += 1;
       } else {
         missPickup(state);
       }
     }
   }
   state.pickupCheckedTo = carIdx + 1;
+  return { vinyls };
 }
 
 /** The next pickup still to collect within `range` segments ahead of the car (for the autopilot) */

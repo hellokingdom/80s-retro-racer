@@ -12,6 +12,14 @@ import { buildPaintedCrashSpriteSet, type CrashSpriteSet } from './assets/ferrar
 import { buildSpriteAtlas } from './assets/sprites';
 import { startLoadingScreen } from './assets/loadingScreen';
 import { createCarSelectScreen, type CarSelectScreen } from './carSelectScreen';
+import { createCourseSelectScreen, type CourseSelectScreen } from './courseSelectScreen';
+import {
+  arcadeCourseKm,
+  courseById,
+  saveCourseRecord,
+  type ArcadeCourseDef,
+  type ArcadeCourseId,
+} from './engine/arcadeCourses';
 import { createGuide } from './guide';
 import {
   createMainMenuController,
@@ -42,13 +50,13 @@ import {
   DRIFT_GROOVE,
   DRIFT_LEVELS,
   DRIFT_MAX_ANGLE,
+  DRIFT_PROFILE,
   DRIFT_STRAIGHTEN_DROP,
   DRIFT_STRAIGHTEN_STEER,
   DRIFT_STRAIGHTEN_THROTTLE,
   driftCentrifugalMult,
   driftCurveMatch,
   driftLine,
-  driftProfile,
   driftTargetAngle,
   gripCentrifugal,
   gripSteerScale,
@@ -84,16 +92,31 @@ import {
 } from './engine/constants';
 import { computeAutopilot } from './engine/autopilot';
 import { HYPER_TIER, resetScore, scoreDrift, tierMultiplier, updateScore } from './engine/score';
-import { PAR_TRACE_STEP, parDelta, parFor, parResult, type TrackPar } from './engine/par';
 import {
+  checkpointBudget,
+  courseCompletionRatio,
+  finishRoutesOf,
+  PAR_TRACE_STEP,
+  parDelta,
+  parFor,
+  parResult,
+  type TrackPar,
+} from './engine/par';
+import {
+  cancelQueuedRouteCallout,
   playApexClipSfx,
   playBeatLineSfx,
+  playCheckpointExtend,
+  playCountdownTick,
+  playEngineCut,
   playNearMissSfx,
   playPerfectBoostSfx,
   playPickupSfx,
   playRouteCallout,
   playSkidSwapBackfire,
   playTierUpSfx,
+  playTimeOver,
+  playTimeRescue,
   playVocalCallout,
   preloadRouteVocals,
   preloadVocals,
@@ -112,7 +135,7 @@ import { bindTouchControls, setUpFullscreen, setUpControlsToggle } from './touch
 import { PadUi } from './padUi';
 import { MusicSelect } from './spotify/musicSelect';
 import { SpotifyNowPlaying } from './spotify/nowPlaying';
-import { BIOME_LIGHTING, choicesTo, FINISH_ROUTES, forkOffset, isOffRoad, nextRouteId } from './engine/route';
+import { BIOME_LIGHTING, choicesTo, forkOffset, isOffRoad, nextRouteId, ROUTE_NAMES } from './engine/route';
 import { checkDriftNearMiss, checkTrafficCollisions, computeCrashPose, computeSlipstream, updateCrash } from './engine/collision';
 import { resetRoadBeats, updateRoadBeats } from './engine/roadBeats';
 import type { Impact } from './engine/collision';
@@ -123,8 +146,31 @@ import { renderFrame } from './engine/renderer';
 import { PixiContext } from './engine/pixiContext';
 import { courseKm, generateCourse } from './engine/courseGen';
 import { routeMapFor } from './engine/routeMap';
-import { buildDemoTrack, buildTrack, setParFinish } from './engine/track';
-import type { DriftStyle, GameState, InputState, RouteId, SpriteAtlas, Track } from './types';
+import { buildArcadeCourseTrack, buildDemoTrack, buildTrack, setParFinish } from './engine/track';
+import type { GameState, InputState, RouteId, SpriteAtlas, TimerMode, Track } from './types';
+
+/** Max micro-time rescue seconds earnable per stage from vinyls & perfect beat boosts */
+const STAGE_RESCUE_CAP = 4.0;
+const VINYL_TIME_RESCUE = 0.5;
+const PERFECT_BEAT_TIME_RESCUE = 1.0;
+
+function awardTimeRescue(state: GameState, rawSeconds: number, label: string): void {
+  if (
+    state.timerMode !== 'arcade' ||
+    state.autopilot ||
+    state.phase !== 'racing' ||
+    state.timeRemaining <= 0
+  ) {
+    return;
+  }
+  const room = Math.max(0, STAGE_RESCUE_CAP - state.stageRescueEarned);
+  const gain = Math.min(rawSeconds, room);
+  if (gain <= 0.01) return;
+  state.timeRemaining += gain;
+  state.stageRescueEarned += gain;
+  state.timeBonusAge = 0;
+  state.timeBonusText = label;
+}
 
 async function bootstrap(): Promise<void> {
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
@@ -269,8 +315,8 @@ async function bootstrap(): Promise<void> {
   await loading.finish();
   let track = defaultTrack;
 
-  const savedDriftStyle: DriftStyle =
-    localStorage.getItem('beatRacer.driftStyle') === 'classic' ? 'classic' : 'outrun';
+  const savedTimerMode: TimerMode =
+    localStorage.getItem('beatRacer.timerMode') === 'free' ? 'free' : 'arcade';
   let performanceMode = localStorage.getItem('beatRacer.perfMode') === '1';
   const CAMERA_MODES = ['low', 'med', 'high'] as const;
   const savedCamera = localStorage.getItem('beatRacer.camera');
@@ -286,7 +332,6 @@ async function bootstrap(): Promise<void> {
     lateralVelocity: 0,
     speed: 0,
     steerAmount: 0,
-    driftStyle: savedDriftStyle,
     driftDir: 0,
     driftAngle: 0,
     driftByBrake: false,
@@ -354,8 +399,20 @@ async function bootstrap(): Promise<void> {
     skyProgress: 0,
     fps: 60,
     phase: 'countdown',
+    gameMode: 'outrun',
+    activeCourseId: null,
+    nextCheckpointIdx: 0,
+    newBestRecord: false,
     phaseTime: 0,
     raceTime: 0,
+    timerMode: savedTimerMode,
+    timeRemaining: checkpointBudget(track, 'trunk').extension,
+    stageRescueEarned: 0,
+    timeBonusAge: 99,
+    timeBonusText: '',
+    checkpointBanner: null,
+    timeoutStopped: false,
+    timeoutCompletion: 0,
     parResult: null,
     parSplit: null,
     parSplitAge: 99,
@@ -422,6 +479,7 @@ async function bootstrap(): Promise<void> {
   let lastCountdownSpoken = 0;
   let launchCalloutDone = false;
   let forkWarnedRoute: RouteId | null = null;
+  let lowTimeSpoken = false;
 
   /** True while the Sonic-esque song title card is still covering the grid before the car slide-in reveal */
   const isTitleCardHolding = (): boolean =>
@@ -491,18 +549,25 @@ async function bootstrap(): Promise<void> {
     spotify.expect(picked);
 
     const resolvedBpm = features?.bpm ?? musicSelect.bpmOf(picked.id);
-    // Build this song's course: as long as the song, shaped by its tempo and mood
-    const course = generateCourse({
-      id: picked.id,
-      durationMs: picked.durationMs,
-      bpm: resolvedBpm,
-      energy: features?.energy ?? null,
-      danceability: features?.danceability ?? null,
-      valence: features?.valence ?? null,
-    });
-    track = buildTrack(course);
-    // PAR is the song: each finish goes where a very good run is when the song ends
-    computePar(track, state, sprites, course.raceSeconds);
+    if (state.gameMode === 'courses' && state.activeCourseId) {
+      // Keep the selected curated Arcade Course and race it to the chosen Spotify song!
+      const def = courseById(state.activeCourseId);
+      track = getArcadeCourseTrack(def);
+      if (!track.par) computePar(track, state, sprites, null);
+    } else {
+      // OutRun mode: build a branching song course shaped by the track's tempo and mood
+      const course = generateCourse({
+        id: picked.id,
+        durationMs: picked.durationMs,
+        bpm: resolvedBpm,
+        energy: features?.energy ?? null,
+        danceability: features?.danceability ?? null,
+        valence: features?.valence ?? null,
+      });
+      track = buildTrack(course);
+      // PAR is the song: each finish goes where a very good run is when the song ends
+      computePar(track, state, sprites, course.raceSeconds);
+    }
     // The beat clock can use the song's BPM straight away
     tempoTrackId = picked.id;
     clock.setSong(resolvedBpm);
@@ -607,6 +672,24 @@ async function bootstrap(): Promise<void> {
 
   /** Race the built-in Pacific Mile soundtrack immediately with the Sonic title card intro */
   const raceWithoutSong = (): void => {
+    if (state.gameMode === 'courses' && state.activeCourseId) {
+      const def = courseById(state.activeCourseId);
+      track = getArcadeCourseTrack(def);
+      tempoTrackId = localMusic.id;
+      clock.setSong(localMusic.bpm);
+      localMusic.start();
+      state.titleCard = {
+        age: 0,
+        title: def.name,
+        artist: `${def.subtitle} · ${localMusic.title}`,
+        cover: localMusic.cover,
+        coverUrl: null,
+        bpm: localMusic.bpm,
+        km: arcadeCourseKm(def),
+        swapped: false,
+      };
+      return;
+    }
     const songTrack = builtInSongTrack();
     if (track !== songTrack) {
       track = songTrack;
@@ -686,7 +769,7 @@ async function bootstrap(): Promise<void> {
   window.addEventListener('pointerdown', (event) => {
     if (
       (event.target as Element | null)?.closest(
-        'button, a, input, .options-overlay, .car-select-overlay, .guide',
+        'button, a, input, .options-overlay, .car-select-overlay, .course-select-overlay, .guide',
       )
     )
       return;
@@ -702,6 +785,18 @@ async function bootstrap(): Promise<void> {
   let optionsScreen: OptionsScreen | null = null;
   let carSelectScreen: CarSelectScreen | null = null;
   let carSelectReturnPhase: GameState['phase'] | null = null;
+  let courseSelectScreen: CourseSelectScreen | null = null;
+  const arcadeCourseTrackCache = new Map<ArcadeCourseId, Track>();
+  const getArcadeCourseTrack = (course: ArcadeCourseDef): Track => {
+    let cached = arcadeCourseTrackCache.get(course.id);
+    if (!cached) {
+      cached = buildArcadeCourseTrack(course);
+      computePar(cached, state, sprites, null);
+      arcadeCourseTrackCache.set(course.id, cached);
+    }
+    return cached;
+  };
+  let savedCourseId = localStorage.getItem('beatRacer.lastCourse') ?? 'miamiSunrise';
   const controlsToggle = setUpControlsToggle(
     touchRoot,
     document.getElementById('touch-toggle'),
@@ -772,6 +867,7 @@ async function bootstrap(): Promise<void> {
   const openMainMenu = (): void => {
     optionsScreen?.hide();
     carSelectScreen?.hide();
+    courseSelectScreen?.hide();
     connectScreen?.hide();
     guide?.hide();
     localMusic.stop();
@@ -782,6 +878,51 @@ async function bootstrap(): Promise<void> {
     state.launchAge = 99;
     state.menuIndex = menuController.index;
     state.phase = 'menu';
+  };
+
+  const openCourseSelect = (): void => {
+    if (!courseSelectScreen) return;
+    canvas.style.cursor = '';
+    optionsScreen?.hide();
+    carSelectScreen?.hide();
+    connectScreen?.hide();
+    guide?.hide();
+    localMusic.stop();
+    silenceCarAudio();
+    state.titleCard = null;
+    state.startScreen = null;
+    state.gameMode = 'courses';
+    resetToGrid(state);
+    state.phase = 'courseSelect';
+    courseSelectScreen.setCourseId(savedCourseId);
+    courseSelectScreen.show();
+  };
+
+  const launchArcadeCourse = (course: ArcadeCourseDef): void => {
+    courseSelectScreen?.hide();
+    savedCourseId = course.id;
+    localStorage.setItem('beatRacer.lastCourse', course.id);
+    state.gameMode = 'courses';
+    state.activeCourseId = course.id;
+    track = getArcadeCourseTrack(course);
+    if (spotifyEnabled) {
+      openStartScreen(false);
+      return;
+    }
+    // Built-in soundtrack: jump straight into the Sonic title card & grid burnout for this course!
+    localMusic.start();
+    tempoTrackId = localMusic.id;
+    clock.setSong(localMusic.bpm);
+    state.titleCard = {
+      age: 0,
+      title: course.name,
+      artist: `${course.subtitle} · ${localMusic.title}`,
+      cover: localMusic.cover,
+      coverUrl: null,
+      bpm: localMusic.bpm,
+      km: arcadeCourseKm(course),
+      swapped: false,
+    };
   };
 
   const closeOptions = (): void => {
@@ -813,6 +954,7 @@ async function bootstrap(): Promise<void> {
     if (!optionsScreen) return;
     canvas.style.cursor = '';
     carSelectScreen?.hide();
+    courseSelectScreen?.hide();
     connectScreen?.hide();
     guide?.hide();
     optionsReturnPhase = fromRace && state.phase !== 'options' ? state.phase : 'menu';
@@ -825,6 +967,7 @@ async function bootstrap(): Promise<void> {
     if (!carSelectScreen) return;
     canvas.style.cursor = '';
     optionsScreen?.hide();
+    courseSelectScreen?.hide();
     connectScreen?.hide();
     guide?.hide();
     carSelectReturnPhase = fromRace && state.phase !== 'carSelect' ? state.phase : 'menu';
@@ -847,8 +990,13 @@ async function bootstrap(): Promise<void> {
   const menuController: MainMenuController = createMainMenuController({
     onSelect: (action) => {
       canvas.style.cursor = '';
-      if (action === 'start') {
+      if (action === 'outrun') {
+        state.gameMode = 'outrun';
+        state.activeCourseId = null;
+        if (track.arcadeCourse) track = defaultTrack;
         proceedAfterPreRaceMenus(true);
+      } else if (action === 'courses') {
+        openCourseSelect();
       } else if (action === 'options') {
         openOptions(false);
       } else if (action === 'carSelect') {
@@ -857,6 +1005,15 @@ async function bootstrap(): Promise<void> {
     },
     isSfxEnabled: () => sfxEnabled,
   });
+
+  courseSelectScreen = bezel
+    ? createCourseSelectScreen(bezel, savedCourseId, {
+        getBackdrop: (id) => sprites.backdrops[id],
+        onConfirm: (course) => launchArcadeCourse(course),
+        onBack: () => openMainMenu(),
+        isSfxEnabled: () => sfxEnabled,
+      })
+    : null;
 
   carSelectScreen = bezel
     ? createCarSelectScreen(bezel, activePaint.id, {
@@ -948,14 +1105,14 @@ async function bootstrap(): Promise<void> {
             },
           },
           {
-            id: 'driftStyle',
-            label: 'DRIFT STYLE',
-            onLabel: 'OUTRUN',
-            offLabel: 'CLASSIC',
-            get: () => state.driftStyle === 'outrun',
+            id: 'timerMode',
+            label: 'CHECKPOINT TIMER',
+            onLabel: 'ARCADE',
+            offLabel: 'FREE RUN',
+            get: () => state.timerMode === 'arcade',
             set: (on) => {
-              state.driftStyle = on ? 'outrun' : 'classic';
-              localStorage.setItem('beatRacer.driftStyle', state.driftStyle);
+              state.timerMode = on ? 'arcade' : 'free';
+              localStorage.setItem('beatRacer.timerMode', state.timerMode);
             },
           },
           {
@@ -1151,6 +1308,10 @@ async function bootstrap(): Promise<void> {
         menuController.confirm();
         return;
       }
+      if (state.phase === 'courseSelect') {
+        courseSelectScreen?.confirm();
+        return;
+      }
       if (state.startScreen) {
         void startRace();
         return;
@@ -1172,6 +1333,15 @@ async function bootstrap(): Promise<void> {
         return;
       }
       if (state.phase === 'finished') state.runCount += 1;
+      if (state.phase === 'timeout' && !state.timeoutStopped) return;
+      if (state.gameMode === 'courses' && state.activeCourseId) {
+        resetToGrid(state);
+        state.traffic = spawnTraffic(track);
+        state.phase = 'countdown';
+        state.phaseTime = -INTRO_BURNOUT_SECONDS;
+        if (!spotifyEnabled) localMusic.start();
+        return;
+      }
       toGrid(spotifyEnabled);
     },
     onMenu: (direction) => {
@@ -1179,6 +1349,11 @@ async function bootstrap(): Promise<void> {
         if (direction === 'up' || direction === 'left') menuController.move(-1);
         else menuController.move(1);
         state.menuIndex = menuController.index;
+        return;
+      }
+      if (state.phase === 'courseSelect') {
+        if (direction === 'left' || direction === 'up') courseSelectScreen?.move(-1);
+        else courseSelectScreen?.move(1);
         return;
       }
       if (state.phase === 'options') {
@@ -1205,6 +1380,7 @@ async function bootstrap(): Promise<void> {
         return;
       }
       if (state.phase === 'menu') menuController.confirm();
+      else if (state.phase === 'courseSelect') courseSelectScreen?.confirm();
       else if (state.phase === 'options') optionsScreen?.toggleSelected();
       else if (state.phase === 'carSelect') carSelectScreen?.confirm();
       else if (state.phase === 'select') void confirmMusic();
@@ -1217,10 +1393,17 @@ async function bootstrap(): Promise<void> {
         return;
       }
       guide?.hide();
-      if (state.phase === 'options') optionsScreen?.back();
+      if (state.phase === 'courseSelect') courseSelectScreen?.back();
+      else if (state.phase === 'options') optionsScreen?.back();
       else if (state.phase === 'carSelect') carSelectScreen?.back();
       else if (state.phase === 'connect') skipConnect();
-      else if (state.phase === 'select') raceWithoutSong();
+      else if (state.phase === 'select') {
+        if (state.gameMode === 'courses') openCourseSelect();
+        else raceWithoutSong();
+      } else if (state.phase === 'finished' || (state.phase === 'timeout' && state.timeoutStopped)) {
+        if (state.gameMode === 'courses') openCourseSelect();
+        else openMainMenu();
+      }
     },
   });
 
@@ -1260,6 +1443,7 @@ async function bootstrap(): Promise<void> {
       q.manual ||
       document.hidden ||
       state.phase === 'menu' ||
+      state.phase === 'courseSelect' ||
       state.phase === 'connect' ||
       state.phase === 'options' ||
       state.phase === 'carSelect'
@@ -1312,12 +1496,13 @@ async function bootstrap(): Promise<void> {
     padUi?.force(state.phase === 'connect', document.querySelector<HTMLElement>('.connect-primary:not(:disabled)'));
     input.pollGamepads(
       state.phase === 'menu' ||
+        state.phase === 'courseSelect' ||
         state.phase === 'select' ||
         state.phase === 'options' ||
         state.phase === 'carSelect' ||
         state.startScreen !== null ||
         isTitleCardHolding(),
-      state.phase === 'finished',
+      state.phase === 'finished' || (state.phase === 'timeout' && state.timeoutStopped),
       padUi?.active ?? false,
     );
 
@@ -1330,6 +1515,7 @@ async function bootstrap(): Promise<void> {
     if (
       state.autopilot &&
       state.phase !== 'menu' &&
+      state.phase !== 'courseSelect' &&
       state.phase !== 'select' &&
       state.phase !== 'connect' &&
       state.phase !== 'options' &&
@@ -1340,7 +1526,10 @@ async function bootstrap(): Promise<void> {
     }
 
     // Any course raced without a par yet (the hand-made one): the par driver times it on the grid
-    if (state.phase === 'countdown' && !track.par) computePar(track, state, sprites, null);
+    if (state.phase === 'countdown' && !track.par) {
+      computePar(track, state, sprites, null);
+      state.timeRemaining = checkpointBudget(track, 'trunk').extension;
+    }
 
     while (accumulator >= FIXED_DT) {
       const prevPhase = state.phase;
@@ -1350,11 +1539,19 @@ async function bootstrap(): Promise<void> {
       const prevPerfectStreak = state.perfectStreak;
       const prevBoostTimer = state.boostTimer;
       const prevCrash = state.crash;
+      const prevTimeRemaining = state.timeRemaining;
+      const prevTimeoutStopped = state.timeoutStopped;
+      const prevRescueEarned = state.stageRescueEarned;
+      const prevCheckpointBanner = state.checkpointBanner;
       stepSimulation(state, track, input.state, sprites, FIXED_DT);
       if (state.phase !== 'countdown') lastCountdownSpoken = 0;
       if (state.phase !== 'racing') {
         launchCalloutDone = false;
         forkWarnedRoute = null;
+        lowTimeSpoken = false;
+        cancelQueuedRouteCallout();
+      } else if (state.timeRemaining > 12) {
+        lowTimeSpoken = false;
       }
       if (sfxEnabled) {
         // 3 - 2 - 1 countdown voice synced to the on-screen digits (after burnout arrival)
@@ -1373,13 +1570,48 @@ async function bootstrap(): Promise<void> {
         if (prevPhase === 'countdown' && state.phase === 'racing') {
           playVocalCallout(['count_go'], 'force');
         }
+        // Arcade countdown urgency ticks during the final 10 seconds + low-time vocal warning
+        if (
+          state.phase === 'racing' &&
+          !state.autopilot &&
+          state.timerMode === 'arcade' &&
+          state.timeRemaining > 0 &&
+          state.timeRemaining <= 10
+        ) {
+          if (!lowTimeSpoken && prevTimeRemaining > 10) {
+            lowTimeSpoken = true;
+            playVocalCallout(['time_low'], 'priority');
+          }
+          if (Math.ceil(prevTimeRemaining) > Math.ceil(state.timeRemaining)) {
+            playCountdownTick(Math.ceil(state.timeRemaining));
+          }
+        }
+        // Engine power-down cut + "Time's up!" callout when countdown hits 0.0 (grace coast begins)
+        if (prevPhase === 'racing' && state.phase === 'timeout') {
+          playEngineCut();
+          playVocalCallout(['time_up'], 'force');
+        }
+        // Time Over sting + "Game over!" callout once the coasting car rolls to a halt
+        if (state.phase === 'timeout' && !prevTimeoutStopped && state.timeoutStopped) {
+          playTimeOver();
+          playVocalCallout(['time_over'], 'force');
+        }
+        // Micro-time rescue chime + "Extra time!" vocal on Perfect Beat Boost (+1.0s)
+        const rescuedOnBeat =
+          state.stageRescueEarned > prevRescueEarned + 0.01 && state.timeBonusText.includes('BEAT');
+        if (state.stageRescueEarned > prevRescueEarned + 0.01) {
+          playTimeRescue(rescuedOnBeat);
+          if (rescuedOnBeat) {
+            playVocalCallout(['extra_time'], 'priority');
+          }
+        }
         // Launch hype line right as you pull away off the line
         if (state.phase === 'racing' && !launchCalloutDone && state.raceTime >= 1.05 && state.speed > 400) {
           launchCalloutDone = true;
           playVocalCallout(['hit_the_gas'], 'priority');
         }
-        // Finish celebration crossing the checkered line
-        if (prevPhase === 'racing' && state.phase === 'finished') {
+        // Finish celebration crossing the checkered line (including miracle coast finishes!)
+        if ((prevPhase === 'racing' || prevPhase === 'timeout') && state.phase === 'finished') {
           playVocalCallout(['finish_drive', 'checkered_flag'], 'force');
         }
         // Crash callout
@@ -1398,8 +1630,19 @@ async function bootstrap(): Promise<void> {
             playVocalCallout(['fork_ahead'], 'priority');
           }
         }
-        // Destination shoutout the moment you lock into a chosen fork branch
-        if (state.phase === 'racing' && state.routeId !== prevRouteId) {
+        // Checkpoint fanfare + vocal ("Checkpoint!" / "Just in time!"), then staggered route shoutout
+        const hitCheckpoint = Boolean(state.checkpointBanner && state.checkpointBanner !== prevCheckpointBanner);
+        if (hitCheckpoint && state.checkpointBanner) {
+          lowTimeSpoken = false;
+          playCheckpointExtend(state.checkpointBanner.miracle);
+          playVocalCallout(
+            [state.checkpointBanner.miracle ? 'miracle_save' : 'checkpoint'],
+            'force',
+          );
+          if (state.phase === 'racing' && state.routeId !== prevRouteId) {
+            playRouteCallout(state.routeId, state.checkpointBanner.miracle ? 2950 : 1150);
+          }
+        } else if (state.phase === 'racing' && state.routeId !== prevRouteId) {
           playRouteCallout(state.routeId);
         }
         if (state.pickupCount > prevPickups) {
@@ -1461,10 +1704,12 @@ async function bootstrap(): Promise<void> {
         if (state.apexClipAge === 0) {
           playApexClipSfx();
         }
-        // On-beat PERFECT BOOST chord stab + hype
+        // On-beat PERFECT BOOST chord stab + hype (skip duplicate vocal if "Extra time!" just fired)
         if (state.perfectBoostAge === 0) {
           playPerfectBoostSfx();
-          playVocalCallout(['perfect_boost', 'on_beat_turbo'], 'priority');
+          if (!rescuedOnBeat) {
+            playVocalCallout(['perfect_boost', 'on_beat_turbo'], 'priority');
+          }
         }
         // Big drift exit turbo (SUPER / ULTRA drift levels)
         if (state.phase === 'racing' && state.boostTimer > prevBoostTimer + 0.1 && state.perfectBoostAge > 0.05) {
@@ -1482,14 +1727,18 @@ async function bootstrap(): Promise<void> {
     {
       const route = track.routes[state.routeId];
       const seg = route.segments[Math.floor(state.position / SEGMENT_LENGTH) % route.segments.length];
-      const inRace = state.phase === 'countdown' || state.phase === 'racing' || state.phase === 'finished';
+      const inRace =
+        state.phase === 'countdown' ||
+        state.phase === 'racing' ||
+        state.phase === 'finished' ||
+        (state.phase === 'timeout' && !state.timeoutStopped);
       const gridHold = Boolean(state.startScreen) || isTitleCardHolding();
       const burnout = introBurnoutPose(state.phase, state.phaseTime, gridHold);
       const countdownRevBlip =
         state.phase === 'countdown' && !gridHold && state.phaseTime >= 0 && (state.phaseTime % 1) < 0.24;
       const launchScreech = state.phase === 'racing' && state.raceTime < 0.55;
       const throttle =
-        state.phase === 'finished'
+        state.phase === 'finished' || state.phase === 'timeout'
           ? 0
           : burnout.active
             ? 0.92
@@ -1675,8 +1924,9 @@ function computePar(track: Track, template: GameState, sprites: SpriteAtlas, rac
   const songCourse = raceSeconds !== null;
   // On a song course the par driver mustn't stop at the provisional finish lines
   const provisional = new Map<RouteId, number | undefined>();
+  const finishes = finishRoutesOf(track);
   if (songCourse) {
-    for (const id of FINISH_ROUTES) {
+    for (const id of finishes) {
       provisional.set(id, track.routes[id].finishIndex);
       track.routes[id].finishIndex = undefined;
     }
@@ -1685,7 +1935,7 @@ function computePar(track: Track, template: GameState, sprites: SpriteAtlas, rac
   const steps = Math.ceil(limit / FIXED_DT);
   const sampleEvery = Math.round(PAR_TRACE_STEP / FIXED_DT);
 
-  for (const finish of FINISH_ROUTES) {
+  for (const finish of finishes) {
     // Fork choices to this finish, as the autopilot reads them (bit n = right at fork n)
     const runCount = choicesTo(track, finish).reduce((bits, c, depth) => bits | ((c === 'right' ? 1 : 0) << depth), 0);
     const sim: GameState = {
@@ -1799,6 +2049,14 @@ function resetToGrid(state: GameState, headless = false): void {
   state.phase = 'countdown';
   state.phaseTime = headless ? 0 : -INTRO_BURNOUT_SECONDS;
   state.raceTime = 0;
+  state.nextCheckpointIdx = 0;
+  state.newBestRecord = false;
+  state.stageRescueEarned = 0;
+  state.timeBonusAge = 99;
+  state.timeBonusText = '';
+  state.checkpointBanner = null;
+  state.timeoutStopped = false;
+  state.timeoutCompletion = 0;
   state.parResult = null;
   state.parSplit = null;
   state.parSplitAge = 99;
@@ -1815,19 +2073,24 @@ function resetToGrid(state: GameState, headless = false): void {
  * Downtown/Causeway plunge into rainy electric midnight. Smoothly eases both up and down!
  */
 function updateSky(state: GameState, track: Track, dt: number): void {
+  const arcadeArc = track.arcadeCourse?.lightingArc;
   if (
     state.phase === 'menu' ||
+    state.phase === 'courseSelect' ||
     state.phase === 'options' ||
     state.phase === 'carSelect' ||
     state.phase === 'connect' ||
-    state.phase === 'select' ||
-    state.phase === 'countdown'
+    state.phase === 'select'
   ) {
     state.skyProgress = 0;
     return;
   }
+  if (state.phase === 'countdown') {
+    state.skyProgress = arcadeArc ? arcadeArc[0] : 0;
+    return;
+  }
   const route = track.routes[state.routeId];
-  const [startLight, endLight] = BIOME_LIGHTING[state.routeId];
+  const [startLight, endLight] = arcadeArc ?? BIOME_LIGHTING[state.routeId];
   if (state.phase === 'finished') {
     state.skyProgress += (endLight - state.skyProgress) * Math.min(1, dt * 1.2);
     return;
@@ -1888,13 +2151,36 @@ function stepSimulation(
   state.apexCooldown = Math.max(0, state.apexCooldown - dt);
   state.perfectBoostAge += dt;
   state.driftCalloutAge += dt;
+  state.timeBonusAge += dt;
+  if (state.checkpointBanner) {
+    state.checkpointBanner.age += dt;
+    if (state.checkpointBanner.age > 3.1) state.checkpointBanner = null;
+  }
 
-  // --- 0. Race flow: grid countdown -> racing -> finished -> back to the grid ---
+  // --- 0. Race flow: grid countdown -> racing -> finished/timeout -> back to the grid ---
+  if (state.phase === 'countdown' && !headless) {
+    state.timeRemaining = checkpointBudget(track, 'trunk').extension;
+  }
   if (state.phase === 'countdown' && state.phaseTime >= COUNTDOWN_SECONDS) {
     state.phase = 'racing';
     state.phaseTime = 0;
+    if (!headless) {
+      state.timeRemaining = checkpointBudget(track, 'trunk').extension;
+      state.stageRescueEarned = 0;
+      state.timeoutStopped = false;
+      state.timeoutCompletion = 0;
+    }
   } else if (state.phase === 'racing') {
     state.raceTime += dt;
+    if (!headless && !state.autopilot && state.timerMode === 'arcade') {
+      state.timeRemaining = Math.max(0, state.timeRemaining - dt);
+      if (state.timeRemaining <= 0) {
+        state.phase = 'timeout';
+        state.phaseTime = 0;
+        state.boostTimer = 0;
+        state.timeoutStopped = false;
+      }
+    }
   } else if (state.phase === 'finished' && state.autopilot && state.phaseTime >= FINISH_HOLD_SECONDS) {
     state.runCount += 1;
     resetToGrid(state);
@@ -1953,17 +2239,16 @@ function stepSimulation(
 
   state.isBraking = wantsBrake && state.speed > 200;
 
-  // Smooth steering ramp for responsive, non-twitchy handling
-  // Catch a slide promptly on release or reversal; ease full-lock taps at racing speed.
+  // Crisp steering ramp for agile, connected handling across sweeping high-speed bends
   const steerLerpRate = rawSteer === 0 || rawSteer * state.steerAmount < 0
-    ? 22
-    : 19 - 5 * Math.min(speedRatio, 1);
+    ? 26
+    : 22 - 3 * Math.min(speedRatio, 1);
   state.steerAmount += (rawSteer - state.steerAmount) * Math.min(1, dt * steerLerpRate);
   if (Math.abs(state.steerAmount) < 0.01 && rawSteer === 0) {
     state.steerAmount = 0;
   }
 
-  // --- 2. Drift State Machine ---
+  // --- 2. OutRun 2 Drift State Machine ---
   // Stick freely controls the line inside a skid without cancelling it.
   // Tapping brake + back on gas either swaps skid direction (with opposite stick) or breaks out straight!
   const canDrift = !offRoad && speedRatio >= DRIFT_MIN_SPEED_RATIO && !crashed;
@@ -1974,9 +2259,7 @@ function stepSimulation(
   state.brakeWasHeld = wantsBrake;
   const brakeTap = state.brakeTapAge < DRIFT_BRAKE_TAP_WINDOW;
 
-  const style = state.driftStyle;
-  const profile = driftProfile(style);
-  const outrunStyle = style === 'outrun';
+  const profile = DRIFT_PROFILE;
 
   if (state.driftDir === 0) {
     state.brakeExitArmed = false;
@@ -1999,10 +2282,8 @@ function stepSimulation(
       state.driftDepth = Math.max(state.driftDepth, 0.25);
       state.driftAngle = dir * Math.max(Math.abs(state.driftAngle), 0.36);
       state.visualYawVel = dir * 3.8;
-      if (outrunStyle) {
-        // Bleed entry steering velocity so kicking into a drift from the centre lane doesn't yank you off-line
-        state.lateralVelocity *= 0.35;
-      }
+      // Gently damp entry lateral momentum so kicking into a drift holds your lane without yanking off-line
+      state.lateralVelocity *= 0.45;
     }
   } else {
     state.driftAge += dt;
@@ -2133,6 +2414,9 @@ function stepSimulation(
                 state.driftChain >= 2 ? `PERFECT CHAIN X${state.driftChain}!` : 'PERFECT BOOST!';
               state.driftCalloutKind = 'perfectBoost';
               state.driftCalloutAge = 0;
+              if (!headless) {
+                awardTimeRescue(state, PERFECT_BEAT_TIME_RESCUE, '+1.0S BEAT!');
+              }
             } else if (state.driftChain >= 2) {
               state.driftCalloutText = `CHAIN X${state.driftChain} BOOST!`;
               state.driftCalloutKind = 'chain';
@@ -2150,7 +2434,7 @@ function stepSimulation(
         state.driftPeakThrottle = 0;
         state.driftCenterCoastTime = 0;
         state.brakeTapAge = 99;
-        if (throttleStraighten || (outrunStyle && tyreCatch)) {
+        if (throttleStraighten || tyreCatch) {
           // Crisp snap back straight: kill lingering sideways slide and pull the chassis squarely back to centre
           state.lateralVelocity *= throttleStraighten ? 0.22 : 0.45;
           state.driftAngle *= throttleStraighten ? 0.25 : 0.4;
@@ -2168,37 +2452,20 @@ function stepSimulation(
   const curveMatch = driftCurveMatch(currentSegment.curve, state.driftDir);
   if (state.driftDir !== 0) {
     const targetDriftAngle = state.driftDir * driftTargetAngle(intoDrift, state.driftDepth);
-    if (outrunStyle) {
-      const countering = intoDrift < -0.15;
-      const strongCounter = intoDrift < -0.45;
-      const depthRate = strongCounter
-        ? -(1.3 + Math.max(0, -intoDrift - 0.45) * 0.9)
-        : countering
-          ? -0.55
-          : 0.48 + Math.max(0, intoDrift) * 0.4 + curveMatch * 0.22;
-      state.driftDepth = clamp(state.driftDepth + depthRate * dt, 0, 1);
-      // Counter-steering briskly unwinds the Ferrari's nose back toward 0° so angle always matches tyre grip
-      const angleRate =
-        countering && Math.abs(targetDriftAngle) < Math.abs(state.driftAngle)
-          ? 7.5 + Math.max(0, -intoDrift - 0.2) * 4.5
-          : 7.5;
-      state.driftAngle += (targetDriftAngle - state.driftAngle) * Math.min(1, dt * angleRate);
-    } else {
-      // Classic carving mode: matching bend supports deeper angle while counter-steer unwinds gradually
-      const curveSupport = clamp((currentSegment.curve * state.driftDir - 0.6) / 2.2, 0, 1);
-      const strongCounter = intoDrift < -0.55;
-      const depthRate = strongCounter
-        ? -(0.85 + (1 - curveSupport) * 0.55)
-        : intoDrift >= -0.2
-          ? 0.48 + Math.max(0, intoDrift) * 0.4 + curveMatch * 0.22
-          : -0.3;
-      state.driftDepth = clamp(state.driftDepth + depthRate * dt, 0, 1);
-      const angleRate =
-        strongCounter && Math.abs(targetDriftAngle) < Math.abs(state.driftAngle)
-          ? 4.6 - curveSupport * 2.2
-          : 9.5;
-      state.driftAngle += (targetDriftAngle - state.driftAngle) * Math.min(1, dt * angleRate);
-    }
+    const countering = intoDrift < -0.15;
+    const strongCounter = intoDrift < -0.45;
+    const depthRate = strongCounter
+      ? -(1.3 + Math.max(0, -intoDrift - 0.45) * 0.9)
+      : countering
+        ? -0.55
+        : 0.48 + Math.max(0, intoDrift) * 0.4 + curveMatch * 0.22;
+    state.driftDepth = clamp(state.driftDepth + depthRate * dt, 0, 1);
+    // Counter-steering briskly unwinds the Ferrari's nose back toward 0° so angle always matches tyre grip
+    const angleRate =
+      countering && Math.abs(targetDriftAngle) < Math.abs(state.driftAngle)
+        ? 8.5 + Math.max(0, -intoDrift - 0.2) * 5.0
+        : 8.5;
+    state.driftAngle += (targetDriftAngle - state.driftAngle) * Math.min(1, dt * angleRate);
 
     // Reward real corner drifting & deep 42° sideways angles (curves charge up to 1.55x faster than straights!)
     const absSlip = Math.abs(state.driftAngle);
@@ -2244,6 +2511,7 @@ function stepSimulation(
 
   if (
     state.phase === 'countdown' ||
+    state.phase === 'courseSelect' ||
     state.phase === 'select' ||
     state.phase === 'connect' ||
     state.phase === 'menu' ||
@@ -2254,6 +2522,13 @@ function stepSimulation(
   } else if (state.phase === 'finished') {
     // Roll to a stop on the run-off
     state.speed = Math.max(0, state.speed - MAX_SPEED * 0.6 * dt);
+  } else if (state.phase === 'timeout') {
+    // Engine cut: OutRun grace coast (momentum can still carry you across a checkpoint or finish!)
+    if (state.timeoutStopped) {
+      state.speed = 0;
+    } else {
+      state.speed = Math.max(0, state.speed - MAX_SPEED * 0.62 * dt);
+    }
   } else if (crashed) {
     // updateCrash scrubs the speed off
   } else if (state.autopilot) {
@@ -2311,30 +2586,94 @@ function stepSimulation(
     state.routeId = next;
     // New road's centre line may be shifted sideways; keep the car where it is in the world
     state.playerX -= track.routes[state.routeId].segments[0].lateral;
-    // Through a fork: split time against the par driver
-    if (!headless && state.phase === 'racing') {
+    // Through a fork: split time against the par driver + OutRun checkpoint time extension
+    const coastingTimeout = state.phase === 'timeout' && !state.timeoutStopped;
+    if (!headless && (state.phase === 'racing' || coastingTimeout)) {
       state.parSplit = parDelta(track, state);
       state.parSplitAge = 0;
+      if (state.timerMode === 'arcade' && !state.autopilot) {
+        const miracle = coastingTimeout;
+        if (miracle) {
+          state.phase = 'racing';
+          state.phaseTime = 0;
+          state.timeoutStopped = false;
+        }
+        const { extension, cap } = checkpointBudget(track, next);
+        state.timeRemaining = Math.min(cap, state.timeRemaining + extension);
+        state.stageRescueEarned = 0;
+        state.checkpointBanner = {
+          age: 0,
+          stage: track.depth[next] + 1,
+          added: extension,
+          split: state.parSplit,
+          routeName: ROUTE_NAMES[next],
+          miracle,
+        };
+      }
+    }
+  }
+
+  // Mid-course checkpoint gates on linear Arcade Courses (Courses mode)
+  if (track.arcadeCourse && !headless) {
+    const cpSeg = track.arcadeCourse.checkpoints[state.nextCheckpointIdx];
+    const canCrossCp = state.phase === 'racing' || (state.phase === 'timeout' && !state.timeoutStopped);
+    if (canCrossCp && cpSeg !== undefined && state.position >= cpSeg * SEGMENT_LENGTH) {
+      state.nextCheckpointIdx += 1;
+      state.parSplit = parDelta(track, state);
+      state.parSplitAge = 0;
+      if (state.timerMode === 'arcade' && !state.autopilot) {
+        const miracle = state.phase === 'timeout';
+        if (miracle) {
+          state.phase = 'racing';
+          state.phaseTime = 0;
+          state.timeoutStopped = false;
+        }
+        const { extension, cap } = checkpointBudget(track, 'trunk', state.nextCheckpointIdx);
+        state.timeRemaining = Math.min(cap, state.timeRemaining + extension);
+        state.stageRescueEarned = 0;
+        state.checkpointBanner = {
+          age: 0,
+          stage: state.nextCheckpointIdx + 1,
+          added: extension,
+          split: state.parSplit,
+          routeName: track.arcadeCourse.stageNames[state.nextCheckpointIdx] ?? track.arcadeCourse.name,
+          miracle,
+        };
+      }
     }
   }
 
   updateSky(state, track, dt);
 
   const finishIndex = track.routes[state.routeId].finishIndex;
+  const canCrossFinish = state.phase === 'racing' || (state.phase === 'timeout' && !state.timeoutStopped);
   if (
-    state.phase === 'racing' &&
+    canCrossFinish &&
     finishIndex !== undefined &&
     state.position >= finishIndex * SEGMENT_LENGTH
   ) {
     state.phase = 'finished';
     state.phaseTime = 0;
     state.boostTimer = 0;
+    state.timeoutStopped = false;
     // Score the run against par: medal, and a bonus for every second under it
     const par = headless ? null : parFor(track, state);
     if (par !== null) {
       state.parResult = parResult(state.raceTime, par, tierMultiplier(state));
       state.score += state.parResult.bonus;
     }
+    if (!headless && !state.autopilot && track.arcadeCourse) {
+      state.newBestRecord = saveCourseRecord(
+        track.arcadeCourse.id as ArcadeCourseId,
+        state.raceTime,
+        state.parResult?.medal ?? null,
+      );
+    }
+  } else if (state.phase === 'timeout' && !state.timeoutStopped && state.speed <= 15) {
+    state.speed = 0;
+    state.timeoutStopped = true;
+    state.phaseTime = 0;
+    state.timeoutCompletion = courseCompletionRatio(track, state);
   }
 
   // --- 4. Lateral Steering, Drift Arc & Centrifugal Momentum ---
@@ -2342,24 +2681,20 @@ function stepSimulation(
 
   let targetLatVel: number;
   if (state.driftDir !== 0) {
-    const baseDriftLat = state.driftDir * driftLine(intoDrift, style) * STEER_SPEED * profile.steerMult * activeSpeedFactor;
-    if (outrunStyle) {
-      if (intoDrift >= 0) {
-        // Ease inward tuck over the first ~0.24s so initiating a drift holds your lane instead of yanking you off-line
-        const entryT = clamp(state.driftAge / 0.24, 0, 1);
-        const entryEase = 0.28 + 0.72 * (entryT * entryT * (3 - 2 * entryT));
-        targetLatVel = baseDriftLat * entryEase;
-      } else {
-        // While steeply rotated, counter-steering unwinds the nose first instead of crab-sliding against the tyres;
-        // outward movement opens up smoothly as the nose straightens toward 0°!
-        const straightness = clamp(1 - (Math.abs(state.driftAngle) - 0.25) / 0.75, 0.22, 1.0);
-        targetLatVel = baseDriftLat * straightness;
-      }
+    const baseDriftLat = state.driftDir * driftLine(intoDrift) * STEER_SPEED * profile.steerMult * activeSpeedFactor;
+    if (intoDrift >= 0) {
+      // Brief 0.14s ease-in prevents sudden entry yank while delivering immediate apex-tucking bite
+      const entryT = clamp(state.driftAge / 0.14, 0, 1);
+      const entryEase = 0.55 + 0.45 * (entryT * entryT * (3 - 2 * entryT));
+      targetLatVel = baseDriftLat * entryEase;
     } else {
-      targetLatVel = baseDriftLat;
+      // Counter-steering unwinds the nose first instead of crab-sliding against steeply rotated tyres,
+      // opening outward lateral control smoothly as the car straightens!
+      const straightness = clamp(1 - (Math.abs(state.driftAngle) - 0.28) / 0.72, 0.32, 1.0);
+      targetLatVel = baseDriftLat * straightness;
     }
   } else {
-    // Stiff high-speed grip handling on tighter bends makes kicking into a drift feel natural & rewarding
+    // Crisp high-speed grip through sweeping bends; tighter hairpins reward kicking into a drift
     targetLatVel =
       state.steerAmount * STEER_SPEED * gripSteerScale(activeSpeedFactor, currentSegment.curve) * activeSpeedFactor;
   }
@@ -2370,10 +2705,10 @@ function stepSimulation(
         activeSpeedFactor *
         currentSegment.curve *
         CENTRIFUGAL_FORCE *
-        driftCentrifugalMult(currentSegment.curve, state.driftDir, style)
+        driftCentrifugalMult(currentSegment.curve, state.driftDir)
       : gripCentrifugal(currentSegment.curve, activeSpeedFactor);
 
-  const responseRate = state.driftDir !== 0 ? 15 : 19;
+  const responseRate = state.driftDir !== 0 ? 20 : 24;
   // While crashed the car just slides where the impact threw it
   if (!crashed) {
     state.lateralVelocity += (targetLatVel - centrifugal - state.lateralVelocity) * Math.min(1, dt * responseRate);
@@ -2436,7 +2771,9 @@ function stepSimulation(
   }
 
   // --- 7. Traffic: drive it on, check hits, and reward mid-skid near-misses ---
-  if (state.phase === 'racing' || state.phase === 'finished') updateTraffic(state, track, dt);
+  if (state.phase === 'racing' || state.phase === 'finished' || state.phase === 'timeout') {
+    updateTraffic(state, track, dt);
+  }
   spawnImpactEffects(state, checkTrafficCollisions(state, track));
   updateCrashEffects(state);
   const nearMissSide = checkDriftNearMiss(state, track);
@@ -2506,7 +2843,15 @@ function stepSimulation(
   updateRoadBeats(state, track, dt);
 
   // --- 7b. Music pickups: fill the groove meter, which drives the boost tiers ---
-  collectPickups(state, track);
+  const { vinyls } = collectPickups(state, track);
+  if (!headless && vinyls > 0) {
+    const rescueSec = vinyls * VINYL_TIME_RESCUE;
+    awardTimeRescue(
+      state,
+      rescueSec,
+      vinyls > 1 ? `+${rescueSec.toFixed(1)}S VINYLS` : '+0.5S VINYL',
+    );
+  }
   updateScore(state, dt);
 
   // --- 8. Update Drift Smoke, Sparks, Off-Road Dust & Skid Marks ---

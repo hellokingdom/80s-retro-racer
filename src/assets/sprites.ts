@@ -11,6 +11,7 @@ import { loadColaTruckHighSpriteSet, loadColaTruckSpriteSet } from './colaTruckS
 import { loadPoliceHighSpriteSet, loadPoliceSpriteSet } from './policeSprite';
 import { loadSuperbikeHighSpriteSet, loadSuperbikeSpriteSet } from './superbikeSprite';
 import { loadSurfWagonHighSpriteSet, loadSurfWagonSpriteSet } from './surfWagonSprite';
+import { attachTrafficShadows } from './trafficShadow';
 import { loadFerrariHighSpriteSet, loadFerrariSpriteSet, sliceTrafficFerrariSpriteSet } from './ferrariSprite';
 import { loadFerrariCrashFlipSet, loadFerrariCrashRollSet } from './ferrariCrashSprite';
 import { loadMiamiHdSprites, MIAMI_PALM_MIRROR_PAIRS, mirrorSpriteCanvas } from './miamiSprites';
@@ -2084,6 +2085,25 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
   // Traffic reuses the same Ferrari sprite art (inner yaw angles), in other paints
   const trafficBase = sliceTrafficFerrariSpriteSet(car);
   const trafficBaseHigh = sliceTrafficFerrariSpriteSet(carHigh);
+  const trafficCars = buildPaintedCarSpriteSets(trafficBase, TRAFFIC_PAINTS);
+  const trafficCarsHigh = buildPaintedCarSpriteSets(trafficBaseHigh, TRAFFIC_PAINTS);
+  const trafficCarGreen = buildGreenPorscheSpriteSet();
+
+  // Pre-bake pixel-exact feathered contact shadows from each vehicle's actual wheel silhouette
+  // (shared across paint variants and packed onto the GPU sprite atlas pages alongside the cars)
+  attachTrafficShadows(trafficCars, 'car');
+  attachTrafficShadows(trafficCarsHigh, 'car');
+  attachTrafficShadows(trafficCampers, 'camper');
+  attachTrafficShadows(trafficCampersHigh, 'camper');
+  attachTrafficShadows(trafficTruck, 'truck');
+  attachTrafficShadows(trafficTruckHigh, 'truck');
+  attachTrafficShadows(trafficSuperbike, 'superbike');
+  attachTrafficShadows(trafficSuperbikeHigh, 'superbike');
+  attachTrafficShadows(trafficPolice, 'police');
+  attachTrafficShadows(trafficPoliceHigh, 'police');
+  attachTrafficShadows(trafficSurfWagon, 'surfWagon');
+  attachTrafficShadows(trafficSurfWagonHigh, 'surfWagon');
+  attachTrafficShadows(trafficCarGreen, 'car');
 
   const backdrops = buildAllBackdrops();
 
@@ -2098,8 +2118,8 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
     carHigh,
     carCrash,
     carCrashFlip,
-    trafficCars: buildPaintedCarSpriteSets(trafficBase, TRAFFIC_PAINTS),
-    trafficCarsHigh: buildPaintedCarSpriteSets(trafficBaseHigh, TRAFFIC_PAINTS),
+    trafficCars,
+    trafficCarsHigh,
     trafficCampers,
     trafficCampersHigh,
     trafficTruck,
@@ -2110,7 +2130,7 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
     trafficPoliceHigh,
     trafficSurfWagon,
     trafficSurfWagonHigh,
-    trafficCarGreen: buildGreenPorscheSpriteSet(),
+    trafficCarGreen,
     props,
     propVariants,
     propGlow,

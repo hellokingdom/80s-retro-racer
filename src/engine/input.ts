@@ -244,8 +244,11 @@ export class InputController {
         if (pressedNow(1)) this.callbacks.onBack?.();
         if (pressedNow(2)) this.callbacks.onMenuToggle?.();
       }
-      // A on the finish screen races again, like Enter
-      if (pressedNow(9) || (finished && pressedNow(0))) this.callbacks.onRestart?.();
+      // Hamburger / Menu button (Backbone / Xbox Menu / PS Options) returns to the Home Screen
+      if (pressedNow(9)) this.callbacks.onToggleMenu?.();
+      // On Finish / Time Over: A retries, B goes back (Courses or Home Screen)
+      if (finished && pressedNow(0)) this.callbacks.onRestart?.();
+      if (finished && pressedNow(1)) this.callbacks.onBack?.();
       // While racing: A toggles the map / track info drawer, B brings up Options
       if (!menu && !finished && pressedNow(0)) this.callbacks.onToggleMap?.();
       if (!menu && !finished && pressedNow(1)) this.callbacks.onToggleOptions?.();

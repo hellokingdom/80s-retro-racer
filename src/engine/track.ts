@@ -15,6 +15,7 @@ import { easeIn, easeInOut, easeOut } from './projection';
 import { ALL_ROUTES, FINISH_ROUTES, ROUTE_TREE, roadDifficulty } from './route';
 import { COURSE, START_LINE_SEGMENT } from './course';
 import type { CourseStep, ForkKind } from './course';
+import { expandArcadeActSteps, type ArcadeCourseDef } from './arcadeCourses';
 
 export type ZoneId =
   | 'oceanDrive'
@@ -477,6 +478,10 @@ class TrackBuilder {
 
   lastSegment(): RoadSegment | undefined {
     return this.segments[this.segments.length - 1];
+  }
+
+  length(): number {
+    return this.segments.length;
   }
 
   /** Adds a section whose hill delta lands exactly on `targetY`. */
@@ -2233,7 +2238,14 @@ export function buildTrack(course: CourseLayout = { routes: COURSE }): Track {
   }
 
   const routes = {} as Record<RouteId, Route>;
-  for (const id of ALL_ROUTES) routes[id] = builders[id].build();
+  for (const id of ALL_ROUTES) {
+    routes[id] = builders[id].build();
+    // Mark the entry gate of every post-fork stage as a physical checkpoint road line
+    if (id !== 'trunk') {
+      if (routes[id].segments[0]) routes[id].segments[0].checkpoint = true;
+      if (routes[id].segments[1]) routes[id].segments[1].checkpoint = true;
+    }
+  }
   const offset = { trunk: 0 } as Record<RouteId, number>;
   for (const id of ALL_ROUTES) {
     const p = parent[id];
@@ -2263,6 +2275,74 @@ export function buildDemoTrack(): Track {
   const track = buildTrack({ routes: COURSE });
   installCoastPrototype(track.routes.coast);
   return track;
+}
+
+/**
+ * Builds a linear, single-path 3-act Arcade Course (no forks) with 2 mid-course physical
+ * checkpoint lines + overhead checkpoint gantries and a full checkered finish line.
+ */
+export function buildArcadeCourseTrack(course: ArcadeCourseDef): Track {
+  const builder = new TrackBuilder('trunk', 0);
+  // Clean starting straight in Act 1's signature biome
+  builder.addSteps([{ type: 'section', zone: course.acts[0].zone, enter: 0, hold: 140, leave: 0, curve: 0, hill: 0 }]);
+  builder.markLine(START_LINE_SEGMENT, 'startBanner');
+
+  const checkpoints: number[] = [];
+  for (let a = 0; a < course.acts.length; a++) {
+    const act = course.acts[a];
+    builder.addSteps(expandArcadeActSteps(course, a));
+    if (a < course.acts.length - 1) {
+      // Clean high-speed straight leading into the checkpoint gantry
+      builder.addSteps([{ type: 'section', zone: act.zone, enter: 20, hold: 50, leave: 20, curve: 0, hill: 0 }]);
+      const cpIdx = builder.length();
+      checkpoints.push(cpIdx);
+    }
+  }
+  const lastZone = course.acts[course.acts.length - 1].zone;
+  builder.addSteps([{ type: 'finish', zone: lastZone, lead: 120, runoff: 420 }]);
+
+  const route = builder.build();
+  for (const cp of checkpoints) {
+    if (route.segments[cp]) route.segments[cp].checkpoint = true;
+    if (route.segments[cp + 1]) route.segments[cp + 1].checkpoint = true;
+    // Overhead gantry right on the checkpoint line for clear sightlines
+    route.segments[cp]?.sprites.push({ kind: 'expresswayGantry', offset: 0, scale: 1 });
+  }
+  const end = route.finishIndex ?? route.segments.length;
+  stageLandmark(route, end, course.difficulty);
+  // Install coastal cliffs terrain prototype if the course uses Coast Highway
+  if (course.acts.some((a) => a.zone === 'coastHighway')) {
+    installCoastPrototype(route);
+  }
+
+  const routes = {} as Record<RouteId, Route>;
+  const offset = {} as Record<RouteId, number>;
+  const depth = {} as Record<RouteId, number>;
+  for (const id of ALL_ROUTES) {
+    routes[id] = route;
+    offset[id] = 0;
+    depth[id] = 0;
+  }
+
+  return {
+    routes,
+    children: {},
+    parent: {},
+    offset,
+    depth,
+    arcadeCourse: {
+      id: course.id,
+      name: course.name,
+      subtitle: course.subtitle,
+      stars: course.stars,
+      difficulty: course.difficulty,
+      accent: course.accent,
+      lightingArc: course.lightingArc,
+      trafficProfile: course.trafficProfile,
+      checkpoints,
+      stageNames: course.acts.map((a) => a.title),
+    },
+  };
 }
 
 /**

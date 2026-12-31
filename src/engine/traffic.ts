@@ -231,7 +231,7 @@ function placeAt(
   otherCars: readonly TrafficCar[],
   override?: { kind?: TrafficCar['kind']; lane?: number; speed?: number },
 ): void {
-  const targetRoute = routeAtProgress(track, progress, choices);
+  const targetRoute = track.arcadeCourse?.trafficProfile ?? routeAtProgress(track, progress, choices);
   const kind = override?.kind ?? pickBiomeVehicleKind(targetRoute, car, otherCars);
   car.kind = kind;
 
@@ -339,7 +339,7 @@ function placeFormation(
   // 1. Live Overtake Setup: spawn a quick sports car or superbike right behind a slower cruiser!
   if (!isAgileOvertaker(anchor.kind) && roll < 0.42) {
     const p = anchorProg - (20 + Math.random() * 10) * SEGMENT_LENGTH;
-    const route = routeAtProgress(track, p, choices);
+    const route = track.arcadeCourse?.trafficProfile ?? routeAtProgress(track, p, choices);
     const useBike = (BIOME_VEHICLE_WEIGHTS[route]?.superbike ?? 0) >= 0.14 && Math.random() < 0.42;
     const kind: TrafficVehicleKind = useBike ? 'superbike' : 'car';
     const speed = MAX_SPEED * (useBike ? 0.91 + Math.random() * 0.06 : 0.87 + Math.random() * 0.06);
@@ -532,7 +532,7 @@ export function updateTraffic(state: GameState, track: Track, dt: number): numbe
     const reachable = isOnPathTo(track, car.route, state.routeId) || isOnPathTo(track, state.routeId, car.route);
     const otherSide = !reachable && state.position > OTHER_BRANCH_VISIBLE * SEGMENT_LENGTH;
     if (behind || otherSide) {
-      const diff = cumulativeDifficulty(state.routeId); // -1 easy .. +1 expert
+      const diff = track.arcadeCourse?.difficulty ?? cumulativeDifficulty(state.routeId); // -1 easy .. +1 expert
       // Harder right-hand routes pack traffic closer and trigger tactical arcade formations much more often
       const minAhead = RESPAWN_AHEAD_MIN - diff * 25;
       const maxAhead = RESPAWN_AHEAD_MAX - diff * 80;

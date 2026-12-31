@@ -38,6 +38,12 @@ import closeCallUrl from '../assets/voices/close_call.mp3';
 import tooCloseUrl from '../assets/voices/too_close.mp3';
 import perfectBoostUrl from '../assets/voices/perfect_boost.mp3';
 import onBeatTurboUrl from '../assets/voices/on_beat_turbo.mp3';
+import checkpointUrl from '../assets/voices/checkpoint.mp3';
+import miracleSaveUrl from '../assets/voices/miracle_save.mp3';
+import timeLowUrl from '../assets/voices/time_low.mp3';
+import timeUpUrl from '../assets/voices/time_up.mp3';
+import timeOverUrl from '../assets/voices/time_over.mp3';
+import extraTimeUrl from '../assets/voices/extra_time.mp3';
 
 /**
  * Lightweight WebAudio 80s synthwave SFX:
@@ -1109,7 +1115,13 @@ export type VocalCallout =
   | 'close_call'
   | 'too_close'
   | 'perfect_boost'
-  | 'on_beat_turbo';
+  | 'on_beat_turbo'
+  | 'checkpoint'
+  | 'miracle_save'
+  | 'time_low'
+  | 'time_up'
+  | 'time_over'
+  | 'extra_time';
 
 const VOCAL_URLS: Record<VocalCallout, string> = {
   oh_yeah: ohYeahUrl,
@@ -1151,6 +1163,12 @@ const VOCAL_URLS: Record<VocalCallout, string> = {
   too_close: tooCloseUrl,
   perfect_boost: perfectBoostUrl,
   on_beat_turbo: onBeatTurboUrl,
+  checkpoint: checkpointUrl,
+  miracle_save: miracleSaveUrl,
+  time_low: timeLowUrl,
+  time_up: timeUpUrl,
+  time_over: timeOverUrl,
+  extra_time: extraTimeUrl,
 };
 
 const ROUTE_VOCALS: Partial<Record<RouteId, VocalCallout>> = {
@@ -1220,13 +1238,33 @@ export function preloadRouteVocals(routes: readonly RouteId[]): void {
   }
 }
 
+let queuedRouteTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Cancels any staggered route announcement (e.g. on race restart or finish) */
+export function cancelQueuedRouteCallout(): void {
+  if (queuedRouteTimer !== null) {
+    clearTimeout(queuedRouteTimer);
+    queuedRouteTimer = null;
+  }
+}
+
 /**
  * Announces entering a chosen fork branch destination (e.g. "Neon City! Light up the night!").
  * Uses `force` so other chatter can never block or cut off a route announcement.
+ * Optional `delayMs` staggers cleanly after a checkpoint vocal so voices never overlap.
  */
-export function playRouteCallout(routeId: RouteId): void {
+export function playRouteCallout(routeId: RouteId, delayMs = 0): void {
+  cancelQueuedRouteCallout();
   const key = ROUTE_VOCALS[routeId];
-  if (key) playVocalCallout([key], 'force');
+  if (!key) return;
+  if (delayMs > 0) {
+    queuedRouteTimer = setTimeout(() => {
+      queuedRouteTimer = null;
+      playVocalCallout([key], 'force');
+    }, delayMs);
+    return;
+  }
+  playVocalCallout([key], 'force');
 }
 
 function playDecodedVocal(
@@ -1312,4 +1350,90 @@ export function playVocalCallout(
     .catch(() => {
       vocalDecoding.delete(pick);
     });
+}
+
+/**
+ * Plays a bright 80s Roland brass/chime checkpoint extension fanfare underneath the
+ * checkpoint / miracle-save announcer vocal.
+ */
+export function playCheckpointExtend(miracle = false): void {
+  if (document.hidden) return;
+  const ac = audio(true);
+  if (!ac || ac.state !== 'running') return;
+
+  // Crisp OutRun-inspired rising Roland brass + bell fanfare ("EXTEND PLAY!")
+  const notes = miracle ? [64, 67, 71, 76, 79, 83] : [60, 64, 67, 72, 76];
+  notes.forEach((midi, i) => {
+    const f = midiHz(midi);
+    rolandVoice(ac, f, {
+      startOffset: i * 0.055,
+      duration: i === notes.length - 1 ? 0.62 : 0.24,
+      gain: 0.028,
+      attack: 0.008,
+      filterStart: Math.min(6800, f * 7.5),
+      filterEnd: f * 2.4,
+      filterDecay: 0.28,
+      q: 3.4,
+      detuneCents: 9,
+      pan: (i % 2 === 0 ? -1 : 1) * 0.32,
+      subGain: i === 0 || i === notes.length - 1 ? 0.25 : 0,
+    });
+  });
+}
+
+/** Crisp retro arcade low-time countdown beep (last 10 seconds; sharper double-pulse in final 3s) */
+export function playCountdownTick(secLeft: number): void {
+  if (document.hidden) return;
+  const ac = audio(true);
+  if (!ac || ac.state !== 'running') return;
+  const urgent = secLeft <= 3;
+  const freq = urgent ? 1180 + (3 - secLeft) * 140 : 880;
+  tone(ac, freq, 0, urgent ? 0.095 : 0.065, urgent ? 0.11 : 0.075, 'square');
+  if (urgent) {
+    tone(ac, freq * 1.25, 0.085, 0.075, 0.085, 'triangle');
+  }
+}
+
+/** Sparkling micro-chime when a Vinyl (+0.5s) or Perfect Beat Boost (+1.0s) rescues the clock */
+export function playTimeRescue(isBeat: boolean): void {
+  if (document.hidden) return;
+  const ac = audio(true);
+  if (!ac || ac.state !== 'running') return;
+  const freqs = isBeat ? [880, 1175, 1568] : [784, 1047];
+  freqs.forEach((f, i) => {
+    tone(ac, f, i * 0.042, 0.12, 0.075, 'triangle', f * 1.02);
+  });
+}
+
+/** Brief synth power-down drop when the countdown hits 0.0 and the engine cuts out */
+export function playEngineCut(): void {
+  if (document.hidden) return;
+  const ac = audio(true);
+  if (!ac || ac.state !== 'running') return;
+  tone(ac, 320, 0, 0.42, 0.11, 'sawtooth', 72);
+  tone(ac, 160, 0.05, 0.36, 0.08, 'triangle', 48);
+}
+
+/** Classic 80s arcade descending 4-note "TIME OVER" synth sting once the car coasts to a halt */
+export function playTimeOver(): void {
+  if (document.hidden) return;
+  const ac = audio(true);
+  if (!ac || ac.state !== 'running') return;
+  const notes = [67, 64, 60, 55];
+  notes.forEach((midi, i) => {
+    const f = midiHz(midi);
+    rolandVoice(ac, f, {
+      startOffset: i * 0.15,
+      duration: i === notes.length - 1 ? 0.85 : 0.22,
+      gain: 0.036,
+      attack: 0.01,
+      filterStart: Math.min(4800, f * 5.2),
+      filterEnd: f * 1.4,
+      filterDecay: 0.4,
+      q: 2.8,
+      detuneCents: 11,
+      pan: 0,
+      subGain: 0.3,
+    });
+  });
 }

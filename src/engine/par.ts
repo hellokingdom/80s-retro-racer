@@ -1,6 +1,7 @@
 import type { ForkChoice, GameState, RouteId, Track } from '../types';
 import { SEGMENT_LENGTH } from './constants';
-import { FINISH_ROUTES, nextRouteId } from './route';
+import { START_LINE_SEGMENT } from './course';
+import { FINISH_ROUTES, nextRouteId, roadDifficulty } from './route';
 
 /**
  * PAR: the time a very good run takes to the finish.
@@ -123,5 +124,92 @@ export function formatParDelta(delta: number): string {
 
 /** Every finish route on the track (for the par driver) */
 export function finishRoutesOf(track: Track): RouteId[] {
+  if (track.arcadeCourse) return ['trunk'];
   return FINISH_ROUTES.filter((id) => track.routes[id]);
+}
+
+/**
+ * Tightening arcade checkpoint buffers (seconds above clean PAR pace) by stage depth:
+ * Stage 1 forgiving warm-up -> Stage 4 genuine nail-biter.
+ */
+const STAGE_BUFFERS = [13, 9, 6, 3] as const;
+const ARCADE_COURSE_BUFFERS = [12, 8, 4] as const;
+
+/** Exact PAR duration (seconds) of a single stage (`routeId`), derived from the PAR driver trace */
+export function stageParDuration(track: Track, routeId: RouteId): number {
+  const route = track.routes[routeId];
+  const startSeg = routeId === 'trunk' ? START_LINE_SEGMENT : 0;
+  const endSeg = route.finishIndex ?? route.segments.length;
+  const segCount = Math.max(1, endSeg - startSeg);
+  const finish = headingFor(track, routeId, 'left');
+  const trace = track.par?.traces[finish];
+  if (trace && trace.length > 1) {
+    const startProg = track.offset[routeId] + startSeg;
+    const endProg = track.offset[routeId] + endSeg;
+    const t0 = routeId === 'trunk' ? 0 : parTimeAt(trace, startProg);
+    const t1 = parTimeAt(trace, endProg);
+    if (Number.isFinite(t0) && Number.isFinite(t1) && t1 > t0 + 1) {
+      return t1 - t0;
+    }
+  }
+  return segCount / 138;
+}
+
+/** Exact PAR duration (seconds) of stage `stageIdx` (0..N) on a linear Arcade Course */
+export function arcadeStageParDuration(track: Track, stageIdx: number): number {
+  const meta = track.arcadeCourse;
+  const route = track.routes.trunk;
+  if (!meta) return stageParDuration(track, 'trunk');
+  const startSeg = stageIdx === 0 ? START_LINE_SEGMENT : (meta.checkpoints[stageIdx - 1] ?? START_LINE_SEGMENT);
+  const endSeg = meta.checkpoints[stageIdx] ?? route.finishIndex ?? route.segments.length;
+  const segCount = Math.max(1, endSeg - startSeg);
+  const trace = track.par?.traces.trunk;
+  if (trace && trace.length > 1) {
+    const t0 = stageIdx === 0 ? 0 : parTimeAt(trace, startSeg);
+    const t1 = parTimeAt(trace, endSeg);
+    if (Number.isFinite(t0) && Number.isFinite(t1) && t1 > t0 + 1) {
+      return t1 - t0;
+    }
+  }
+  return segCount / 138;
+}
+
+/**
+ * Computes the OutRun-style countdown time extension & carryover cap for entering `routeId`
+ * (or stage `arcadeStageIdx` on a linear Arcade Course).
+ */
+export function checkpointBudget(
+  track: Track,
+  routeId: RouteId,
+  arcadeStageIdx = 0,
+): { stagePar: number; extension: number; cap: number } {
+  if (track.arcadeCourse) {
+    const stagePar = arcadeStageParDuration(track, arcadeStageIdx);
+    const idx = Math.min(ARCADE_COURSE_BUFFERS.length - 1, Math.max(0, arcadeStageIdx));
+    // Harder 4-5 star courses trim up to 1.5s of slack; Novice/Easy courses get +1.5s breathing room
+    const diffAdj = -track.arcadeCourse.difficulty * 1.5;
+    const buffer = Math.max(2.0, ARCADE_COURSE_BUFFERS[idx] + diffAdj);
+    const extension = Math.max(12, Math.round((stagePar + buffer) * 10) / 10);
+    const cap = Math.max(99, Math.ceil(stagePar + 24));
+    return { stagePar, extension, cap };
+  }
+  const stagePar = stageParDuration(track, routeId);
+  const depth = Math.min(STAGE_BUFFERS.length - 1, Math.max(0, track.depth[routeId] ?? 0));
+  const hardTrim = roadDifficulty(routeId) > 0 ? 1.5 : 0;
+  const buffer = Math.max(1.5, STAGE_BUFFERS[depth] - hardTrim);
+  const extension = Math.max(12, Math.round((stagePar + buffer) * 10) / 10);
+  const cap = Math.max(99, Math.ceil(stagePar + 25));
+  return { stagePar, extension, cap };
+}
+
+/** 0..1 completion progress toward the finish line the player is currently heading for */
+export function courseCompletionRatio(track: Track, state: GameState): number {
+  const finish = headingFor(track, state.routeId, state.forkChoice);
+  const finishRoute = track.routes[finish];
+  const totalSegs = Math.max(
+    1,
+    track.offset[finish] + (finishRoute.finishIndex ?? finishRoute.segments.length) - START_LINE_SEGMENT,
+  );
+  const doneSegs = Math.max(0, courseProgress(track, state) - START_LINE_SEGMENT);
+  return Math.max(0, Math.min(1, doneSegs / totalSegs));
 }

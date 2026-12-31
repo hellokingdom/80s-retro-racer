@@ -209,6 +209,8 @@ export interface RoadSegment {
   foggy: boolean;
   /** Chequered start/finish line painted across the road */
   checker: boolean;
+  /** Glowing arcade checkpoint stripe painted across the road at fork stage entries */
+  checkpoint?: boolean;
   sprites: RoadsideSprite[];
   /** Music pickups floating over the road on this segment */
   pickups: Collectible[];
@@ -243,8 +245,27 @@ export type RouteId =
 /** Which road to take at a fork */
 export type ForkChoice = 'left' | 'right';
 
-/** Selectable drift handling model: 'outrun' (lane-holding, angle-coupled) or 'classic' (previous carving arc) */
-export type DriftStyle = 'outrun' | 'classic';
+/** Countdown jeopardy mode: 'arcade' (OutRun checkpoint clock) or 'free' (no time limit) */
+export type TimerMode = 'arcade' | 'free';
+
+/** Top-level arcade mode: classic branching 'outrun' or curated single-path 'courses' */
+export type GameMode = 'outrun' | 'courses';
+
+/** Metadata attached to single-path curated Arcade Courses (see engine/arcadeCourses.ts) */
+export interface ArcadeCourseTrackMeta {
+  id: string;
+  name: string;
+  subtitle: string;
+  stars: number;
+  difficulty: number;
+  accent: string;
+  lightingArc: readonly [number, number];
+  trafficProfile: RouteId;
+  /** Segment indices of mid-course checkpoint gates along `trunk` */
+  checkpoints: number[];
+  /** Stage titles (length = checkpoints.length + 1) */
+  stageNames: readonly string[];
+}
 
 export interface Route {
   id: RouteId;
@@ -267,8 +288,10 @@ export interface Track {
   parent: Partial<Record<RouteId, RouteId>>;
   /** Segments from the start line's route start to where each route begins */
   offset: Record<RouteId, number>;
-  /** Forks passed to reach each route (trunk 0, forest/beach 1, and so on) */
+  /** How many forks deep each route sits (0 for trunk) */
   depth: Record<RouteId, number>;
+  /** Set on curated single-path Arcade Courses (absent on classic branching OutRun courses) */
+  arcadeCourse?: ArcadeCourseTrackMeta;
 }
 
 /** Microphone beat-sync state */
@@ -433,8 +456,6 @@ export interface GameState {
   speed: number;
   /** Smoothly ramped steering input (-1..+1) */
   steerAmount: number;
-  /** Selected drift handling style ('outrun' lane-holding vs 'classic' carving) */
-  driftStyle: DriftStyle;
   /** Active drift lock direction (-1 = drifting left, 0 = grip, +1 = drifting right) */
   driftDir: -1 | 0 | 1;
   /** Tail-out slip angle while drifting (-1..+1 of the player car's 42° frames) */
@@ -550,16 +571,48 @@ export interface GameState {
   /** Smoothed frames per second */
   fps: number;
   /**
-   * Race flow: main menu, options dashboard, car color showroom, connect Spotify (when not
-   * signed in), music select (when Spotify is connected), grid countdown, racing, finished
+   * Race flow: main menu, course select, options dashboard, car color showroom, connect Spotify
+   * (when not signed in), music select (when Spotify is connected), grid countdown, racing,
+   * finished, or timeout (OutRun checkpoint clock expired)
    */
-  phase: 'menu' | 'options' | 'carSelect' | 'connect' | 'select' | 'countdown' | 'racing' | 'finished';
+  phase: 'menu' | 'courseSelect' | 'options' | 'carSelect' | 'connect' | 'select' | 'countdown' | 'racing' | 'finished' | 'timeout';
+  /** Active top-level mode: branching 'outrun' or curated 'courses' */
+  gameMode: GameMode;
+  /** Currently selected Arcade Course id when in Courses mode (null in OutRun mode) */
+  activeCourseId: string | null;
+  /** Next mid-course checkpoint index along `track.arcadeCourse.checkpoints` */
+  nextCheckpointIdx: number;
+  /** True when the just-finished course run beat the saved best time */
+  newBestRecord: boolean;
   /** Playing with the on-screen touch controls: on-screen hints name those, not keys */
   touchControls: boolean;
   /** Seconds spent in the current phase */
   phaseTime: number;
   /** Race clock (seconds since GO) */
   raceTime: number;
+  /** Arcade checkpoint timer mode ('arcade' = jeopardy countdown, 'free' = relaxed no-limit cruise) */
+  timerMode: TimerMode;
+  /** Seconds left on the checkpoint countdown clock (arcade mode) */
+  timeRemaining: number;
+  /** Micro-time rescue seconds earned in the current stage (capped per stage to prevent farming) */
+  stageRescueEarned: number;
+  /** Seconds since the last micro-time rescue (+0.5s vinyl / +1.0s beat boost) */
+  timeBonusAge: number;
+  /** Label for the floating micro-time rescue popup (e.g. "+1.0S BEAT!") */
+  timeBonusText: string;
+  /** Celebratory checkpoint banner after clearing a fork gate */
+  checkpointBanner: {
+    age: number;
+    stage: number;
+    added: number;
+    split: number | null;
+    routeName: string;
+    miracle: boolean;
+  } | null;
+  /** True once the coast-to-stop grace after 0.0s ends and the TIME OVER card locks in */
+  timeoutStopped: boolean;
+  /** 0..1 course completion snapshot when TIME OVER locks in */
+  timeoutCompletion: number;
   /** The finished run scored against par (medal, bonus); null until you cross the line */
   parResult: ParResult | null;
   /** Split against par at the last fork you passed (seconds, negative = ahead), and how long ago */
