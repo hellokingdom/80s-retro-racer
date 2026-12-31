@@ -683,6 +683,8 @@ export interface SpriteAtlas {
   trafficSuperbike: CarSpriteSet;
   /** 80s Highway Patrol police cruiser with flashing red/blue roof lightbar */
   trafficPolice: CarSpriteSet;
+  /** Elevated chase-cam 80s Highway Patrol cruiser (for MED & HIGH camera perspectives) */
+  trafficPoliceHigh: CarSpriteSet;
   /** 80s Woodie surf station wagon with roof surfboard */
   trafficSurfWagon: CarSpriteSet;
   /** Green Porsche-style car: built (and shown in the gallery) but not in traffic for now */

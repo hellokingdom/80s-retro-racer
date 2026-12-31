@@ -186,6 +186,8 @@ async function bootstrap(): Promise<void> {
   const basePlayerCarHigh = sprites.carHigh;
   const trafficCarsLow = sprites.trafficCars;
   const trafficCarsHigh = sprites.trafficCarsHigh;
+  const trafficPoliceLow = sprites.trafficPolice;
+  const trafficPoliceHigh = sprites.trafficPoliceHigh;
   const baseCrashRoll = sprites.carCrash;
   const baseCrashFlip = sprites.carCrashFlip;
   const paintedPlayerCache = new Map<
@@ -215,6 +217,7 @@ async function bootstrap(): Promise<void> {
     const useElevated = CAMERA_PERSPECTIVE !== 'low';
     sprites.car = useElevated ? assets.carHigh : assets.carLow;
     sprites.trafficCars = useElevated ? trafficCarsHigh : trafficCarsLow;
+    sprites.trafficPolice = useElevated ? trafficPoliceHigh : trafficPoliceLow;
   };
   const applyCarPaint = (paint: PlayerCarPaint): void => {
     activePaint = paint;
@@ -226,6 +229,7 @@ async function bootstrap(): Promise<void> {
     localStorage.setItem('beatRacer.carPaint', paint.id);
   };
   applyCarPaint(activePaint);
+  syncCameraCarAssets();
 
   // Most sprites onto a few shared GPU pages so they draw in long batches (backdrop layers
   // stay separate: they're also copied into offscreen canvases for beat RGB split/glitch)
