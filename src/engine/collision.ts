@@ -1,14 +1,9 @@
 import type { CrashState, GameState, Track, TrafficCar } from '../types';
 import { MAX_SPEED, PLAYER_Z, SEGMENT_LENGTH } from './constants';
 import {
-  CAMPER_MAX_SPEED,
   onYourRoad,
-  POLICE_MAX_SPEED,
   progressOf,
-  SUPERBIKE_MAX_SPEED,
-  SURF_WAGON_MAX_SPEED,
   trafficCarX,
-  TRUCK_MAX_SPEED,
 } from './traffic';
 import { isHyper } from './score';
 
@@ -307,18 +302,8 @@ function hit(state: GameState, car: TrafficCar, gap: number, dx: number, carLeng
   // How far the boxes overlap across the road (0 = just touching, 1 = fully)
   const acrossOverlap = 1 - Math.abs(dx) / touchWidth;
   const closing = gap > 0 ? state.speed - car.speed : car.speed - state.speed;
-  const shoveCap =
-    car.kind === 'truck'
-      ? MAX_SPEED * (TRUCK_MAX_SPEED + 0.04)
-      : car.kind === 'camper'
-        ? MAX_SPEED * (CAMPER_MAX_SPEED + 0.06)
-        : car.kind === 'surfWagon'
-          ? MAX_SPEED * (SURF_WAGON_MAX_SPEED + 0.05)
-          : car.kind === 'police'
-            ? MAX_SPEED * (POLICE_MAX_SPEED + 0.04)
-            : car.kind === 'superbike'
-              ? MAX_SPEED * (SUPERBIKE_MAX_SPEED + 0.03)
-              : MAX_SPEED * 0.96;
+  // Shoved on, but never much past its own pace
+  const shoveCap = Math.max(car.speed, car.cruise + MAX_SPEED * 0.06);
   const wasDrifting = state.driftDir !== 0;
   state.bumpCooldown = BUMP_COOLDOWN;
 

@@ -79,6 +79,7 @@ The course is fixed and written out by hand in `src/engine/course.ts`. Edit that
   - In SUPER and ULTRA each pickup you miss costs 2 groove. If the meter goes below empty, you drop back a tier with the meter half full. Missed pickups stay on the road.
   - HYPER mode stays on until the end of the run.
   - Passing traffic closely without touching it is a CLOSE CALL: groove and extra boost time, more for each one in a row.
+- **Traffic:** vehicles come in patterns (single cars, gates, slaloms, overtakes, truck convoys, police) with a breather after each, and there's always a way through. UK rules apply: slow vehicles keep left, and overtaking is on the right, with indicators first. Patterns get tighter and harder towards the finish and on harder courses. They're listed in `src/engine/traffic.ts`.
 
 ## Spotify now playing
 
@@ -107,7 +108,7 @@ When Spotify is connected, each race starts with a SELECT MUSIC screen.
 
 The visuals pulse on the music's beat. Super points mode turns the effects up and adds a sky flash on the first beat of every bar.
 
-Neon beat lines run down the road for the whole race, and each one reaches your car exactly on its beat. **Let go of a drift as a line reaches you** for the fastest boost:
+Collecting notes lights up neon beat lines on the road, and each one reaches your car exactly on its beat. A note buys 2 beats of lines, a double note 3 and a vinyl 8, up to 16. The lines brighten as you collect more and fade out when you stop. **Let go of a drift as a line reaches you**, or on the beat by ear when there are no lines, for the fastest boost:
 
 | Release | Timing | Boost top speed |
 | --- | --- | --- |

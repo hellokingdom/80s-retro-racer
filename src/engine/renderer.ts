@@ -11,7 +11,7 @@ import { BRIDGE_LENGTH, BRIDGE_SCALE, LANDMARK_KINDS } from './routeLandmarks'
 import { computeCrashPose } from './collision'
 import { canvasChanged } from './pixiContext'
 import type { DrawContext, GpuContext } from './pixiContext'
-import { STRIPE_BUMP_TIME } from './roadBeats'
+import { beatLineStrength, STRIPE_BUMP_TIME } from './roadBeats'
 import { progressOf } from './traffic'
 import { formatParDelta, parDelta, parFor } from './par'
 import { MAP_CROP, SATNAV, createSatnavFrame, routeMapFor } from './routeMap'
@@ -1559,7 +1559,8 @@ function renderRoadWave(
   state: GameState,
   roadAt: (n: number) => RoadSegment | undefined,
 ): void {
-  if (state.roadBeats.length === 0) return
+  const strength = beatLineStrength(state)
+  if (state.roadBeats.length === 0 || strength <= 0) return
   const camera = progressOf(track, state.routeId, state.position)
   const flare = 1 + ROAD_STRIPE_FLARE * state.beatPulse
 
@@ -1573,7 +1574,7 @@ function renderRoadWave(
     // STRIPE_LEAD_BEATS before it's under the car
     const lead = STRIPE_LEAD_BEATS * state.beatPeriod * state.roadBeatPace
     const near = lead > 0 ? clamp(1 - (depth - PLAYER_Z) / lead, 0, 1) : 0
-    const glow = near * near * STRIPE_GLOW
+    const glow = near * near * STRIPE_GLOW * strength
     // Just driven over: its white edge flashes briefly
     const hit =
       stripe.crossedAge >= 0 ? Math.max(0, 1 - stripe.crossedAge / ROAD_STRIPE_HIT_TIME) : 0
@@ -1862,6 +1863,7 @@ function renderTraffic(
       const bluePt = [sx + a.roofLights[1].x * kx, top + a.roofLights[1].y * ky] as const
       renderPoliceBeaconLights(ctx, redPt, bluePt, groundY, w, Boolean(car.pursuit), state.time + car.paint * 0.37)
     }
+    if ((car.signal !== 0 || car.braking) && visibleH >= h * 0.6) renderSignals(ctx, car, a, sx, top, kx, ky, w)
     if (nightLevel > 0.05 && visibleH >= h * 0.6) {
       const lcx = sx + (a.leftLight.x + a.leftLight.w * 0.5) * kx
       const lcy = top + (a.leftLight.y + a.leftLight.h * 0.5) * ky
@@ -1897,6 +1899,54 @@ function renderLightPool(ctx: DrawContext, seg: RoadSegment, offset: number): vo
   ctx.fillStyle = pool
   ctx.fillRect(-rx, -rx, rx * 2, rx * 2)
   ctx.restore()
+}
+
+/** Brake lights, and the flashing indicator before and during a lane change */
+function renderSignals(
+  ctx: DrawContext,
+  car: TrafficCar,
+  a: { leftLight: { x: number; y: number; w: number; h: number }; rightLight: { x: number; y: number; w: number; h: number } },
+  sx: number,
+  top: number,
+  kx: number,
+  ky: number,
+  w: number,
+): void {
+  const flash = car.signal !== 0 && (car.signalTime * 3.2) % 1 < 0.6
+  for (const side of [-1, 1] as const) {
+    const amber = flash && car.signal === side
+    if (!amber && !car.braking) continue
+    const l = side < 0 ? a.leftLight : a.rightLight
+    const cx = sx + (l.x + l.w / 2) * kx
+    const cy = top + (l.y + l.h / 2) * ky
+    // Big enough to read from a long way back
+    const lw = Math.max(3, l.w * kx * (amber ? 0.9 : 1))
+    const lh = Math.max(3, l.h * ky)
+    ctx.fillStyle = amber ? '#ffb52e' : '#ff3b46'
+    ctx.fillRect(Math.round(cx - lw / 2), Math.round(cy - lh / 2), Math.round(lw), Math.round(lh))
+    const r = Math.max(5, w * (amber ? 0.16 : 0.12))
+    ctx.globalCompositeOperation = 'lighter'
+    ctx.globalAlpha = amber ? 0.95 : 0.7
+    ctx.drawImage(amber ? getAmberGlow() : getTailGlow(), cx - r, cy - r * 0.8, r * 2, r * 1.6)
+    ctx.globalAlpha = 1
+    ctx.globalCompositeOperation = 'source-over'
+  }
+}
+
+let amberGlowCanvas: HTMLCanvasElement | null = null
+function getAmberGlow(): HTMLCanvasElement {
+  if (amberGlowCanvas) return amberGlowCanvas
+  const c = document.createElement('canvas')
+  c.width = c.height = 64
+  const g = c.getContext('2d')!
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32)
+  grad.addColorStop(0, 'rgba(255, 190, 60, 0.95)')
+  grad.addColorStop(0.4, 'rgba(255, 140, 20, 0.4)')
+  grad.addColorStop(1, 'rgba(255, 120, 0, 0)')
+  g.fillStyle = grad
+  g.fillRect(0, 0, 64, 64)
+  amberGlowCanvas = c
+  return c
 }
 
 /** Traffic tail lights & roof clearance markers at night, plus wet-road streaks */

@@ -1,4 +1,4 @@
-import type { GameState, Track } from '../types';
+import type { CollectibleKind, GameState, Track } from '../types';
 import { DRAW_DISTANCE, MAX_SPEED, PLAYER_Z, SEGMENT_LENGTH } from './constants';
 import { progressOf } from './traffic';
 
@@ -7,6 +7,9 @@ import { progressOf } from './traffic';
  * (see boost.ts). Each is kept where the car will be when its beat lands, so whatever you do
  * with your speed, a stripe reaches the car exactly on its beat. Once crossed it stays put on
  * the road and drops behind.
+ *
+ * They're earned: the road starts without them, each note collected buys a few beats of them,
+ * and they fade out when you stop collecting. (Boosts are timed to the beat either way.)
  */
 
 /** Stripes are placed up to this far ahead (world units), just inside the draw distance */
@@ -17,8 +20,23 @@ const MIN_PACE = MAX_SPEED * 0.5;
 const PACE_EASE = 4;
 /** Most stripes on the road at once */
 const MAX_STRIPES = 24;
+/** Beats of stripes each pickup buys, and the most you can have in hand */
+const PICKUP_BEATS: Record<CollectibleKind, number> = { note: 2, doubleNote: 3, vinyl: 8 };
+const MAX_BEAT_LINES = 16;
+/** Stripes are at full strength with this many beats in hand, and fainter below it */
+const FULL_BEAT_LINES = 8;
 /** How long the car's bump over a stripe lasts */
 export const STRIPE_BUMP_TIME = 0.45;
+
+/** A pickup was collected: more beats of stripes */
+export function fuelBeatLines(state: GameState, kind: CollectibleKind): void {
+  state.beatLines = Math.min(MAX_BEAT_LINES, state.beatLines + PICKUP_BEATS[kind]);
+}
+
+/** How strongly the stripes show, 0 (not at all) to 1 */
+export function beatLineStrength(state: GameState): number {
+  return Math.min(1, state.beatLines / FULL_BEAT_LINES);
+}
 
 /** Moves the stripes with the beat, and bumps the car as it crosses each one. */
 export function updateRoadBeats(state: GameState, track: Track, dt: number): void {
@@ -42,6 +60,7 @@ export function updateRoadBeats(state: GameState, track: Track, dt: number): voi
   }
   state.roadBeats = crossed;
   if (!synced) return;
+  state.beatLines = Math.max(0, state.beatLines - dt / state.beatPeriod);
 
   const pace = Math.max(state.speed, MIN_PACE);
   state.roadBeatPace += (pace - state.roadBeatPace) * Math.min(1, dt * PACE_EASE);
@@ -59,6 +78,7 @@ export function updateRoadBeats(state: GameState, track: Track, dt: number): voi
 /** Clears the road (back on the grid) */
 export function resetRoadBeats(state: GameState): void {
   state.roadBeats = [];
+  state.beatLines = 0;
   state.roadBeatLast = -Infinity;
   state.roadBeatPace = MIN_PACE;
   state.stripeBumpAge = Infinity;
@@ -66,8 +86,8 @@ export function resetRoadBeats(state: GameState): void {
 
 /** The car just drove over the stripe for `beat`: a bump, gentler before SUPER mode */
 function crossStripe(state: GameState, beat: number): void {
-  if (state.crash) return;
+  if (state.crash || state.beatLines <= 0) return;
   const downbeat = ((beat % 4) + 4) % 4 === 0;
   state.stripeBumpAge = 0;
-  state.stripeBumpSize = (downbeat ? 1 : 0.6) * (0.35 + 0.65 * state.superTimer);
+  state.stripeBumpSize = (downbeat ? 1 : 0.6) * (0.35 + 0.65 * state.superTimer) * beatLineStrength(state);
 }

@@ -358,10 +358,21 @@ export interface TrafficCar {
   z: number;
   /** Current lateral position across its road, in road half-widths (-2/3, 0, +2/3) */
   lane: number;
-  /** Desired lane centre when an agile vehicle shifts lanes to overtake; cruisers hold their lane */
+  /** Lane centre it's in, or moving over to */
   targetLane: number;
   /** World units per second */
   speed: number;
+  /** Speed it settles at with a clear road */
+  cruise: number;
+  /** Waiting behind a slower vehicle to overtake it as you arrive */
+  eager: boolean;
+  /** Indicating to move left (-1) or right (1), and for how long (seconds) */
+  signal: -1 | 0 | 1;
+  signalTime: number;
+  /** Brake lights on */
+  braking: boolean;
+  /** Superbikes: where they are in their weave (radians) */
+  swing?: number;
   /** Which way it goes at each fork, by fork depth (first fork, second, third) */
   choices: ForkChoice[];
   /** Which paint it has: an index into the vehicle's sprite sets (wrapped to how many there are) */
@@ -372,8 +383,19 @@ export interface TrafficCar {
   touched?: boolean;
   /** Closest you've been (centre to centre, road half-widths) while alongside on this pass */
   passDx?: number;
-  /** Highway Patrol pursuit alert: active when player closes in fast (rapid red/blue strobe & surge) */
+  /** Highway Patrol keeping pace with you (rapid red/blue strobe), and for how long (set once it's begun) */
   pursuit?: boolean;
+  pursuitTime?: number;
+}
+
+/** What the traffic planner remembers between patterns (see traffic.ts) */
+export interface TrafficPlan {
+  /** Clear road before the next pattern (segments) */
+  gap: number;
+  /** The last pattern, so it isn't repeated straight away */
+  last: string;
+  /** Patterns since the last police */
+  sincePolice: number;
 }
 
 /**
@@ -542,6 +564,7 @@ export interface GameState {
   isBraking: boolean;
   /** Traffic cars on the course */
   traffic: TrafficCar[];
+  trafficPlan: TrafficPlan;
   /** Points this run */
   score: number;
   /** Boost tier: 0 none, 1 SUPER, 2 ULTRA, 3 HYPER (HYPER stays on for the rest of the run) */
@@ -689,6 +712,8 @@ export interface GameState {
    * car on their beat (see roadBeats.ts). `crossedAge` is seconds since the car drove over it (-1 until then).
    */
   roadBeats: Array<{ at: number; beat: number; crossedAge: number }>;
+  /** Beats of stripes left to show: collecting notes tops it up (0 = none on the road) */
+  beatLines: number;
   /** Seconds since the car last drove over a stripe, and how hard it bumped (1 on a downbeat) */
   stripeBumpAge: number;
   stripeBumpSize: number;

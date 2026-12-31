@@ -125,7 +125,7 @@ import {
   updateCarAudio,
 } from './engine/sfx';
 import { collectPickups } from './engine/pickups';
-import { spawnTraffic, updateTraffic } from './engine/traffic';
+import { newTrafficPlan, spawnTraffic, updateTraffic } from './engine/traffic';
 import { MicBeat } from './engine/beat';
 import { BeatClock } from './engine/beatClock';
 import { LocalTrackPlayer } from './engine/localMusic';
@@ -405,6 +405,7 @@ async function bootstrap(): Promise<void> {
     boostTop: 1,
     beatPeriod: 0,
     roadBeats: [],
+    beatLines: 0,
     roadBeatLast: -Infinity,
     roadBeatPace: MAX_SPEED,
     stripeBumpAge: Infinity,
@@ -416,6 +417,7 @@ async function bootstrap(): Promise<void> {
     shake: 0,
     isBraking: false,
     traffic: [],
+    trafficPlan: newTrafficPlan(),
     score: 0,
     boostTier: 0,
     groove: 0,
@@ -496,7 +498,7 @@ async function bootstrap(): Promise<void> {
   };
   const coarsePointer = matchMedia('(pointer: coarse)');
 
-  state.traffic = spawnTraffic(track);
+  spawnTraffic(state, track);
   preloadVocals();
   const mic = new MicBeat();
   const clock = new BeatClock();
@@ -551,7 +553,7 @@ async function bootstrap(): Promise<void> {
   const toGrid = (withSpotify: boolean): void => {
     state.titleCard = null;
     resetToGrid(state);
-    state.traffic = spawnTraffic(track);
+    spawnTraffic(state, track);
     if (withSpotify) {
       localMusic.stop();
       if (spotifyReadyToPick()) {
@@ -634,7 +636,7 @@ async function bootstrap(): Promise<void> {
   ): void => {
     state.titleCard = null;
     resetToGrid(state);
-    state.traffic = spawnTraffic(track);
+    spawnTraffic(state, track);
     routeMapFor(track, sprites); // draw it now rather than on the first frame
     const computedPar = track.par
       ? Math.min(...Object.values(track.par.seconds).filter((v): v is number => v !== undefined))
@@ -1389,7 +1391,7 @@ async function bootstrap(): Promise<void> {
       if (state.phase === 'timeout' && !state.timeoutStopped) return;
       if (state.gameMode === 'courses' && state.activeCourseId) {
         resetToGrid(state);
-        state.traffic = spawnTraffic(track);
+        spawnTraffic(state, track);
         state.phase = 'countdown';
         state.phaseTime = -INTRO_BURNOUT_SECONDS;
         if (!spotifyEnabled) localMusic.start();
@@ -2180,7 +2182,7 @@ function stepSimulation(
       const card = state.titleCard;
       card.swapped = true;
       resetToGrid(state);
-      state.traffic = spawnTraffic(track);
+      spawnTraffic(state, track);
       state.titleCard = card;
       state.startScreen = null;
       state.phase = 'countdown';
@@ -2241,7 +2243,7 @@ function stepSimulation(
   } else if (state.phase === 'finished' && state.autopilot && state.phaseTime >= FINISH_HOLD_SECONDS) {
     state.runCount += 1;
     resetToGrid(state);
-    state.traffic = spawnTraffic(track);
+    spawnTraffic(state, track);
   preloadVocals();
   }
 

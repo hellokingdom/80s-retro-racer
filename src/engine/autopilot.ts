@@ -147,26 +147,27 @@ const AVOID_SECONDS = 1.4;
 
 function avoidTraffic(state: GameState, track: Track, targetX: number): number {
   const playerZ = progressOf(track, state.routeId, state.position + PLAYER_Z);
+  // Everything we'll catch within AVOID_SECONDS
+  const coming: Array<{ gap: number; x: number }> = [];
   let nearest = Infinity;
-  let blockerX = 0;
   for (const car of state.traffic) {
     if (car.route !== state.routeId || !onYourRoad(state, track, car)) continue;
     const gap = progressOf(track, car.route, car.z) - playerZ;
-    // Only cars we'll catch within AVOID_SECONDS
-    if (gap < -SEGMENT_LENGTH || gap > AVOID_AHEAD || car.speed >= state.speed) continue;
+    if (gap < -SEGMENT_LENGTH * 1.5 || gap > AVOID_AHEAD || car.speed >= state.speed) continue;
     if (gap / (state.speed - car.speed) > AVOID_SECONDS) continue;
-    const x = trafficCarX(track, car);
-    if (Math.abs(x - targetX) >= PASS_CLEARANCE || gap >= nearest) continue;
-    nearest = gap;
-    blockerX = x;
+    coming.push({ gap, x: trafficCarX(track, car) });
+    nearest = Math.min(nearest, gap);
   }
-  if (nearest === Infinity) return targetX;
-  // Stay on the road the blocker is on (either half of a fork)
+  // The first group of them: pick the way through that clears them all, nearest our line
+  const group = coming.filter((c) => c.gap < nearest + 12 * SEGMENT_LENGTH);
+  const clear = (x: number): boolean => group.every((c) => Math.abs(c.x - x) >= PASS_CLEARANCE);
+  if (clear(targetX)) return targetX;
+  // Stay on the road they're on (either half of a fork)
   const route = track.routes[state.routeId];
   const seg = route.segments[Math.floor(state.position / SEGMENT_LENGTH) % route.segments.length];
-  const centre = Math.sign(blockerX) * forkOffset(seg);
-  const sides = [blockerX - PASS_CLEARANCE, blockerX + PASS_CLEARANCE].filter((x) => Math.abs(x - centre) <= 0.9);
-  if (sides.length === 0) return targetX;
-  sides.sort((a, b) => Math.abs(a - state.playerX) - Math.abs(b - state.playerX));
-  return sides[0];
+  const centre = Math.sign(group[0].x) * forkOffset(seg);
+  const ways = [centre, ...group.flatMap((c) => [c.x - PASS_CLEARANCE - 0.01, c.x + PASS_CLEARANCE + 0.01])]
+    .filter((x) => Math.abs(x - centre) <= 0.9 && clear(x))
+    .sort((a, b) => Math.abs(a - state.playerX) - Math.abs(b - state.playerX));
+  return ways[0] ?? targetX;
 }

@@ -1,4 +1,5 @@
 import type { CollectibleKind, GameState } from '../types';
+import { fuelBeatLines } from './roadBeats';
 
 /**
  * Scoring: collect music pickups on the road to fill the groove meter. A full meter takes
@@ -57,6 +58,7 @@ export function collectPickup(state: GameState, kind: CollectibleKind): void {
   state.lastPickupKind = kind;
   state.pickupCount += 1;
   state.pickupStreak += 1;
+  fuelBeatLines(state, kind);
   addGroove(state, groove);
 }
 
