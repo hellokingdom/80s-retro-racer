@@ -1,6 +1,15 @@
 import type { CrashState, GameState, Track, TrafficCar } from '../types';
 import { MAX_SPEED, PLAYER_Z, SEGMENT_LENGTH } from './constants';
-import { CAMPER_MAX_SPEED, onYourRoad, progressOf, trafficCarX, TRUCK_MAX_SPEED } from './traffic';
+import {
+  CAMPER_MAX_SPEED,
+  onYourRoad,
+  POLICE_MAX_SPEED,
+  progressOf,
+  SUPERBIKE_MAX_SPEED,
+  SURF_WAGON_MAX_SPEED,
+  trafficCarX,
+  TRUCK_MAX_SPEED,
+} from './traffic';
 import { isHyper } from './score';
 
 /**
@@ -178,8 +187,28 @@ export function checkTrafficCollisions(state: GameState, track: Track): Impact {
   for (const car of state.traffic) {
     // Only cars on the same road, so both positions are measured across the same road
     if (car.route !== state.routeId || !onYourRoad(state, track, car)) continue;
-    const length = car.kind === 'truck' ? CAR_LENGTH * 1.35 : car.kind === 'camper' ? CAR_LENGTH * 1.15 : CAR_LENGTH;
-    const halfWidth = car.kind === 'truck' ? CAR_HALF_WIDTH * 1.12 : CAR_HALF_WIDTH;
+    const length =
+      car.kind === 'truck'
+        ? CAR_LENGTH * 1.35
+        : car.kind === 'camper'
+          ? CAR_LENGTH * 1.15
+          : car.kind === 'surfWagon'
+            ? CAR_LENGTH * 1.12
+            : car.kind === 'police'
+              ? CAR_LENGTH * 1.06
+              : car.kind === 'superbike'
+                ? CAR_LENGTH * 0.86
+                : CAR_LENGTH;
+    const halfWidth =
+      car.kind === 'truck'
+        ? CAR_HALF_WIDTH * 1.12
+        : car.kind === 'superbike'
+          ? CAR_HALF_WIDTH * 0.58
+          : car.kind === 'surfWagon'
+            ? CAR_HALF_WIDTH * 1.03
+            : car.kind === 'police'
+              ? CAR_HALF_WIDTH * 1.02
+              : CAR_HALF_WIDTH;
     const gap = progressOf(track, car.route, car.z) - playerZ; // + = it's in front
     if (Math.abs(gap) >= length) continue;
     const dx = state.playerX - trafficCarX(track, car);
@@ -238,7 +267,18 @@ export function computeSlipstream(state: GameState, track: Track): number {
     if (car.route !== state.routeId || !onYourRoad(state, track, car)) continue;
     const gap = progressOf(track, car.route, car.z) - playerZ;
     if (gap < CAR_LENGTH * 0.85 || gap > maxDist) continue;
-    const wakeHalfWidth = car.kind === 'truck' ? 0.44 : car.kind === 'camper' ? 0.4 : 0.34;
+    const wakeHalfWidth =
+      car.kind === 'truck'
+        ? 0.44
+        : car.kind === 'camper'
+          ? 0.4
+          : car.kind === 'surfWagon'
+            ? 0.38
+            : car.kind === 'police'
+              ? 0.36
+              : car.kind === 'superbike'
+                ? 0.26
+                : 0.34;
     const absDx = Math.abs(state.playerX - trafficCarX(track, car));
     if (absDx >= wakeHalfWidth) continue;
     const distFactor = 1 - (gap - CAR_LENGTH * 0.85) / (maxDist - CAR_LENGTH * 0.85);
@@ -260,7 +300,13 @@ function hit(state: GameState, car: TrafficCar, gap: number, dx: number, carLeng
       ? MAX_SPEED * (TRUCK_MAX_SPEED + 0.04)
       : car.kind === 'camper'
         ? MAX_SPEED * (CAMPER_MAX_SPEED + 0.06)
-        : MAX_SPEED * 0.96;
+        : car.kind === 'surfWagon'
+          ? MAX_SPEED * (SURF_WAGON_MAX_SPEED + 0.05)
+          : car.kind === 'police'
+            ? MAX_SPEED * (POLICE_MAX_SPEED + 0.04)
+            : car.kind === 'superbike'
+              ? MAX_SPEED * (SUPERBIKE_MAX_SPEED + 0.03)
+              : MAX_SPEED * 0.96;
   const wasDrifting = state.driftDir !== 0;
   state.bumpCooldown = BUMP_COOLDOWN;
 

@@ -8,6 +8,9 @@ import {
 } from './carSprite';
 import { loadCamperSpriteSets } from './camperSprite';
 import { loadColaTruckSpriteSet } from './colaTruckSprite';
+import { loadPoliceSpriteSet } from './policeSprite';
+import { loadSuperbikeSpriteSet } from './superbikeSprite';
+import { loadSurfWagonSpriteSet } from './surfWagonSprite';
 import { loadFerrariHighSpriteSet, loadFerrariSpriteSet, sliceTrafficFerrariSpriteSet } from './ferrariSprite';
 import { loadFerrariCrashFlipSet, loadFerrariCrashRollSet } from './ferrariCrashSprite';
 import { loadMiamiHdSprites, MIAMI_PALM_MIRROR_PAIRS, mirrorSpriteCanvas } from './miamiSprites';
@@ -1817,13 +1820,28 @@ function sunsetMarquee(): HTMLCanvasElement {
 
 /** Build all retro sprites on offscreen canvases (loading Nano Banana 3 HD sprite sheets) */
 export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
-  const [car, carHigh, carCrash, carCrashFlip, trafficCampers, trafficTruck, miamiHd, worldHd] = await Promise.all([
+  const [
+    car,
+    carHigh,
+    carCrash,
+    carCrashFlip,
+    trafficCampers,
+    trafficTruck,
+    trafficSuperbike,
+    trafficPolice,
+    trafficSurfWagon,
+    miamiHd,
+    worldHd,
+  ] = await Promise.all([
     loadFerrariSpriteSet(),
     loadFerrariHighSpriteSet(),
     loadFerrariCrashRollSet(),
     loadFerrariCrashFlipSet(),
     loadCamperSpriteSets(),
     loadColaTruckSpriteSet(),
+    loadSuperbikeSpriteSet(),
+    loadPoliceSpriteSet(),
+    loadSurfWagonSpriteSet(),
     loadMiamiHdSprites(),
     loadWorldHdSprites(),
   ]);
@@ -2074,6 +2092,9 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
     trafficCarsHigh: buildPaintedCarSpriteSets(trafficBaseHigh, TRAFFIC_PAINTS),
     trafficCampers,
     trafficTruck,
+    trafficSuperbike,
+    trafficPolice,
+    trafficSurfWagon,
     trafficCarGreen: buildGreenPorscheSpriteSet(),
     props,
     propVariants,

@@ -323,19 +323,19 @@ export interface CrashState {
   landedBurst?: boolean;
 }
 
-/** Vehicle body style for traffic: sports cars weave past slower lane-holding camper buses & box trucks */
-export type TrafficVehicleKind = 'car' | 'camper' | 'truck';
+/** Vehicle body style for traffic: agile cars/bikes/police weave past slower lane-holding cruisers */
+export type TrafficVehicleKind = 'car' | 'camper' | 'truck' | 'superbike' | 'police' | 'surfWagon';
 
 /** A traffic vehicle driving the course (you can hit it: see collision.ts) */
 export interface TrafficCar {
-  /** Sports car, vintage camper bus, or slow outer-lane Turbo Cola box truck */
+  /** Sports car, camper bus, Turbo Cola box truck, Hang-On superbike, Highway Patrol cruiser, or Woodie surf wagon */
   kind: TrafficVehicleKind;
   route: RouteId;
   /** Distance along its route (world Z units) */
   z: number;
   /** Current lateral position across its road, in road half-widths (-2/3, 0, +2/3) */
   lane: number;
-  /** Desired lane centre when a faster sports car shifts lanes to overtake; campers never change lanes */
+  /** Desired lane centre when an agile vehicle shifts lanes to overtake; cruisers hold their lane */
   targetLane: number;
   /** World units per second */
   speed: number;
@@ -347,6 +347,8 @@ export interface TrafficCar {
   ahead: boolean;
   /** Already awarded a mid-skid near-miss bonus on this pass */
   nearMissed?: boolean;
+  /** Highway Patrol pursuit alert: active when player closes in fast (rapid red/blue strobe & surge) */
+  pursuit?: boolean;
 }
 
 /**
@@ -677,6 +679,12 @@ export interface SpriteAtlas {
   trafficCampers: CarSpriteSet[];
   /** Rare slow outer-lane 80s Turbo Cola cab-over box truck */
   trafficTruck: CarSpriteSet;
+  /** Fast lane-weaving 80s Hang-On style superbike */
+  trafficSuperbike: CarSpriteSet;
+  /** 80s Highway Patrol police cruiser with flashing red/blue roof lightbar */
+  trafficPolice: CarSpriteSet;
+  /** 80s Woodie surf station wagon with roof surfboard */
+  trafficSurfWagon: CarSpriteSet;
   /** Green Porsche-style car: built (and shown in the gallery) but not in traffic for now */
   trafficCarGreen: CarSpriteSet;
   /** Roadside props */

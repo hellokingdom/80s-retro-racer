@@ -324,6 +324,9 @@ function carsPage(main: HTMLElement): void {
     carSet(main, `${paint.name} (car.${paint.id})`, paint.id, atlas.trafficCampers[i]);
   });
   carSet(main, 'TURBO COLA BOX TRUCK (car.colaTruck)', 'colaTruck', atlas.trafficTruck);
+  carSet(main, '80S SUPERBIKE (car.superbike)', 'superbike', atlas.trafficSuperbike);
+  carSet(main, 'HIGHWAY PATROL CRUISER (car.police)', 'police', atlas.trafficPolice);
+  carSet(main, 'WOODIE SURF WAGON (car.surfWagon)', 'surfWagon', atlas.trafficSurfWagon);
   carSet(main, 'GREEN PORSCHE (car.porsche), not in traffic for now', 'porsche', atlas.trafficCarGreen);
 }
 

@@ -1757,7 +1757,13 @@ function renderTraffic(
         ? sprites.trafficTruck
         : car.kind === 'camper'
           ? sprites.trafficCampers[car.paint % sprites.trafficCampers.length]
-          : sprites.trafficCars[car.paint % sprites.trafficCars.length]
+          : car.kind === 'superbike'
+            ? sprites.trafficSuperbike
+            : car.kind === 'police'
+              ? sprites.trafficPolice
+              : car.kind === 'surfWagon'
+                ? sprites.trafficSurfWagon
+                : sprites.trafficCars[car.paint % sprites.trafficCars.length]
     const t = (car.z % SEGMENT_LENGTH) / SEGMENT_LENGTH
     const scale = lerp(seg.p1.screen.scale, seg.p2.screen.scale, t)
     if (scale <= 0 || seg.p1.camera.z <= CAMERA_DEPTH) continue
@@ -1769,7 +1775,7 @@ function renderTraffic(
 
     // Turn the car to match what the camera sees: the road's heading here (so cars lean
     // into bends with the road) minus the direction we're looking at it from (so a car
-    // off to one side shows its near flank)
+    // off to one side shows its near flank). Superbikes also lean noticeably into lane changes!
     const laneX = (car.lane + side * forkOffset(seg)) * ROAD_HALF_WIDTH
     const camX = lerp(seg.p1.camera.x, seg.p2.camera.x, t) + laneX
     const camZ = lerp(seg.p1.camera.z, seg.p2.camera.z, t)
@@ -1777,7 +1783,11 @@ function renderTraffic(
       seg.p2.camera.x - seg.p1.camera.x,
       seg.p2.camera.z - seg.p1.camera.z,
     )
-    const yaw = heading - Math.atan2(camX, camZ)
+    const laneLean =
+      car.kind === 'superbike'
+        ? clamp((car.targetLane - car.lane) * 0.45, -0.28, 0.28)
+        : 0
+    const yaw = heading - Math.atan2(camX, camZ) + laneLean
     const frame = yawToFrameIndex(clamp(yaw / set.maxYawRad, -1, 1), set.count)
     const img = set.frames[frame][wheelFrame]
 
@@ -1796,7 +1806,8 @@ function renderTraffic(
     const sx = x - w / 2
     const kx = w / img.width
     const ky = h / img.height
-    const isTall = car.kind !== 'car'
+    const isTall = car.kind === 'truck' || car.kind === 'camper' || car.kind === 'surfWagon'
+    const isBike = car.kind === 'superbike'
     // Road-locked contact shadow under traffic vehicles
     if (visibleH >= h * 0.76 && w >= 10) {
       const lx = sx + a.leftTire.x * kx
@@ -1805,9 +1816,17 @@ function renderTraffic(
       const ry = top + a.rightTire.y * ky
       const cx = (lx + rx) / 2
       const cy = (ly + ry) / 2
-      const shadowAlpha = (car.kind === 'truck' ? 0.5 : 0.44) * (1 - nightLevel * 0.35)
-      const shadowRy = isTall ? Math.max(1.5, w * 0.032) : Math.max(1.5, h * 0.065)
-      const shadowRx = isTall ? Math.max(4, Math.abs(rx - lx) * 0.68) : Math.max(4, w * 0.38)
+      const shadowAlpha = (car.kind === 'truck' ? 0.5 : isBike ? 0.4 : 0.44) * (1 - nightLevel * 0.35)
+      const shadowRy = isBike
+        ? Math.max(1.4, w * 0.048)
+        : isTall
+          ? Math.max(1.5, w * 0.032)
+          : Math.max(1.5, h * 0.065)
+      const shadowRx = isBike
+        ? Math.max(3, w * 0.22)
+        : isTall
+          ? Math.max(4, Math.abs(rx - lx) * 0.68)
+          : Math.max(4, w * 0.38)
       ctx.fillStyle = `rgba(6, 3, 14, ${shadowAlpha.toFixed(3)})`
       ctx.beginPath()
       ctx.ellipse(cx, cy, shadowRx, shadowRy, 0, 0, Math.PI * 2)
@@ -1831,14 +1850,20 @@ function renderTraffic(
       Math.round(w),
       Math.round(visibleH),
     )
+    if (car.kind === 'police' && a.roofLights && a.roofLights.length === 2 && visibleH >= h * 0.38) {
+      const redPt = [sx + a.roofLights[0].x * kx, top + a.roofLights[0].y * ky] as const
+      const bluePt = [sx + a.roofLights[1].x * kx, top + a.roofLights[1].y * ky] as const
+      renderPoliceBeaconLights(ctx, redPt, bluePt, groundY, w, Boolean(car.pursuit), state.time + car.paint * 0.37)
+    }
     if (nightLevel > 0.05 && visibleH >= h * 0.6) {
       const lcx = sx + (a.leftLight.x + a.leftLight.w * 0.5) * kx
       const lcy = top + (a.leftLight.y + a.leftLight.h * 0.5) * ky
       const rcx = sx + (a.rightLight.x + a.rightLight.w * 0.5) * kx
       const rcy = top + (a.rightLight.y + a.rightLight.h * 0.5) * ky
-      const roofPts = a.roofLights
-        ? a.roofLights.map((p) => [sx + p.x * kx, top + p.y * ky] as const)
-        : undefined
+      const roofPts =
+        car.kind !== 'police' && a.roofLights
+          ? a.roofLights.map((p) => [sx + p.x * kx, top + p.y * ky] as const)
+          : undefined
       renderTrafficLights(ctx, lcx, lcy, rcx, rcy, groundY, w, h, isTall, roofPts)
     }
   }
@@ -1902,6 +1927,67 @@ function renderTrafficLights(
   }
   ctx.globalAlpha = 1
   ctx.globalCompositeOperation = 'source-over'
+}
+
+let policeBlueGlowCanvas: HTMLCanvasElement | null = null
+function getPoliceBlueGlow(): HTMLCanvasElement {
+  if (policeBlueGlowCanvas) return policeBlueGlowCanvas
+  const s = 64
+  const c = document.createElement('canvas')
+  c.width = s
+  c.height = s
+  const g = c.getContext('2d')!
+  const grad = g.createRadialGradient(s / 2, s / 2, 1, s / 2, s / 2, s / 2)
+  grad.addColorStop(0, 'rgba(235, 250, 255, 1)')
+  grad.addColorStop(0.28, 'rgba(72, 178, 255, 0.85)')
+  grad.addColorStop(0.65, 'rgba(24, 96, 255, 0.32)')
+  grad.addColorStop(1, 'rgba(16, 64, 255, 0)')
+  g.fillStyle = grad
+  g.fillRect(0, 0, s, s)
+  policeBlueGlowCanvas = c
+  return c
+}
+
+/** Alternating red/blue Highway Patrol roof lightbar strobe (rapid pursuit flash + wet road reflections) */
+function renderPoliceBeaconLights(
+  ctx: DrawContext,
+  redPt: readonly [number, number],
+  bluePt: readonly [number, number],
+  groundY: number,
+  w: number,
+  pursuit: boolean,
+  phaseTime: number,
+): void {
+  const redHalo = getTailGlow()
+  const blueHalo = getPoliceBlueGlow()
+  const hz = pursuit ? 11.5 : 5.2
+  const cycle = (phaseTime * hz) % 2
+  const redOn = cycle < 1
+  const pulse = 0.55 + 0.45 * Math.sin((cycle % 1) * Math.PI)
+  const baseA = (pursuit ? 0.92 : 0.62) + nightLevel * 0.25
+  const r = Math.max(2.5, w * (pursuit ? 0.14 : 0.1))
+
+  ctx.globalCompositeOperation = 'lighter'
+  ;(ctx as Partial<GpuContext>).setEmissive?.(pursuit ? 0.85 : 0.5)
+
+  // Active beacon flares brightly while the off-side keeps a faint warm ember
+  ctx.globalAlpha = clamp(baseA * (redOn ? pulse : 0.18), 0, 1)
+  ctx.drawImage(redHalo, redPt[0] - r * 1.45, redPt[1] - r * 0.95, r * 2.9, r * 1.9)
+
+  ctx.globalAlpha = clamp(baseA * (!redOn ? pulse : 0.18), 0, 1)
+  ctx.drawImage(blueHalo, bluePt[0] - r * 1.45, bluePt[1] - r * 0.95, r * 2.9, r * 1.9)
+
+  // Cast alternating red/blue light reflection onto wet midnight asphalt!
+  if (nightLevel > 0.12 && weather.wet > 0.05) {
+    const activeHalo = redOn ? redHalo : blueHalo
+    const activeX = redOn ? redPt[0] : bluePt[0]
+    ctx.globalAlpha = clamp(nightLevel * weather.wet * pulse * (pursuit ? 0.55 : 0.35), 0, 0.7)
+    ctx.drawImage(activeHalo, activeX - w * 0.36, groundY - r * 0.35, w * 0.72, w * 0.28)
+  }
+
+  ctx.globalAlpha = 1
+  ctx.globalCompositeOperation = 'source-over'
+  ;(ctx as Partial<GpuContext>).setEmissive?.(true)
 }
 
 /** Desert: dust kicked up behind a car, puffs drifting out and fading */

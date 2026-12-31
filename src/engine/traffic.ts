@@ -1,4 +1,4 @@
-import type { ForkChoice, GameState, RouteId, Track, TrafficCar } from '../types';
+import type { ForkChoice, GameState, RouteId, Track, TrafficCar, TrafficVehicleKind } from '../types';
 import { MAX_SPEED, SEGMENT_LENGTH } from './constants';
 import { choicesTo, cumulativeDifficulty, forkOffset, isOnPathTo, nextRouteId, sideOf } from './route';
 
@@ -15,21 +15,69 @@ export const CAMPER_MIN_SPEED = 0.62;
 export const CAMPER_MAX_SPEED = 0.86;
 const CAMPER_SLOW_MAX = 0.72;
 const CAMPER_FAST_MIN = 0.76;
-/** Chance each spawned/recycled vehicle is a camper bus (capped by MAX_CAMPERS active) */
-const CAMPER_SPAWN_CHANCE = 0.3;
-const MAX_CAMPERS = 4;
 /** Rare 80s Turbo Cola cab-over box truck (sightline blocker that holds its lane) */
 export const TRUCK_MIN_SPEED = 0.56;
 export const TRUCK_MAX_SPEED = 0.66;
-const TRUCK_SPAWN_CHANCE = 0.14;
-const MAX_TRUCKS = 2;
-/** Distance ahead a faster sports car checks for a slower vehicle in its lane before overtaking */
+/** Fast, agile 80s Hang-On style superbike that weaves around slower highway traffic */
+export const SUPERBIKE_MIN_SPEED = 0.88;
+export const SUPERBIKE_MAX_SPEED = 0.98;
+/** Highway Patrol cruiser: brisk interceptor that surges into pursuit when you speed close */
+export const POLICE_MIN_SPEED = 0.84;
+export const POLICE_MAX_SPEED = 0.97;
+/** Laid-back 80s Woodie surf station wagon cruising coastal & road-trip outer lanes */
+export const SURF_WAGON_MIN_SPEED = 0.68;
+export const SURF_WAGON_MAX_SPEED = 0.8;
+
+/** Maximum simultaneous active count per special vehicle class so the road stays varied */
+const MAX_ACTIVE_BY_KIND: Record<TrafficVehicleKind, number> = {
+  car: TRAFFIC_COUNT,
+  camper: 3,
+  truck: 2,
+  superbike: 3,
+  police: 2,
+  surfWagon: 3,
+};
+
+/**
+ * Per-biome traffic flavor weights so each route feels geographically authentic:
+ * - Beach / Surf / Coast / Miami Strip: Woodie surf wagons, campers, superbikes & Miami patrol
+ * - Neon City / Downtown / Causeway: Highway Patrol cruisers, superbikes, box trucks & sports cars
+ * - Desert Highway: Highway Patrol interceptors, superbikes, long-haul box trucks
+ * - Forest / Woods / Autumn / Alpine Pass: campers, road-trip surf wagons & sports cars (no bikes in snow!)
+ */
+const BIOME_VEHICLE_WEIGHTS: Record<RouteId, Record<TrafficVehicleKind, number>> = {
+  trunk:    { car: 0.30, camper: 0.12, truck: 0.10, superbike: 0.18, police: 0.12, surfWagon: 0.18 },
+  beach:    { car: 0.24, camper: 0.18, truck: 0.06, superbike: 0.14, police: 0.08, surfWagon: 0.30 },
+  surf:     { car: 0.22, camper: 0.20, truck: 0.04, superbike: 0.14, police: 0.04, surfWagon: 0.36 },
+  coast:    { car: 0.24, camper: 0.14, truck: 0.08, superbike: 0.24, police: 0.10, surfWagon: 0.20 },
+  neon:     { car: 0.30, camper: 0.04, truck: 0.14, superbike: 0.24, police: 0.26, surfWagon: 0.02 },
+  downtown: { car: 0.30, camper: 0.02, truck: 0.16, superbike: 0.20, police: 0.30, surfWagon: 0.02 },
+  causeway: { car: 0.28, camper: 0.04, truck: 0.14, superbike: 0.26, police: 0.26, surfWagon: 0.02 },
+  desert:   { car: 0.26, camper: 0.10, truck: 0.16, superbike: 0.22, police: 0.24, surfWagon: 0.02 },
+  canyon:   { car: 0.26, camper: 0.14, truck: 0.08, superbike: 0.26, police: 0.12, surfWagon: 0.14 },
+  forest:   { car: 0.34, camper: 0.26, truck: 0.10, superbike: 0.06, police: 0.08, surfWagon: 0.16 },
+  woods:    { car: 0.36, camper: 0.28, truck: 0.10, superbike: 0.04, police: 0.06, surfWagon: 0.16 },
+  autumn:   { car: 0.30, camper: 0.22, truck: 0.12, superbike: 0.12, police: 0.10, surfWagon: 0.14 },
+  mist:     { car: 0.44, camper: 0.34, truck: 0.12, superbike: 0.00, police: 0.06, surfWagon: 0.04 },
+  ruins:    { car: 0.40, camper: 0.26, truck: 0.12, superbike: 0.10, police: 0.04, surfWagon: 0.08 },
+  temple:   { car: 0.44, camper: 0.26, truck: 0.10, superbike: 0.10, police: 0.02, surfWagon: 0.08 },
+};
+
+const COASTAL_ROUTES: ReadonlySet<RouteId> = new Set(['trunk', 'beach', 'surf', 'coast']);
+const ALL_VEHICLE_KINDS: readonly TrafficVehicleKind[] = ['car', 'camper', 'truck', 'superbike', 'police', 'surfWagon'];
+
+/** Fast vehicles that actively change lanes to overtake slower traffic */
+function isAgileOvertaker(kind: TrafficVehicleKind): boolean {
+  return kind === 'car' || kind === 'superbike' || kind === 'police';
+}
+
+/** Distance ahead a faster vehicle checks for a slower vehicle in its lane before overtaking */
 const OVERTAKE_LOOK_AHEAD = 36 * SEGMENT_LENGTH;
-/** Lateral speed (road half-widths/sec) when a faster sports car shifts lanes around a camper */
+/** Lateral speed (road half-widths/sec) when a faster sports car shifts lanes around a slower cruiser */
 const LANE_CHANGE_SPEED = 1.28;
 /** The three lane centres (the road has two dashed dividers) */
 const LANES = [-2 / 3, 0, 2 / 3];
-/** Campers favour the outer slow lanes (75%) and stay locked in whichever lane they pick */
+/** Slow cruisers favour the outer slow lanes and stay locked in whichever lane they pick */
 const CAMPER_OUTER_LANES = [-2 / 3, 2 / 3];
 /** Cars this far behind (segments) are moved ahead again... */
 const RECYCLE_BEHIND = 20;
@@ -129,6 +177,51 @@ function isSafePlacement(
   return taken.size < 3;
 }
 
+/** Resolves which route a car will land on at `progress` along `choices`, for biome-aware spawning */
+function routeAtProgress(track: Track, progress: number, choices: readonly ForkChoice[]): RouteId {
+  let route: RouteId = 'trunk';
+  let z = progress;
+  while (z >= track.routes[route].length) {
+    const next = nextRouteId(track, route, choices[track.depth[route]] ?? 'left');
+    if (!next) break;
+    z -= track.routes[route].length;
+    route = next;
+  }
+  return route;
+}
+
+/** Picks a vehicle class weighted for `routeId`, respecting active per-class caps */
+function pickBiomeVehicleKind(
+  routeId: RouteId,
+  car: TrafficCar,
+  otherCars: readonly TrafficCar[],
+): TrafficVehicleKind {
+  const counts: Record<TrafficVehicleKind, number> = {
+    car: 0,
+    camper: 0,
+    truck: 0,
+    superbike: 0,
+    police: 0,
+    surfWagon: 0,
+  };
+  for (const other of otherCars) {
+    if (other !== car) counts[other.kind] += 1;
+  }
+  const weights = BIOME_VEHICLE_WEIGHTS[routeId] ?? BIOME_VEHICLE_WEIGHTS.trunk;
+  let total = 0;
+  for (const k of ALL_VEHICLE_KINDS) {
+    if (counts[k] < MAX_ACTIVE_BY_KIND[k]) total += weights[k];
+  }
+  if (total <= 0) return 'car';
+  let r = Math.random() * total;
+  for (const k of ALL_VEHICLE_KINDS) {
+    if (counts[k] >= MAX_ACTIVE_BY_KIND[k]) continue;
+    r -= weights[k];
+    if (r <= 0) return k;
+  }
+  return 'car';
+}
+
 /** Puts a car at a course distance along the roads its fork choices lead to. */
 function placeAt(
   track: Track,
@@ -138,25 +231,30 @@ function placeAt(
   otherCars: readonly TrafficCar[],
   override?: { kind?: TrafficCar['kind']; lane?: number; speed?: number },
 ): void {
-  const activeCampers = otherCars.reduce((n, c) => n + (c !== car && c.kind === 'camper' ? 1 : 0), 0);
-  const activeTrucks = otherCars.reduce((n, c) => n + (c !== car && c.kind === 'truck' ? 1 : 0), 0);
-  const roll = Math.random();
-  const spawnTruck = override?.kind
-    ? override.kind === 'truck'
-    : activeTrucks < MAX_TRUCKS && roll < TRUCK_SPAWN_CHANCE;
-  const spawnCamper = override?.kind
-    ? override.kind === 'camper'
-    : !spawnTruck && activeCampers < MAX_CAMPERS && roll < TRUCK_SPAWN_CHANCE + CAMPER_SPAWN_CHANCE;
-  car.kind = spawnTruck ? 'truck' : spawnCamper ? 'camper' : 'car';
+  const targetRoute = routeAtProgress(track, progress, choices);
+  const kind = override?.kind ?? pickBiomeVehicleKind(targetRoute, car, otherCars);
+  car.kind = kind;
 
-  let lane =
-    override?.lane !== undefined
-      ? override.lane
-      : spawnTruck
-        ? (Math.random() < 0.85 ? pick(CAMPER_OUTER_LANES) : 0)
-        : spawnCamper
-          ? (Math.random() < 0.65 ? pick(CAMPER_OUTER_LANES) : 0)
-          : pick(LANES);
+  let lane: number;
+  if (override?.lane !== undefined) {
+    lane = override.lane;
+  } else if (kind === 'truck') {
+    lane = Math.random() < 0.85 ? pick(CAMPER_OUTER_LANES) : 0;
+  } else if (kind === 'surfWagon') {
+    // Surf wagons cruise the outer scenic lane (bias toward ocean-side right lane on coastal roads!)
+    if (COASTAL_ROUTES.has(targetRoute) && Math.random() < 0.58) lane = 2 / 3;
+    else lane = Math.random() < 0.78 ? pick(CAMPER_OUTER_LANES) : 0;
+  } else if (kind === 'camper') {
+    lane = Math.random() < 0.65 ? pick(CAMPER_OUTER_LANES) : 0;
+  } else if (kind === 'police') {
+    // Highway Patrol prefers center/fast left patrol lanes
+    lane = Math.random() < 0.72 ? (Math.random() < 0.5 ? 0 : -2 / 3) : 2 / 3;
+  } else if (kind === 'superbike') {
+    // Superbikes love carving the fast center and left passing lanes
+    lane = Math.random() < 0.75 ? (Math.random() < 0.55 ? -2 / 3 : 0) : 2 / 3;
+  } else {
+    lane = pick(LANES);
+  }
 
   // Enforce 3-lane anti-wall safety: if this lane would seal all 3 lanes, pick a safe lane or shift slightly ahead
   if (!isSafePlacement(track, car, progress, lane, otherCars)) {
@@ -172,18 +270,32 @@ function placeAt(
 
   if (override?.speed !== undefined) {
     car.speed = override.speed;
-    car.paint = car.kind === 'truck' ? 0 : car.kind === 'camper' ? (Math.random() < 0.42 ? 0 : 1 + Math.floor(Math.random() * 4)) : Math.floor(Math.random() * 64);
-  } else if (spawnTruck) {
+    car.paint =
+      kind === 'camper'
+        ? (Math.random() < 0.42 ? 0 : 1 + Math.floor(Math.random() * 4))
+        : kind === 'car'
+          ? Math.floor(Math.random() * 64)
+          : 0;
+  } else if (kind === 'truck') {
     car.speed = MAX_SPEED * (TRUCK_MIN_SPEED + Math.random() * (TRUCK_MAX_SPEED - TRUCK_MIN_SPEED));
     car.paint = 0;
-  } else if (spawnCamper) {
+  } else if (kind === 'surfWagon') {
+    car.speed = MAX_SPEED * (SURF_WAGON_MIN_SPEED + Math.random() * (SURF_WAGON_MAX_SPEED - SURF_WAGON_MIN_SPEED));
+    car.paint = 0;
+  } else if (kind === 'camper') {
     // Roughly half are classic slow cruisers, half are brisker highway buses
     const fastBus = Math.random() < 0.45;
     const minShare = fastBus ? CAMPER_FAST_MIN : CAMPER_MIN_SPEED;
     const maxShare = fastBus ? CAMPER_MAX_SPEED : CAMPER_SLOW_MAX;
     car.speed = MAX_SPEED * (minShare + Math.random() * (maxShare - minShare));
-    // Classic red & cream camper (0) shows up most often; other vintage two-tone paints share the rest
     car.paint = Math.random() < 0.42 ? 0 : 1 + Math.floor(Math.random() * 4);
+  } else if (kind === 'police') {
+    // Patrol cruise pace (surges higher when player approaches in pursuit!)
+    car.speed = MAX_SPEED * (POLICE_MIN_SPEED + Math.random() * 0.08);
+    car.paint = 0;
+  } else if (kind === 'superbike') {
+    car.speed = MAX_SPEED * (SUPERBIKE_MIN_SPEED + Math.random() * (SUPERBIKE_MAX_SPEED - SUPERBIKE_MIN_SPEED));
+    car.paint = 0;
   } else {
     car.speed = MAX_SPEED * (MIN_SPEED + Math.random() * (MAX_SPEED_SHARE - MIN_SPEED));
     car.paint = Math.floor(Math.random() * 64);
@@ -191,6 +303,7 @@ function placeAt(
   car.choices = choices;
   car.ahead = true;
   car.nearMissed = false;
+  car.pursuit = false;
   car.route = 'trunk';
   car.z = progress;
   followRoad(track, car);
@@ -223,18 +336,21 @@ function placeFormation(
   const anchorOuter = Math.abs(anchor.targetLane) > 0.3;
   const roll = Math.random();
 
-  // 1. Live Overtake Setup: spawn a quick sports car right behind a slower camper/truck in the same lane!
-  if (anchor.kind !== 'car' && roll < 0.42) {
+  // 1. Live Overtake Setup: spawn a quick sports car or superbike right behind a slower cruiser!
+  if (!isAgileOvertaker(anchor.kind) && roll < 0.42) {
     const p = anchorProg - (20 + Math.random() * 10) * SEGMENT_LENGTH;
-    const speed = MAX_SPEED * (0.87 + Math.random() * 0.06);
+    const route = routeAtProgress(track, p, choices);
+    const useBike = (BIOME_VEHICLE_WEIGHTS[route]?.superbike ?? 0) >= 0.14 && Math.random() < 0.42;
+    const kind: TrafficVehicleKind = useBike ? 'superbike' : 'car';
+    const speed = MAX_SPEED * (useBike ? 0.91 + Math.random() * 0.06 : 0.87 + Math.random() * 0.06);
     if (p > playerProgress + 145 * SEGMENT_LENGTH && isSafePlacement(track, car, p, anchor.targetLane, otherCars)) {
-      placeAt(track, car, p, choices, otherCars, { kind: 'car', lane: anchor.targetLane, speed });
+      placeAt(track, car, p, choices, otherCars, { kind, lane: anchor.targetLane, speed });
       return true;
     }
   }
 
-  // 2. Rolling Roadblock + Open Passing Lane: offset a center-lane car ahead of an outer truck/camper
-  if (anchor.kind !== 'car' && anchorOuter && roll < 0.78) {
+  // 2. Rolling Roadblock + Open Passing Lane: offset a center-lane car ahead of an outer cruiser
+  if (!isAgileOvertaker(anchor.kind) && anchorOuter && roll < 0.78) {
     const p = anchorProg + (20 + Math.random() * 14) * SEGMENT_LENGTH;
     const speed = MAX_SPEED * (0.82 + Math.random() * 0.08);
     if (isSafePlacement(track, car, p, 0, otherCars)) {
@@ -243,8 +359,8 @@ function placeFormation(
     }
   }
 
-  // 3. Twin Outer Gate (center-lane needle thread!): matched-speed sports cars in left & right outer lanes
-  if (anchor.kind === 'car' && anchorOuter && diff > 0 && roll < 0.45) {
+  // 3. Twin Outer Gate (center-lane needle thread!): matched-speed agile cars in left & right outer lanes
+  if (isAgileOvertaker(anchor.kind) && anchorOuter && diff > 0 && roll < 0.45) {
     const oppLane = anchor.targetLane > 0 ? -2 / 3 : 2 / 3;
     const p = anchorProg + (Math.random() < 0.5 ? 1 : -1) * (10 + Math.random() * 8) * SEGMENT_LENGTH;
     if (p > playerProgress + 150 * SEGMENT_LENGTH && isSafePlacement(track, car, p, oppLane, otherCars)) {
@@ -312,23 +428,31 @@ export function onYourRoad(state: GameState, track: Track, car: TrafficCar): boo
 }
 
 /**
- * Lets faster sports cars switch smoothly into an open lane when catching a slower vehicle
- * (such as a camper bus) ahead. Camper buses never change lanes.
+ * Lets agile vehicles (sports cars, superbikes, Highway Patrol) switch smoothly into an open
+ * lane when catching a slower cruiser (camper, surf wagon, box truck) ahead. Cruisers hold their lane.
  */
 function updateLaneOvertaking(cars: readonly TrafficCar[], dt: number): void {
   for (const car of cars) {
-    if (car.kind !== 'car') {
-      // Campers and box trucks hold their lane faithfully
+    if (!isAgileOvertaker(car.kind)) {
+      // Campers, surf wagons, and box trucks hold their lane faithfully
       car.targetLane = car.lane;
       continue;
     }
+
+    const lookAhead = car.kind === 'superbike' ? OVERTAKE_LOOK_AHEAD * 1.15 : OVERTAKE_LOOK_AHEAD;
+    const laneSpeed =
+      car.kind === 'superbike'
+        ? LANE_CHANGE_SPEED * 1.48
+        : car.kind === 'police'
+          ? LANE_CHANGE_SPEED * 1.16
+          : LANE_CHANGE_SPEED;
 
     // Check whether a slower vehicle blocks our target lane ahead on the same route
     let blocked = false;
     for (const other of cars) {
       if (other === car || other.route !== car.route) continue;
       const gap = other.z - car.z;
-      if (gap <= 0 || gap > OVERTAKE_LOOK_AHEAD) continue;
+      if (gap <= 0 || gap > lookAhead) continue;
       if (other.speed >= car.speed - 20) continue;
       if (Math.abs(other.lane - car.targetLane) < 0.45) {
         blocked = true;
@@ -344,7 +468,7 @@ function updateLaneOvertaking(cars: readonly TrafficCar[], dt: number): void {
         const occupied = cars.some((other) => {
           if (other === car || other.route !== car.route) return false;
           const gap = other.z - car.z;
-          return gap > -8 * SEGMENT_LENGTH && gap < OVERTAKE_LOOK_AHEAD && Math.abs(other.lane - cand) < 0.48;
+          return gap > -8 * SEGMENT_LENGTH && gap < lookAhead && Math.abs(other.lane - cand) < 0.48;
         });
         if (!occupied) {
           car.targetLane = cand;
@@ -356,7 +480,7 @@ function updateLaneOvertaking(cars: readonly TrafficCar[], dt: number): void {
     // Smoothly glide into targetLane
     const diff = car.targetLane - car.lane;
     if (Math.abs(diff) > 0.002) {
-      const step = LANE_CHANGE_SPEED * dt;
+      const step = laneSpeed * dt;
       car.lane += Math.abs(diff) <= step ? diff : Math.sign(diff) * step;
     } else {
       car.lane = car.targetLane;
@@ -375,6 +499,22 @@ export function updateTraffic(state: GameState, track: Track, dt: number): numbe
   updateLaneOvertaking(state.traffic, dt);
 
   for (const car of state.traffic) {
+    // Highway Patrol pursuit behavior: when the player closes in at high speed, kick into rapid
+    // red/blue strobe and surge up toward interceptor pace!
+    if (car.kind === 'police') {
+      const distAhead = progressOf(track, car.route, car.z) - playerProgress;
+      const playerFast = state.speed > MAX_SPEED * 0.82 || state.boostTimer > 0;
+      if (playerFast && distAhead > -4 * SEGMENT_LENGTH && distAhead < 48 * SEGMENT_LENGTH && onYourRoad(state, track, car)) {
+        car.pursuit = true;
+      } else if (distAhead > 68 * SEGMENT_LENGTH || distAhead < -10 * SEGMENT_LENGTH) {
+        car.pursuit = false;
+      }
+      if (car.pursuit) {
+        const target = MAX_SPEED * POLICE_MAX_SPEED;
+        car.speed += (target - car.speed) * Math.min(1, dt * 1.4);
+      }
+    }
+
     car.z += car.speed * dt;
     followRoad(track, car);
 
