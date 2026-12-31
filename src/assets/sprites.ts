@@ -2062,6 +2062,9 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
     tollBooth: worldHd.props.tollBooth!,
     metroSign: worldHd.props.metroSign!,
     expresswayGantry: worldHd.props.expresswayGantry!,
+    lakesCottage: worldHd.props.lakesCottage!,
+    lakesBarn: worldHd.props.lakesBarn!,
+    lakesTerrace: worldHd.props.lakesTerrace!,
     ...worldHd.props,
   };
 
@@ -2134,6 +2137,7 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
     props,
     propVariants,
     propGlow,
+    fellside: worldHd.fellside,
     pickups: worldHd.pickups ?? buildPickupSprites(),
   };
 }

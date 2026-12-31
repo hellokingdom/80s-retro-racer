@@ -433,7 +433,7 @@ const TRACKER_PROP_GROUPS: ReadonlyArray<{ title: string; kinds: readonly Roadsi
   },
   {
     title: 'LAKE DISTRICT',
-    kinds: ['drystoneWall', 'woodenFence', 'crag', 'waterfall', 'fell', 'kirkstoneInn', 'herdwick', 'bracken'],
+    kinds: ['drystoneWall', 'woodenFence', 'crag', 'waterfall', 'fell', 'kirkstoneInn', 'lakesCottage', 'lakesBarn', 'lakesTerrace', 'herdwick', 'bracken'],
   },
   {
     title: 'ALPINE SNOW PASS',

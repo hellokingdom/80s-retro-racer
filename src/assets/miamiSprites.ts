@@ -227,8 +227,8 @@ export const NANO_BANANA_PROP_KINDS: ReadonlySet<RoadsideSpriteKind> = new Set([
   'ruinPyramid', 'ruinWall', 'ruinBrazier', 'ruinFallenColumn', 'ruinMonolith', 'rubble',
   // Egypt (7)
   'egyptPyramid', 'sphinx', 'templePylon', 'lotusColumn', 'anubisShrine', 'pharaohColossus', 'papyrus',
-  // Lake District (8)
-  'drystoneWall', 'woodenFence', 'crag', 'waterfall', 'fell', 'kirkstoneInn', 'herdwick', 'bracken',
+  // Lake District (11)
+  'drystoneWall', 'woodenFence', 'crag', 'waterfall', 'fell', 'kirkstoneInn', 'lakesCottage', 'lakesBarn', 'lakesTerrace', 'herdwick', 'bracken',
   // Alpine Snow Pass (6)
   'snowPine', 'alpineChalet', 'glacierSpire', 'skiSign', 'snowDrift', 'snowCrag',
   // Volcanic Surf Atoll (6)

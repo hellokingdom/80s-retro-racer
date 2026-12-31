@@ -104,6 +104,9 @@ export type RoadsideSpriteKind =
   | 'waterfall'
   | 'fell'
   | 'kirkstoneInn'
+  | 'lakesCottage'
+  | 'lakesBarn'
+  | 'lakesTerrace'
   | 'herdwick'
   | 'bracken'
   // More tree styles
@@ -751,6 +754,8 @@ export interface GameState {
 }
 
 export interface SpriteAtlas {
+  /** Seamless Lake District hillside (see engine/fellTerrain.ts) */
+  fellside: HTMLCanvasElement;
   /** Road texture sprites sliced scanline-by-scanline to undulate with curves & hills */
   roadLight: HTMLCanvasElement;
   roadDark: HTMLCanvasElement;

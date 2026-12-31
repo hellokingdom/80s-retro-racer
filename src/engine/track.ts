@@ -10,6 +10,7 @@ import type {
 } from '../types';
 import { AUTUMN_TREE_KINDS, FORK_SEPARATION, ROAD_HALF_WIDTH, RUMBLE_LENGTH, SEA_EDGE, SEGMENT_LENGTH, TREE_AUTUMN, TREE_SHADES } from './constants';
 import { installCoastPrototype } from './coastTerrain';
+import { installFells } from './fellTerrain';
 import { stageLandmark } from './routeLandmarks';
 import { easeIn, easeInOut, easeOut } from './projection';
 import { ALL_ROUTES, FINISH_ROUTES, ROUTE_TREE, roadDifficulty } from './route';
@@ -436,6 +437,47 @@ function createSegmentPoint(z: number, y: number): SegmentPoint {
 function rand(seed: number): number {
   const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
   return x - Math.floor(x);
+}
+
+type LakesHome = { kind: RoadsideSpriteKind; side: -1 | 1; offset: number; scale: number; variant?: number };
+/** Clear ground kept around a Lakes house (segments) */
+const HOME_CLEARING = 8;
+
+/**
+ * Where the houses stand in the Lakes: a village every `village` segments (0 = none), with a
+ * terrace and cottages on both sides of the road, and farms on their own in between.
+ */
+function lakesHomes(start: number, end: number, village: number): Map<number, LakesHome> {
+  const homes = new Map<number, LakesHome>();
+  const add = (at: number, kind: RoadsideSpriteKind, side: -1 | 1, offset = 2.5): void => {
+    if (at < end - 6) homes.set(at, { kind, side, offset, scale: 1.15, variant: Math.floor(rand(at * 3.3) * 3) });
+  };
+  if (village === 0) {
+    // The pass: the inn, and a farm or barn now and then
+    for (let i = start + 60, n = 0; i < end; i += 95, n++) {
+      const side: -1 | 1 = n % 2 ? -1 : 1;
+      if (n % 4 === 1) homes.set(i, { kind: 'kirkstoneInn', side, offset: 2.6, scale: 1.22 });
+      else add(i, n % 4 === 3 ? 'lakesBarn' : 'lakesCottage', side, 2.6);
+    }
+    return homes;
+  }
+  for (let i = start + 50; i < end; i += village) {
+    add(i, 'lakesCottage', 1);
+    add(i + 14, 'lakesCottage', -1, 2.45);
+    add(i + 26, 'lakesTerrace', 1, 3);
+    add(i + 48, 'lakesCottage', -1, 2.45);
+    add(i + 58, 'lakesCottage', 1);
+    add(i + 76, 'lakesBarn', 1, 2.7);
+    // On the way to the next one
+    add(i + 160, 'lakesCottage', 1, 2.8);
+    add(i + 235, 'lakesBarn', 1, 2.8);
+  }
+  return homes;
+}
+
+function nearHome(homes: Map<number, LakesHome>, at: number, side: -1 | 1): boolean {
+  for (let n = -HOME_CLEARING; n <= HOME_CLEARING; n++) if (homes.get(at + n)?.side === side) return true;
+  return false;
 }
 
 class TrackBuilder {
@@ -1234,7 +1276,9 @@ class TrackBuilder {
       }
 
       case 'patterdale': {
-        // Patterdale by Ullswater: clean stone walls/fences, airy lakeside birches & oaks, sheep & fells
+        // Patterdale by Ullswater: fells on the right and across the lake (see fellTerrain.ts),
+        // villages of whitewashed and slate cottages, stone walls, birches, sheep & bracken
+        const homes = lakesHomes(start, end, 320);
         for (let i = start; i < end; i++) {
           const local = i - start;
           if (local % 2 === 0) {
@@ -1242,62 +1286,63 @@ class TrackBuilder {
             const fence = Math.floor(local / 44) % 2 === 1;
             this.addSprite(i, { kind: fence ? 'woodenFence' : 'drystoneWall', offset: 1.48, scale: 1.18 });
           }
-          if (local % 11 === 4) {
+          const home = homes.get(i);
+          if (home) this.addSprite(i, { ...home, offset: home.side * home.offset });
+          if (local % 13 === 4 && !nearHome(homes, i, 1)) {
             const r = rand(i * 2.3);
-            const kind: RoadsideSpriteKind = r < 0.45 ? 'umbrellaPine' : r < 0.8 ? 'birch' : 'pine';
+            const kind: RoadsideSpriteKind = r < 0.3 ? 'autumnMaple' : r < 0.68 ? 'birch' : 'pine';
             this.addSprite(i, { kind, offset: 2.35 + rand(i * 2.9) * 1.6, scale: 1.2 + rand(i * 3.1) * 0.35 });
           }
-          if (local % 18 === 8) {
+          if (local % 18 === 8 && !nearHome(homes, i, -1)) {
             this.addSprite(i, { kind: 'birch', offset: -(2.2 + rand(i * 3.7) * 0.6), scale: 1.12 });
           }
-          if (local % 16 === 6) this.addSprite(i, { kind: 'herdwick', offset: 2.0 + rand(i * 4.3) * 1.6, scale: 1 });
+          if (local % 16 === 6) this.addSprite(i, { kind: 'herdwick', offset: 2.0 + rand(i * 4.3) * 2.6, scale: 1 });
           if (local % 11 === 2) {
             const side: -1 | 1 = rand(i * 5.1) < 0.5 ? -1 : 1;
             this.addSprite(i, { kind: 'bracken', offset: side * (1.66 + rand(i * 5.7) * 0.5), scale: 0.95 });
           }
-          if (local % 56 === 22) this.addSprite(i, { kind: 'waterfall', offset: 3.9 + rand(i * 6.3) * 1.2, scale: 1.38 });
-          if (local % 28 === 14) this.addSprite(i, { kind: 'crag', offset: 3.7 + rand(i * 6.9) * 1.5, scale: 1.28 });
-          if (local % 42 === 11) {
-            const side: -1 | 1 = local % 84 === 11 ? -1 : 1;
-            this.addSprite(i, { kind: 'fell', offset: side * (8.5 + rand(i * 7.7) * 4), scale: 2.1 + rand(i * 8.3) * 0.7 });
-          }
+          if (local % 150 === 75) this.addSprite(i, { kind: 'waterfall', offset: 5.6 + rand(i * 6.3) * 0.8, scale: 1.15 });
+          if (local % 28 === 14) this.addSprite(i, { kind: 'crag', offset: 4.2 + rand(i * 6.9) * 2, scale: 1.28 });
+          // Yachts out on Ullswater
+          if (local % 70 === 30) this.addSprite(i, { kind: 'sailboat', offset: -(4 + rand(i * 7.7) * 1.7), scale: 1.2 });
         }
         break;
       }
 
       case 'kirkstonePass': {
-        // Kirkstone Pass: dramatic open pass between crags, stone walls, waterfalls & the hilltop inn
+        // Kirkstone Pass: the road climbs between two great fells (see fellTerrain.ts), past
+        // crags, stone walls, waterfalls, lonely farms & the inn at the top
+        const homes = lakesHomes(start, end, 0);
         for (let i = start; i < end; i++) {
           const local = i - start;
           if (local % 2 === 0) {
             this.addSprite(i, { kind: 'drystoneWall', offset: -1.48, scale: 1.18 });
             this.addSprite(i, { kind: 'drystoneWall', offset: 1.48, scale: 1.18 });
           }
+          const home = homes.get(i);
+          if (home) this.addSprite(i, { ...home, offset: home.side * home.offset });
           if (local % 13 === 0) {
             const side: -1 | 1 = local % 26 === 0 ? -1 : 1;
-            this.addSprite(i, { kind: 'crag', offset: side * (2.4 + rand(i * 2.7) * 1.3), scale: 1.2 + rand(i * 3.3) * 0.55 });
+            if (!nearHome(homes, i, side)) {
+              this.addSprite(i, { kind: 'crag', offset: side * (2.4 + rand(i * 2.7) * 1.3), scale: 1.2 + rand(i * 3.3) * 0.55 });
+            }
           }
           if (local % 19 === 9) {
             const side: -1 | 1 = rand(i * 3.9) < 0.5 ? -1 : 1;
-            this.addSprite(i, { kind: 'crag', offset: side * (4.1 + rand(i * 4.1) * 1.6), scale: 1.55 + rand(i * 4.7) * 0.45 });
+            this.addSprite(i, { kind: 'crag', offset: side * (4.4 + rand(i * 4.1) * 2.4), scale: 1.55 + rand(i * 4.7) * 0.45 });
           }
           if (local % 10 === 3) {
             const side: -1 | 1 = rand(i * 5.3) < 0.5 ? -1 : 1;
             this.addSprite(i, { kind: 'bracken', offset: side * (1.66 + rand(i * 5.9) * 0.6), scale: 0.95 });
           }
-          if (local % 20 === 11) {
+          if (local % 14 === 11) {
             const side: -1 | 1 = rand(i * 6.1) < 0.5 ? -1 : 1;
-            this.addSprite(i, { kind: 'herdwick', offset: side * (2.0 + rand(i * 6.7) * 1.2), scale: 1 });
+            this.addSprite(i, { kind: 'herdwick', offset: side * (2.0 + rand(i * 6.7) * 2.6), scale: 1 });
           }
-          if (local % 24 === 12) this.addSprite(i, { kind: 'pine', offset: -(2.8 + rand(i * 7.3) * 1.2), scale: 1.08 });
-          if (local % 44 === 18) {
-            const side: -1 | 1 = local % 88 === 18 ? 1 : -1;
-            this.addSprite(i, { kind: 'waterfall', offset: side * (3.5 + rand(i * 7.9) * 1.1), scale: 1.45 });
-          }
-          if (local % 140 === 70) this.addSprite(i, { kind: 'kirkstoneInn', offset: 2.7, scale: 1.22 });
-          if (local % 36 === 7) {
-            const side: -1 | 1 = local % 72 === 7 ? -1 : 1;
-            this.addSprite(i, { kind: 'fell', offset: side * (6.8 + rand(i * 8.9) * 3.4), scale: 2.25 + rand(i * 9.7) * 0.75 });
+          if (local % 24 === 12 && !nearHome(homes, i, -1)) this.addSprite(i, { kind: 'pine', offset: -(2.8 + rand(i * 7.3) * 1.2), scale: 1.08 });
+          if (local % 110 === 48) {
+            const side: -1 | 1 = local % 220 === 48 ? 1 : -1;
+            this.addSprite(i, { kind: 'waterfall', offset: side * (5.2 + rand(i * 7.9) * 0.8), scale: 1.2 });
           }
         }
         break;
@@ -2016,7 +2061,7 @@ class TrackBuilder {
       'chevronLeft', 'chevronRight', 'billboardTurbo', 'billboardSynth', 'billboardBeach', 'column',
       'neonSignArcade', 'neonSignDisco', 'streetLight', 'lighthouse', 'sailboat', 'lifeguardTower',
       // Walls, fences and road-edge markers stay beside the road
-      'drystoneWall', 'woodenFence', 'kirkstoneInn', 'skiSign', 'outriggerCanoe',
+      'drystoneWall', 'woodenFence', 'kirkstoneInn', 'lakesCottage', 'lakesBarn', 'lakesTerrace', 'waterfall', 'skiSign', 'outriggerCanoe',
       'terracottaWall', 'lemonGrove', 'soundBarrier', 'expresswayGantry', 'tollBooth', 'metroSign', 'sodiumLamp', 'routeSign',
     ]);
     const FORK_ZONES = new Set(['THE FORK', 'FOREST FORK', 'COAST FORK', 'SHORE FORK', 'RUINS FORK', 'WOODS FORK', 'NEON FORK']);
@@ -2257,6 +2302,7 @@ export function buildTrack(course: CourseLayout = { routes: COURSE }): Track {
     const route = routes[id];
     const end = route.finishRange?.[0] ?? route.finishIndex ?? (route.segments.length - FORK_LENGTH);
     stageLandmark(route, end, roadDifficulty(id));
+    installFells(route);
   }
   return track;
 }
@@ -2300,6 +2346,7 @@ export function buildArcadeCourseTrack(course: ArcadeCourseDef): Track {
   }
   const end = route.finishIndex ?? route.segments.length;
   stageLandmark(route, end, course.difficulty);
+  installFells(route);
   // Install coastal cliffs terrain prototype if the course uses Coast Highway
   if (course.acts.some((a) => a.zone === 'coastHighway')) {
     installCoastPrototype(route);

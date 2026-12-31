@@ -95,6 +95,11 @@ export interface GpuContext extends DrawContext {
   setGlassPane(x0: number, y0: number, x1: number, y1: number, cols: number, rows: number, clipY: number, amount: number): void;
   /** Fills a convex four-cornered shape with the current fill, without building a path */
   fillQuad(x0: number, y0: number, x1: number, y1: number, x2: number, y2: number, x3: number, y3: number): void;
+  /**
+   * Draws an image stretched over any four corners ([x, y] x 4), each at its own point in the
+   * image ([u, v] x 4, 0..1), multiplied by a colour (0..1)
+   */
+  imageQuad(image: HTMLCanvasElement, corners: readonly number[], uv: readonly number[], r: number, g: number, b: number): void;
   /** Draws an image multiplied by a colour (e.g. 0xff0000 keeps only its red channel) */
   drawTinted(image: ScreenCopy | HTMLCanvasElement, tint: number, dx: number, dy: number, dw: number, dh: number): void;
   /**
@@ -1670,6 +1675,24 @@ export class PixiContext implements GpuContext {
 
   drawTinted(image: ScreenCopy | HTMLCanvasElement, tint: number, dx: number, dy: number, dw: number, dh: number): void {
     this.image(image, 0, 0, image.width, image.height, dx, dy, dw, dh, ((tint >> 16) & 255) / 255, ((tint >> 8) & 255) / 255, (tint & 255) / 255);
+  }
+
+  imageQuad(image: HTMLCanvasElement, corners: readonly number[], uv: readonly number[], r: number, g: number, b: number): void {
+    const a = this.s.globalAlpha;
+    const source = a > 0 ? this.sourceOf(image) : null;
+    if (!source) return;
+    // Packed sprites sit somewhere on a shared page
+    const packed = (image as unknown) instanceof PackedImage ? (image as unknown as PackedImage) : null;
+    const u = (k: number): number => ((packed?.x ?? 0) + uv[k] * image.width) / source.width;
+    const v = (k: number): number => ((packed?.y ?? 0) + uv[k] * image.height) / source.height;
+    const m = this.s.matrix;
+    const x = (k: number): number => m.a * corners[k] + m.c * corners[k + 1] + m.tx;
+    const y = (k: number): number => m.b * corners[k] + m.d * corners[k + 1] + m.ty;
+    this.batchFor(source).push(
+      x(0), y(0), x(2), y(2), x(4), y(4), x(6), y(6),
+      u(0), v(1), u(2), v(3), u(4), v(5), u(6), v(7),
+      r, g, b, a,
+    );
   }
 
   private image(

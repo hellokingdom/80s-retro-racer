@@ -6,6 +6,7 @@ import {
   measureArcadeText,
   type HudPalette,
 } from './arcadeHud'
+import { drawFells, fellPropY } from './fellTerrain'
 import { drawCoastSprite, coastInView, coastPropY, drawCoastGround, recordCoastHorizon } from './coastTerrain'
 import { BRIDGE_LENGTH, BRIDGE_SCALE, LANDMARK_KINDS } from './routeLandmarks'
 import { computeCrashPose } from './collision'
@@ -501,6 +502,7 @@ export function renderFrame(
     setDistanceFog(ctx, state, seg.p1.camera.z)
     // Scenery fades in out of the distance instead of popping in at the draw limit
     sceneryAlpha = smoothstep01((DRAW_DISTANCE - n) / SCENERY_FADE_SEGMENTS)
+    drawFells(ctx, seg, sprites.fellside, sceneryAlpha)
     if (seg.bridgeStep !== undefined) renderBridgeCables(ctx, seg, seg.bridgeStep)
     if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state, coastalPass ? n : -1, atmosphere, n)
     sceneryAlpha = 1
@@ -1339,6 +1341,9 @@ const KIND_SCALE: Partial<Record<string, number>> = {
   waterfall: 0.72,
   crag: 0.46,
   kirkstoneInn: 0.69,
+  lakesCottage: 0.62,
+  lakesBarn: 0.62,
+  lakesTerrace: 0.62,
   drystoneWall: 0.29,
   woodenFence: 0.3,
   herdwick: 0.16,
@@ -3452,7 +3457,7 @@ function renderSegmentSprites(
     const spriteX =
       seg.p1.screen.x +
       scale * item.offset * ROAD_HALF_WIDTH * (SCREEN_WIDTH / 2)
-    const spriteY = coastRow < 0 ? seg.p1.screen.y : coastPropY(seg, item.offset)
+    const spriteY = coastRow < 0 ? fellPropY(seg, item.offset) : coastPropY(seg, item.offset)
 
     const variants = sprites.propVariants[item.kind]
     const variantIdx = variants ? (item.variant ?? 0) % variants.length : 0

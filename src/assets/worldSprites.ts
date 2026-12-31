@@ -13,6 +13,8 @@ import volcanicSheetUrl from './volcanicSheet.webp';
 import mojaveSheetUrl from './mojaveSheet.webp';
 import amalfiSheetUrl from './amalfiSheet.webp';
 import expresswaySheetUrl from './expresswaySheet.webp';
+import fellsideUrl from './fellside.webp';
+import lakesVillageSheetUrl from './lakesVillageSheet.webp';
 import expresswayGantryUrl from './expresswayGantry.webp';
 import { shadeHex } from './spriteKit';
 import { ROUTE_COLOURS, ROUTE_SIGN_COLOURS } from '../engine/route';
@@ -25,6 +27,7 @@ export interface WorldHdSprites {
   variants: Partial<Record<RoadsideSpriteKind, HTMLCanvasElement[]>>;
   glows: Partial<Record<RoadsideSpriteKind, HTMLCanvasElement[]>>;
   pickups: Record<CollectibleKind, HTMLCanvasElement>;
+  fellside: HTMLCanvasElement;
 }
 
 const BEACH_RECTS: Readonly<Record<string, Rect>> = {
@@ -72,8 +75,16 @@ const DESERT_EGYPT_RECTS: Readonly<Record<string, Rect>> = {
   dryShrub: [8, 992, 171, 140],
 };
 
+/** Whitewashed, slate and cream cottages, a barn, a terrace of three, and a waterfall */
+const LAKES_VILLAGE_RECTS: Readonly<Record<string, Rect>> = {
+  lakesTerrace: [4, 4, 953, 260],
+  lakesCottage: [4, 268, 465, 260],
+  lakesBarn: [473, 532, 465, 260],
+  waterfall: [4, 796, 434, 320],
+};
+const LAKES_COTTAGE_RECTS: readonly Rect[] = [LAKES_VILLAGE_RECTS.lakesCottage, [473, 268, 465, 260], [4, 532, 465, 260]];
+
 const LAKES_RECTS: Readonly<Record<string, Rect>> = {
-  waterfall: [8, 8, 434, 320],
   fell: [450, 8, 518, 260],
   kirkstoneInn: [8, 336, 465, 260],
   crag: [481, 336, 374, 220],
@@ -196,6 +207,8 @@ const GLOW_KINDS: ReadonlySet<RoadsideSpriteKind> = new Set([
   'tikiBar',
   'lighthouse',
   'kirkstoneInn',
+  'lakesCottage',
+  'lakesTerrace',
   'ruinBrazier',
   'obelisk',
   'ruinMonolith',
@@ -514,6 +527,8 @@ export async function loadWorldHdSprites(): Promise<WorldHdSprites> {
     amalfiImg,
     expresswayImg,
     expresswayGantryImg,
+    fellsideImg,
+    lakesVillageImg,
   ] = await Promise.all([
     loadImage(finishBannerUrl),
     loadImage(forkGantryBaseUrl),
@@ -531,6 +546,8 @@ export async function loadWorldHdSprites(): Promise<WorldHdSprites> {
     loadImage(amalfiSheetUrl),
     loadImage(expresswaySheetUrl),
     loadImage(expresswayGantryUrl),
+    loadImage(fellsideUrl),
+    loadImage(lakesVillageSheetUrl),
   ]);
 
   const props: Partial<Record<RoadsideSpriteKind, HTMLCanvasElement>> = {};
@@ -566,6 +583,8 @@ export async function loadWorldHdSprites(): Promise<WorldHdSprites> {
   addSheet(treesImg, TREE_RECTS);
   addSheet(desertEgyptImg, DESERT_EGYPT_RECTS);
   addSheet(lakesImg, LAKES_RECTS);
+  addSheet(lakesVillageImg, LAKES_VILLAGE_RECTS);
+  variants.lakesCottage = LAKES_COTTAGE_RECTS.map((r) => sliceRect(lakesVillageImg, r));
   addSheet(ruinsImg, RUINS_RECTS);
   addSheet(landmarksImg, LANDMARK_RECTS);
   addSheet(alpineImg, ALPINE_RECTS);
@@ -637,5 +656,6 @@ export async function loadWorldHdSprites(): Promise<WorldHdSprites> {
     vinyl: sliceScaled(landmarksImg, PICKUP_RECTS.vinyl, 64, 64),
   };
 
-  return { props, variants, glows, pickups };
+  const fellside = sliceRect(fellsideImg, [0, 0, fellsideImg.naturalWidth, fellsideImg.naturalHeight]);
+  return { props, variants, glows, pickups, fellside };
 }
