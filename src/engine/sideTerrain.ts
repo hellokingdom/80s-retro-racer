@@ -83,7 +83,8 @@ const LAND: Readonly<Record<string, Sides>> = {
   'VOLCANIC ATOLL': [{ art: 'basalt', shape: 'cliff', foot: 2.7, width: 2.3, height: 21000, repeat: 80 }, null],
   'SURF COAST': [{ art: 'beachDune', shape: 'hill', foot: 2.8, width: 3.2, height: 9500, repeat: 80 }, null],
   BOARDWALK: [{ art: 'beachDune', shape: 'hill', foot: 2.9, width: 3.2, height: 7000, repeat: 80 }, null],
-  'MIAMI BEACH': [street('miami', 4, 13500), null],
+  // (Low, so there's sky behind the palms and the odd hotel)
+  'MIAMI BEACH': [{ art: 'beachDune', shape: 'hill', foot: 3.3, width: 4.6, height: 5600, vary: 0.6, repeat: 80 }, null],
 
   // Cities
   'OCEAN DRIVE': both(street('miami', 3.5, 13000)),

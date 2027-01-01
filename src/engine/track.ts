@@ -1767,17 +1767,25 @@ class TrackBuilder {
         // Wide sun-drenched Coconut Beach: open golden sand, spaced umbrellas & sailboats on turquoise water
         for (let i = start; i < end; i++) {
           const local = i - start;
-          if (local % 11 === 0) {
+          // Inland: groups of palms with open sand between them...
+          if (local % 72 < 30 && local % 10 === 0) {
             const r = rand(i * 2.9);
             const kind: RoadsideSpriteKind =
               r < 0.35 ? 'royalPalm' : r < 0.6 ? 'fanPalm' : this.pickPalm(-1, i * 3.3).kind;
-            this.addSprite(i, { kind, offset: -(2.7 + rand(i * 4.1) * 1.1), scale: 1.2 + rand(i * 4.9) * 0.28 });
+            this.addSprite(i, { kind, offset: -(2.5 + rand(i * 4.1) * 1.1), scale: 1.2 + rand(i * 4.9) * 0.28 });
           }
-          if (local % 44 === 16) {
+          // ...beach huts and parasols in the gaps, and a hotel now and then, well back on the dunes
+          if (local % 72 === 44 || local % 72 === 50) {
+            this.addSprite(i, { kind: local % 72 === 44 ? 'beachHutPink' : 'beachHutMint', offset: -2.7, scale: 1.2 });
+          }
+          if (local % 72 === 58 || local % 72 === 64) {
+            this.addSprite(i, { kind: 'beachUmbrella', offset: -(2 + rand(i * 6.1) * 0.7), scale: 1.2 });
+          }
+          if (local % 96 === 52) {
             this.addSprite(i, {
               kind: rand(i * 8.3) < 0.5 ? 'miamiClub' : 'miamiHotel',
-              offset: -(3.9 + rand(i * 9.3) * 0.5),
-              scale: 1.65,
+              offset: -(5.6 + rand(i * 9.3) * 0.8),
+              scale: 1.8,
             });
           }
           if (local % 54 === 28) this.addSprite(i, { kind: 'volleyballNet', offset: -2.2, scale: 1.25 });
