@@ -13,7 +13,6 @@ import { ALL_BACKDROP_IDS } from '../assets/backdrops';
 import { TRAFFIC_PAINTS, type CarSpriteSet } from '../assets/carSprite';
 import { CAMPER_PAINTS } from '../assets/camperSprite';
 import { NANO_BANANA_PICKUPS_DONE, NANO_BANANA_PROP_KINDS } from '../assets/miamiSprites';
-import loadingScreenUrl from '../assets/loadingScreen.webp';
 import optionsBgUrl from '../assets/optionsBg.webp';
 import optionsDashUrl from '../assets/optionsDash.webp';
 import musicSelectBgUrl from '../assets/musicSelectBg.webp';
@@ -470,7 +469,6 @@ const TRACKER_PROP_GROUPS: ReadonlyArray<{ title: string; kinds: readonly Roadsi
 ];
 
 const UI_NB3_ASSETS: ReadonlyArray<{ ref: string; label: string; url: string; note: string }> = [
-  { ref: 'ui.loadingScreen', label: 'Title Screen', url: loadingScreenUrl, note: 'loadingScreen.webp' },
   { ref: 'ui.optionsBg', label: 'Controls / Options Background', url: optionsBgUrl, note: 'optionsBg.webp' },
   { ref: 'ui.optionsDash', label: 'Controls / Options Dashboard', url: optionsDashUrl, note: 'optionsDash.webp' },
   { ref: 'ui.musicSelectBg', label: 'Music Select Background', url: musicSelectBgUrl, note: 'musicSelectBg.webp' },
