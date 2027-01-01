@@ -6835,6 +6835,7 @@ function renderRaceOverlay(
         SCREEN_WIDTH / 2,
         y + 214,
       )
+      renderFrameReport(ctx, state, y + h + 10)
     }
   } else if (state.phase === 'finished') {
     const courseMeta = track.arcadeCourse
@@ -6904,10 +6905,39 @@ function renderRaceOverlay(
       SCREEN_WIDTH / 2,
       line,
     )
+    renderFrameReport(ctx, state, y + h + 10)
   }
 
   ctx.textAlign = 'left'
   ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace'
+}
+
+/** Small print under the results: how smoothly the race ran on this device */
+function renderFrameReport(ctx: DrawContext, state: GameState, y: number): void {
+  const r = state.frameReport
+  if (!r) return
+  const colour = (fps: number): string => (fps >= 55 ? '#5cff9d' : fps >= 45 ? '#ffe96b' : '#ff5a6e')
+  const parts: Array<[text: string, colour: string]> = [
+    [`AVERAGE ${Math.round(r.average)} FPS`, colour(r.average)],
+    [`SLOWEST 1% ${Math.round(r.low)}`, colour(r.low)],
+  ]
+  if (r.zone) parts.push([`WORST: ${r.zone.name} ${Math.round(r.zone.fps)}`, colour(r.zone.fps)])
+  parts.push([r.pixels, 'rgba(243, 234, 255, 0.72)'])
+  // (This font can still be read at low resolution)
+  ctx.font = 'bold 14px ui-monospace, Menlo, Consolas, monospace'
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'middle'
+  const gap = 20
+  const widths = parts.map(([text]) => ctx.measureText(text).width)
+  const total = widths.reduce((a, b) => a + b, 0) + gap * (parts.length - 1)
+  let x = SCREEN_WIDTH / 2 - total / 2
+  ctx.fillStyle = 'rgba(10, 6, 22, 0.82)'
+  ctx.fillRect(x - 12, y, total + 24, 24)
+  parts.forEach(([text, fill], i) => {
+    ctx.fillStyle = fill
+    ctx.fillText(text, x, y + 12)
+    x += widths[i] + gap
+  })
 }
 
 /** Seconds a fork split stays up after you pass a junction */

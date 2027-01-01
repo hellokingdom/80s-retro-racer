@@ -146,6 +146,7 @@ import { beatOffset, extendBoost, rateBeat, startBoost } from './engine/boost';
 import { resetRoadBeats, updateRoadBeats } from './engine/roadBeats';
 import type { Impact } from './engine/collision';
 import { START_LINE_SEGMENT } from './engine/course';
+import { FrameStats } from './engine/frameStats';
 import { InputController } from './engine/input';
 import { clamp } from './engine/projection';
 import { renderFrame } from './engine/renderer';
@@ -445,6 +446,7 @@ async function bootstrap(): Promise<void> {
     time: 0,
     skyProgress: 0,
     fps: 60,
+    frameReport: null,
     phase: 'countdown',
     gameMode: 'outrun',
     activeCourseId: null,
@@ -1552,8 +1554,29 @@ async function bootstrap(): Promise<void> {
   let accumulator = 0;
   let fpsFrameCount = 0;
   let fpsLastSample = lastTimestamp;
+  const frameStats = new FrameStats();
+  // Time away from the game isn't a slow frame
+  let wasHidden = false;
+  document.addEventListener('visibilitychange', () => {
+    wasHidden = true;
+  });
+  const recordFrame = (ms: number): void => {
+    if (state.phase === 'countdown') {
+      frameStats.reset();
+      state.frameReport = null;
+    } else if (state.phase === 'racing') {
+      const segs = track.routes[state.routeId].segments;
+      const seg = segs[Math.min(segs.length - 1, Math.floor(state.position / SEGMENT_LENGTH))];
+      if (!state.paused && !wasHidden) frameStats.add(ms, seg.zoneName);
+      state.frameReport = null;
+    } else if (!state.frameReport && (state.phase === 'finished' || state.phase === 'timeout')) {
+      state.frameReport = frameStats.report(`${canvas.width}x${canvas.height}${resolution === 'low' ? ' LOW RES' : ''}`);
+    }
+    wasHidden = false;
+  };
 
   const frame = (now: number): void => {
+    recordFrame(now - lastTimestamp);
     const rawDt = Math.min(0.1, (now - lastTimestamp) / 1000);
     lastTimestamp = now;
     accumulator += rawDt;

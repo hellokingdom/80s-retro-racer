@@ -74,6 +74,7 @@ The course is fixed and written out by hand in `src/engine/course.ts`. Edit that
   - The Coast Highway runs right along the sea to the **SHORE FORK**: **AUTUMN ROADS** (inland through the autumn trees) or **SURF COAST** (beach huts, tiki bars, surfboards, volleyball nets, a lighthouse).
   - At each fork, steer onto the left or right road. The fork itself is open ground with the odd landmark hinting at where each road goes, and the new area grows in gradually over the first few seconds after it. A line of notes leads into each road (double notes and a vinyl on the hard one). Crash barrels under flashing chevrons and both roads' name boards mark the point of no return: past them your road is chosen, and hitting them is a crash. Each road then sweeps away to its own side, so you can drift into it.
 - Each of the eight routes ends at a FINISH banner. Your time is shown, then press `Enter` to race again.
+- Under the results, a line of small print says how smoothly the race ran on your device: the average frame rate, the slowest 1% of frames, the zone that ran worst and the screen size. Time spent paused or in another app doesn't count.
 - Course maps are hidden for now.
 - Autopilot works through all eight finishes in turn.
 - **Music pickups and boost tiers:** now and then a straight row of 8 to 10 notes floats down one lane of the road. A gold note is worth 3 groove, a cyan double note 6, and a vinyl record 15. Some rows end in a vinyl. Each pickup also scores 10 points per groove, times your tier's multiplier.

@@ -263,6 +263,16 @@ export type TimerMode = 'arcade' | 'free';
 /** Top-level arcade mode: classic branching 'outrun' or curated single-path 'courses' */
 export type GameMode = 'outrun' | 'courses';
 
+/** Frame rates over one race (see engine/frameStats.ts) */
+export interface FrameReport {
+  average: number;
+  /** Over the slowest 1% of frames: stutters the average hides */
+  low: number;
+  zone: { name: string; fps: number } | null;
+  /** Size of the screen it was drawn to, such as 1920x1080 (and LOW RES if the game itself was drawn at half size) */
+  pixels: string;
+}
+
 /** Metadata attached to single-path curated Arcade Courses (see engine/arcadeCourses.ts) */
 export interface ArcadeCourseTrackMeta {
   id: string;
@@ -623,6 +633,8 @@ export interface GameState {
   skyProgress: number;
   /** Smoothed frames per second */
   fps: number;
+  /** How smoothly the last race ran, shown with its results */
+  frameReport: FrameReport | null;
   /**
    * Race flow: main menu, course select, options dashboard, car color showroom, connect Spotify
    * (when not signed in), music select (when Spotify is connected), grid countdown, racing,
