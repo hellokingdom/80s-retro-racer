@@ -1,5 +1,5 @@
 import type { RoadSegment, Route, SegmentPoint, SideArt, SpriteAtlas } from '../types';
-import { DRAW_DISTANCE, SCREEN_HEIGHT, SCREEN_WIDTH, SEGMENT_LENGTH } from './constants';
+import { SCREEN_HEIGHT, SCREEN_WIDTH, SEGMENT_LENGTH } from './constants';
 import type { DrawContext, GpuContext } from './pixiContext';
 import { clamp, lerp } from './projection';
 
@@ -254,12 +254,17 @@ export function installSides(route: Route, inner: -1 | 0 | 1 = 0): void {
 }
 
 /**
- * Hills come up over the horizon, solid, at the draw limit (this many segments before it they're
+ * Land comes up over the horizon, solid, where the view ends (this many segments before it it's
  * full height). Faded in, a whole hillside across a bend would be see-through.
  */
-const RISE = 46;
+const RISE = 160;
+let viewEnd = 0;
+/** How far ahead the view goes this frame (segments) */
+export function setViewEnd(segments: number): void {
+  viewEnd = segments;
+}
 const risen = (p: SegmentPoint): number => {
-  const t = clamp((DRAW_DISTANCE - 1 - p.camera.z / SEGMENT_LENGTH) / RISE, 0, 1);
+  const t = clamp((viewEnd - 1 - p.camera.z / SEGMENT_LENGTH) / RISE, 0, 1);
   return t * (2 - t);
 };
 const screenY = (p: SegmentPoint, height: number): number => p.screen.y - (height * p.screen.scale * SCREEN_HEIGHT) / 2;
@@ -296,17 +301,17 @@ export function drawSides(
   ctx: DrawContext,
   seg: RoadSegment,
   { sides: art, sideGlow }: Pick<SpriteAtlas, 'sides' | 'sideGlow'>,
-  alpha: number,
   night: number,
 ): void {
   const strip = strips.get(seg);
-  if (!strip || alpha <= 0.01) return;
+  if (!strip) return;
   const z = strip.segs[0].p1.camera.z;
   if (seg.p1.camera.z < NEAREST) return;
   const built = strip.faces.some((f) => f?.land.shape === 'street');
   const pieces = z < (built ? FINE_STREET : FINE) ? STEP : 1;
   const gpu = ctx as Partial<GpuContext>;
   const { near, far } = strip;
+  const rows = z < PLAIN ? ALL_ROWS : FEW_ROWS;
   for (let piece = pieces - 1; piece >= 0; piece--) {
     const k0 = piece * (STEP / pieces);
     const k1 = k0 + STEP / pieces;
@@ -321,13 +326,12 @@ export function drawSides(
     for (const side of [0, 1] as const) {
       const face = strip.faces[side];
       if (!face) continue;
-      const street = face.land.shape === 'street';
-      const riseA = street ? 1 : risen(a);
-      const riseB = street ? 1 : risen(b);
-      const solid = street ? alpha : 1;
-      for (let r = 0; r + 1 < ROWS; r++) {
+      const riseA = risen(a);
+      const riseB = risen(b);
+      for (let k = 0; k + 1 < rows.length; k++) {
+        const r = rows[k];
         const j = side * ROWS + r;
-        const q = j + 1;
+        const q = side * ROWS + rows[k + 1];
         let ax = a.screen.x + a.screen.w * lerp(near.x[j], far.x[j], t0);
         let bx = b.screen.x + b.screen.w * lerp(near.x[j], far.x[j], t1);
         const ax1 = a.screen.x + a.screen.w * lerp(near.x[q], far.x[q], t0);
@@ -340,7 +344,7 @@ export function drawSides(
         // Hidden below a nearer crest in the road
         if (ay1 >= clipA && by1 >= clipB) continue;
         const v = 1 - r / (ROWS - 1);
-        const v1 = 1 - (r + 1) / (ROWS - 1);
+        const v1 = 1 - rows[k + 1] / (ROWS - 1);
         let va = v;
         let vb = v;
         if (ay > clipA && ay1 < clipA) {
@@ -364,7 +368,7 @@ export function drawSides(
         if (gpu.imageQuad) {
           for (const land of [face.land, face.over]) {
             if (!land) continue;
-            ctx.globalAlpha = land === face.land ? solid : solid * face.overAlpha;
+            ctx.globalAlpha = land === face.land ? 1 : face.overAlpha;
             const repeat = land.repeat ?? REPEAT;
             uvs[0] = uvs[6] = ((strip.at % repeat) + k0) / repeat;
             uvs[2] = uvs[4] = ((strip.at % repeat) + k1) / repeat;
@@ -374,14 +378,14 @@ export function drawSides(
             if (glow) {
               ctx.globalCompositeOperation = 'lighter';
               gpu.setEmissive?.(WINDOW_BLOOM);
-              ctx.globalAlpha = alpha * night;
+              ctx.globalAlpha = night;
               gpu.imageQuad(glow, corners, uvs, 1, 1, 1);
               gpu.setEmissive?.(true);
               ctx.globalCompositeOperation = 'source-over';
             }
           }
         } else {
-          ctx.globalAlpha = alpha;
+          ctx.globalAlpha = 1;
           ctx.fillStyle = seg.grassDark;
           ctx.beginPath();
           ctx.moveTo(ax, ay);
@@ -397,13 +401,9 @@ export function drawSides(
   ctx.globalAlpha = 1;
 }
 const WHITE = [1, 1, 1] as const;
+/** Further off than this (world units) the cross-sections are drawn with fewer points */
+const PLAIN = 90000;
+const ALL_ROWS = [0, 1, 2, 3, 4, 5];
+const FEW_ROWS = [0, 2, 5];
 /** How strongly lit windows bleed light at night */
 const WINDOW_BLOOM = 0.45;
-
-/** The land seen far off past the end of the road, if it's open country there (sand behind a beach resort) */
-export function farLandOf(end: RoadSegment): Land | null {
-  if (end.fork > 0) return null;
-  const land = LAND[end.zoneName]?.[end.waterSide < 0 ? 1 : 0];
-  if (land?.shape !== 'street') return land ?? null;
-  return end.zoneName === 'MIAMI BEACH' ? LAND.BOARDWALK[0] : null;
-}

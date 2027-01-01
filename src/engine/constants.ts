@@ -65,7 +65,7 @@ export function setCameraPerspective(mode: CameraPerspective): void {
 export const ROAD_HALF_WIDTH = 2480;
 export const SEGMENT_LENGTH = 200;
 export const RUMBLE_LENGTH = 4; // crisp fast-whipping OutRun light/dark stripe bands
-export const DRAW_DISTANCE = 220; // visible segments ahead
+export const DRAW_DISTANCE = 400; // visible segments ahead
 
 /**
  * World-to-screen scale factor for roadside sprites, calibrated against

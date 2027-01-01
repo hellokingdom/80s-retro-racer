@@ -694,6 +694,8 @@ export interface GameState {
   runCount: number;
   /** Full-screen course map toggle */
   showMap: boolean;
+  /** Y: the race is frozen mid-frame, sound and all */
+  paused: boolean;
   /** Highlighted row index on the PixiJS dashboard main menu (0..3) */
   menuIndex: number;
   /** True when the bottom HUD tray (album card + next 2 splits) is slid down out of view (B toggles) */

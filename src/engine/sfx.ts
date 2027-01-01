@@ -77,11 +77,19 @@ const RESUME_RETRY_MS = 1000;
  * count as a gesture).
  */
 function resumeAudio(force = false): void {
-  if (!ctx || ctx.state === 'running' || ctx.state === 'closed') return;
+  if (held || !ctx || ctx.state === 'running' || ctx.state === 'closed') return;
   const now = performance.now();
   if (!force && now - lastResumeAt < RESUME_RETRY_MS) return;
   lastResumeAt = now;
   ctx.resume().catch(() => {});
+}
+
+/** Game paused: every sound stops where it is, and carries on from there afterwards */
+let held = false;
+export function holdAudio(hold: boolean): void {
+  held = hold;
+  if (!hold) resumeAudio(true);
+  else if (ctx?.state === 'running') ctx.suspend().catch(() => {});
 }
 
 function bindUnlock(): void {

@@ -1,6 +1,7 @@
 import { getAccessToken, handleRedirect, hasSession, isConfigured, login, logout } from './auth';
 import type { LibraryTrack } from './library';
 import { loadPixelCover } from './pixelArt';
+import { spotifyFetch } from './api';
 
 export type SpotifyStatus =
   | 'not-configured'
@@ -52,6 +53,8 @@ export class SpotifyNowPlaying {
   private progressMs = 0;
   private progressAt = 0;
   /** A song we just asked Spotify to play, and until when to trust it over the API */
+  /** We paused Spotify ourselves, so it's ours to start again */
+  private held = false;
   private expectedId = '';
   private expectedUntil = 0;
   private timer: number | undefined;
@@ -116,6 +119,22 @@ export class SpotifyNowPlaying {
     if (!this.track) return 0;
     const running = this.status === 'playing' ? now - this.progressAt : 0;
     return Math.min(this.track.durationMs, this.progressMs + running);
+  }
+
+  /** Game paused or carrying on: Spotify does the same, if it was playing. (If it can't, e.g. without Premium, the song just plays on.) */
+  async hold(hold: boolean): Promise<void> {
+    if (hold ? this.status !== 'playing' : !this.held) return;
+    this.held = hold;
+    try {
+      await spotifyFetch(`/me/player/${hold ? 'pause' : 'play'}`, { method: 'PUT' });
+      // Freeze (or restart) our idea of the position now, and check it against Spotify's shortly
+      this.progressMs = this.positionMs();
+      this.progressAt = performance.now();
+      this.status = hold ? 'paused' : 'playing';
+      this.schedule(hold ? POLL_MS : 700);
+    } catch {
+      this.held = false;
+    }
   }
 
   private loadCover(url: string | null): void {

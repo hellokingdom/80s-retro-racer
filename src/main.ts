@@ -123,6 +123,7 @@ import {
   playTimeRescue,
   playVocalCallout,
   preloadRouteVocals,
+  holdAudio,
   preloadVocals,
   silenceCarAudio,
   updateCarAudio,
@@ -467,6 +468,7 @@ async function bootstrap(): Promise<void> {
     launchAge: 99,
     runCount: 0,
     showMap: false,
+    paused: false,
     menuIndex: 0,
     hudDrawerHidden: false,
     hudDrawerHideT: 0,
@@ -1257,6 +1259,7 @@ async function bootstrap(): Promise<void> {
   const syncFooterKeys = (): void => {
     const now: Record<string, boolean> = {
       autopilot: state.autopilot,
+      pause: state.paused,
       crt: ctx.crtEnabled,
       bloom: ctx.bloomEnabled,
       bounce: state.sceneryBounce,
@@ -1278,6 +1281,17 @@ async function bootstrap(): Promise<void> {
 
   // Set up once the touch controls are found (below); the callbacks only run after that
   let padUi: PadUi | null = null;
+  /** The phase the race was paused in: leaving it (menu, options, restart) carries on */
+  let pausedPhase = state.phase;
+  const setPaused = (paused: boolean): void => {
+    const racing = state.phase === 'racing' || state.phase === 'timeout' || (state.phase === 'countdown' && !state.startScreen && !isTitleCardHolding());
+    if (paused === state.paused || (paused && !racing)) return;
+    state.paused = paused;
+    pausedPhase = state.phase;
+    holdAudio(paused);
+    localMusic.hold(paused);
+    void spotify.hold(paused);
+  };
   const input = new InputController({
     onPadUi: (action) => {
       // B on the connect screen plays without music, as before
@@ -1297,6 +1311,7 @@ async function bootstrap(): Promise<void> {
       if (state.phase === 'carSelect') closeCarSelect();
       else openCarSelect(true);
     },
+    onTogglePause: () => setPaused(!state.paused),
     onToggleAutopilot: () => {
       state.autopilot = !state.autopilot;
     },
@@ -1572,6 +1587,16 @@ async function bootstrap(): Promise<void> {
       state.phase === 'finished' || (state.phase === 'timeout' && state.timeoutStopped),
       padUi?.active ?? false,
     );
+
+    // Paused: the same frame again and again, until Y or something else moves the game on
+    if (state.paused && state.phase !== pausedPhase) setPaused(false);
+    if (state.paused) {
+      accumulator = 0;
+      renderFrame(ctx, track, state, sprites);
+      syncFooterKeys();
+      requestAnimationFrame(frame);
+      return;
+    }
 
     // Hydrate Sonic title card cover if it finishes downloading mid-animation
     if (state.titleCard && !state.titleCard.cover) {

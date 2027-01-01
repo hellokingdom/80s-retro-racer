@@ -24,6 +24,8 @@ export interface InputCallbacks {
   onToggleOptions?: () => void;
   /** F: open / close the Ferrari car color selector */
   onToggleCarSelect?: () => void;
+  /** Y (keyboard or controller): pause / carry on */
+  onTogglePause?: () => void;
   onRestart?: () => void;
   /** Menu navigation (options & music select): arrows / WASD, repeats while held */
   onMenu?: (direction: 'left' | 'right' | 'up' | 'down') => void;
@@ -104,6 +106,8 @@ export class InputController {
     if (!event.repeat) {
       if (event.code === 'KeyP') {
         this.callbacks.onToggleAutopilot?.();
+      } else if (event.code === 'KeyY') {
+        this.callbacks.onTogglePause?.();
       } else if (event.code === 'KeyC') {
         this.callbacks.onToggleScanlines?.();
       } else if (event.code === 'KeyR') {
@@ -180,7 +184,7 @@ export class InputController {
    *   the button under it, B or View closes it, and nothing drives the car.
    *
    * Racing: left stick (analog) or d-pad steer, RT gas, LT or X brake, RB or LB drift,
-   * A toggles the map / track info drawer, B opens Options.
+   * A toggles the map / track info drawer, B opens Options, Y pauses.
    * Start is Enter (restart, race again), View opens the cursor, L3 toggles the autopilot.
    */
   pollGamepads(menu: boolean, finished = false, ui = false): void {
@@ -252,6 +256,7 @@ export class InputController {
       // While racing: A toggles the map / track info drawer, B brings up Options
       if (!menu && !finished && pressedNow(0)) this.callbacks.onToggleMap?.();
       if (!menu && !finished && pressedNow(1)) this.callbacks.onToggleOptions?.();
+      if (!menu && pressedNow(3)) this.callbacks.onTogglePause?.();
       if (pressedNow(8)) this.callbacks.onPadUi?.('toggle');
       if (pressedNow(10)) this.callbacks.onToggleAutopilot?.();
     }

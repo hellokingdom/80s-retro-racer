@@ -6,9 +6,9 @@ import {
   measureArcadeText,
   type HudPalette,
 } from './arcadeHud'
-import { drawFarView } from './farView'
+import { drawFarTrack, FAR_DISTANCE } from './farView'
 import { drawSea, SEA_DEEP, setSeaFrame } from './sea'
-import { drawSides, sidePropY } from './sideTerrain'
+import { drawSides, setViewEnd, sidePropY } from './sideTerrain'
 import { drawCoastSprite, coastInView, coastPropY, drawCoastGround, recordCoastHorizon } from './coastTerrain'
 import { BRIDGE_LENGTH, BRIDGE_SCALE, LANDMARK_KINDS } from './routeLandmarks'
 import { computeCrashPose } from './collision'
@@ -106,6 +106,10 @@ import { clamp, lerp, projectPoint } from './projection'
 const hudLeft = (): number => Math.round((SCREEN_WIDTH - BASE_SCREEN_WIDTH) / 2)
 const hudRight = (): number => hudLeft() + BASE_SCREEN_WIDTH
 
+/** How far ahead the course is drawn (segments), and how much further it opens up per frame after a fork */
+let viewEnd = DRAW_DISTANCE
+const FAR_OPENS = 8
+
 /**
  * Renders the 80s pseudo-3D scene at dynamic Hor+ resolution (960x540 on 16:9, wider on ultrawide phones):
  * 1. Synthwave sunset sky & glowing sliced sun
@@ -183,7 +187,7 @@ export function renderFrame(
   // 1 & 2. Sky, Sun, and Parallax Background Layers (smoothly crossfading per biome/course)
   // H: full night whatever the race progress (sky only; the beat ramp still follows progress)
   updateBackdropBlend(baseSegment.zoneName, state.time)
-  setSeaFrame(sprites.sea, state.time)
+  setSeaFrame(sprites.sea, state.time, state.position / SEGMENT_LENGTH)
   const atmosphere = getRaceAtmosphere(
     state.forceNight ? 1 : state.skyProgress,
     backdropBlend.from,
@@ -283,7 +287,7 @@ export function renderFrame(
     centreOf?: (n: number, seg: RoadSegment) => [number, number],
     onStep?: (n: number, cursor: Cursor) => void,
     recordCorridor?: boolean,
-  ): void => {
+  ): Cursor => {
     const cursor = { ...start }
     for (let n = fromN; n < DRAW_DISTANCE; n++) {
       const seg = getSeg(n)
@@ -346,6 +350,7 @@ export function renderFrame(
       }
       cursor.maxY = seg.p2.screen.y
     }
+    return cursor
   }
 
   const startCursor: Cursor = {
@@ -357,14 +362,44 @@ export function renderFrame(
     segmentAt(track, state.routeId, baseIndex + n, state.forkChoice)
   const chosenSeg = (n: number): RoadSegment => chosen(n) ?? baseSegment
 
+  // Beyond the draw distance the course carries on, painted simply. It stops where the road
+  // ends, or divides and you've yet to choose; when more of it opens up it comes into view steadily.
+  const roadLeft = segments.length - baseIndex
+  const farEnd = Math.max(DRAW_DISTANCE, kids && state.forkLocked ? FAR_DISTANCE : Math.min(FAR_DISTANCE, roadLeft))
+  viewEnd = Math.min(farEnd, Math.max(DRAW_DISTANCE, viewEnd + FAR_OPENS))
+  setViewEnd(viewEnd)
+  const farSegs: RoadSegment[] = []
+  const paintFar = (cursor: Cursor): void => {
+    drawFarTrack(
+      ctx,
+      chosen,
+      (seg, n) => {
+        const camZ = seg.p1.world.z - (n - basePercent) * SEGMENT_LENGTH
+        for (const p of [seg.p1, seg.p2]) {
+          projectPoint(p, camX - cursor.curveX, camY, camZ, liveCameraDepth, SCREEN_WIDTH, SCREEN_HEIGHT, ROAD_HALF_WIDTH, effectivePitch)
+          if (p === seg.p1) cursor.curveX += cursor.curveDx
+        }
+        cursor.curveDx += seg.curve
+      },
+      DRAW_DISTANCE,
+      viewEnd,
+      cursor.maxY,
+      SCREEN_HEIGHT * 0.5 + horizonShift,
+      (z) => setDistanceFog(ctx, state, z),
+      farSegs,
+    )
+  }
+
   // Followed road's curve offset at every distance ahead, so the other branch can be placed relative to it
   const chosenX: number[] = []
   if (!hasAlt) {
     // Fast single-strand path: no fork branch in view
-    projectStrand(chosen, 0, startCursor, !coastalPass, false, null, undefined, (n, cursor) => {
-      chosenX[n] = cursor.curveX
-      chosenX[n + 1] = cursor.curveX + cursor.curveDx
-    })
+    paintFar(
+      projectStrand(chosen, 0, startCursor, !coastalPass, false, null, undefined, (n, cursor) => {
+        chosenX[n] = cursor.curveX
+        chosenX[n + 1] = cursor.curveX + cursor.curveDx
+      }),
+    )
   } else {
     // Fork branch visible: project both strands, record the chosen road's screen corridor,
     // and paint both strands strictly far-to-near so nearer chosen road and chosen asphalt
@@ -374,7 +409,7 @@ export function renderFrame(
 
     const chosenVisible: VisibleSlice[] = []
     const chosenClipAt: number[] = []
-    projectStrand(
+    const chosenEnd = projectStrand(
       chosen,
       0,
       startCursor,
@@ -389,6 +424,8 @@ export function renderFrame(
       },
       true,
     )
+
+    paintFar(chosenEnd)
 
     const alt = track.routes[altId!].segments
     const rel = relativeOffsets(track, altId!)
@@ -496,13 +533,11 @@ export function renderFrame(
   }
   const projected = new Set(entries.map((e) => e.seg))
 
-  // Looking down from a hill there's country between the end of the road and the horizon
-  let roadEnd: RoadSegment | null = null
-  for (const { seg, isAlt } of entries) {
-    if (!isAlt && seg.p1.camera.z > PLAYER_Z && (!roadEnd || seg.p2.screen.y < roadEnd.p2.screen.y)) roadEnd = seg
-  }
-  if (roadEnd && roadEnd.p2.screen.y < SCREEN_HEIGHT) {
-    drawFarView(ctx, roadEnd, SCREEN_HEIGHT * 0.5 + horizonShift, sprites.sides, (z) => setDistanceFog(ctx, state, z))
+  // The land beside the far road, behind everything nearer
+  const windowLight = smoothstep01((nightLevel - 0.1) / 0.5)
+  for (let i = farSegs.length - 1; i >= 0; i--) {
+    setDistanceFog(ctx, state, farSegs[i].p1.camera.z)
+    drawSides(ctx, farSegs[i], sprites, windowLight)
   }
 
   // Reset per-frame Stage 1 sunbeam pass-through tracker
@@ -514,7 +549,7 @@ export function renderFrame(
     setDistanceFog(ctx, state, seg.p1.camera.z)
     // Scenery fades in out of the distance instead of popping in at the draw limit
     sceneryAlpha = smoothstep01((DRAW_DISTANCE - n) / SCENERY_FADE_SEGMENTS)
-    drawSides(ctx, seg, sprites, sceneryAlpha, smoothstep01((nightLevel - 0.1) / 0.5))
+    drawSides(ctx, seg, sprites, windowLight)
     if (seg.bridgeStep !== undefined) renderBridgeCables(ctx, seg, seg.bridgeStep)
     if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state, coastalPass ? n : -1, atmosphere, n)
     sceneryAlpha = 1
@@ -627,6 +662,17 @@ export function renderFrame(
   if (state.titleCard) {
     renderTitleCard(ctx, state)
   }
+  if (state.paused) renderPaused(ctx, state, track, baseSegment.zoneName, baseIndex)
+}
+
+/** A strip along the bottom edge saying exactly where this is (so a screenshot can be found again) */
+function renderPaused(ctx: GpuContext, state: GameState, track: Track, zone: string, segment: number): void {
+  ctx.globalAlpha = 1
+  ctx.fillStyle = 'rgba(10, 4, 28, 0.85)'
+  ctx.fillRect(0, SCREEN_HEIGHT - 30, SCREEN_WIDTH, 30)
+  const where = `${(track.arcadeCourse?.id ?? 'song').toUpperCase()} / ${state.routeId.toUpperCase()} / ${zone} / ${segment} / X ${state.playerX.toFixed(2)}`
+  drawArcadeText(ctx, 'PAUSED - Y TO CARRY ON', 16, SCREEN_HEIGHT - 26, 'gold', 1, 'left')
+  drawArcadeText(ctx, where, SCREEN_WIDTH - 16, SCREEN_HEIGHT - 26, 'cyan', 1, 'right')
 }
 
 /**

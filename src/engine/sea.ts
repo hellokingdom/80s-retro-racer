@@ -21,8 +21,10 @@ const farness = (z: number): number => {
 };
 /** Swell: how much sea one length of the texture covers across, and segments per repeat along */
 const SWELL = 6;
-const SWELL_REPEAT = 24;
-const SURF_REPEAT = 20;
+const SWELL_REPEAT = 84;
+/** The pattern on the water drifts by at this share of your speed: at full speed it only flickers */
+const SWELL_FLOW = 0.35;
+const SURF_REPEAT = 40;
 /** Swell gives way to distant ripples between these distances (world units): past them it would only shimmer */
 const DETAIL_NEAR = 15000;
 const DETAIL_FAR = 34000;
@@ -72,9 +74,16 @@ function coveAt(road: RoadSegment[], i: number): number {
 
 let art: SpriteAtlas['sea'] | null = null;
 let time = 0;
-export function setSeaFrame(sea: SpriteAtlas['sea'], now: number): void {
+/** How far the water's pattern has been carried along with you (segments), and where you were last frame */
+let carried = 0;
+let lastAt = 0;
+export function setSeaFrame(sea: SpriteAtlas['sea'], now: number, at: number): void {
   art = sea;
   time = now;
+  // (A big jump is a new road or a restart)
+  const moved = at - lastAt;
+  if (Math.abs(moved) < 20) carried += moved * (1 - SWELL_FLOW);
+  lastAt = at;
 }
 
 const corners = [0, 0, 0, 0, 0, 0, 0, 0];
@@ -110,8 +119,10 @@ export function drawSea(ctx: DrawContext, seg: RoadSegment, clipY: number): bool
       ? Math.min(corners[0], corners[2]) < SCREEN_WIDTH && Math.max(corners[4], corners[6]) > 0
       : Math.max(corners[0], corners[2]) > 0 && Math.min(corners[4], corners[6]) < SCREEN_WIDTH;
   };
-  const image = (picture: HTMLCanvasElement, repeat: number, v0: number, v1: number): void => {
-    const u = (shore.index % repeat) / repeat;
+  const image = (picture: HTMLCanvasElement, repeat: number, v0: number, v1: number, shift = 0): void => {
+    const along = (shore.index - shift) / repeat;
+    // (Kept inside one copy of the picture: on phones it can't wrap)
+    const u = Math.min(1 - 1 / repeat, along - Math.floor(along));
     const uf = u + (1 - tf) / repeat;
     const un = u + (1 - tn) / repeat;
     uvs[0] = un; uvs[1] = v0; uvs[2] = uf; uvs[3] = v0;
@@ -154,12 +165,12 @@ export function drawSea(ctx: DrawContext, seg: RoadSegment, clipY: number): bool
   const detail = 1 - clamp((z - DETAIL_NEAR) / (DETAIL_FAR - DETAIL_NEAR), 0, 1);
   if (detail > 0.02) {
     // Swell rolling in (the texture holds the pattern twice over, so it can slide round)
-    ctx.globalAlpha = before * detail * (shore.calm ? 0.7 : 0.9);
+    ctx.globalAlpha = before * detail * (shore.calm ? 0.35 : 0.42);
     const slide = ((time * (shore.calm ? 0.02 : 0.055)) % 1) * 0.5;
     for (let n = 0; n < 3; n++) {
       const from = 0.25 + n * SWELL;
       if (!place(from, from + SWELL, from, from + SWELL)) break;
-      image(art.detail, SWELL_REPEAT, slide, slide + 0.5);
+      image(art.detail, SWELL_REPEAT, slide, slide + 0.5, carried);
     }
     // Two breakers on their way in: they rise, whiten, and spend themselves on the sand
     if (!shore.calm) {
@@ -188,7 +199,7 @@ export function drawSea(ctx: DrawContext, seg: RoadSegment, clipY: number): bool
 }
 
 /** Distant water: ripples and glints fixed to the screen's rows, so every far segment and the horizon join up */
-const RIPPLE_ALPHA = 0.7;
+const RIPPLE_ALPHA = 0.3;
 const RIPPLE_WIDE = 620;
 const RIPPLE_TALL = 88;
 function ripples(gpu: Partial<GpuContext>, shoreX: number, side: number, top: number, bottom: number): void {
@@ -217,7 +228,31 @@ function ripples(gpu: Partial<GpuContext>, shoreX: number, side: number, top: nu
 }
 
 /** Where the sea starts at the far end of a segment (road half-widths from the centre) */
-export const shoreAt = (seg: RoadSegment): number => shores.get(seg)?.far ?? seg.waterEdge;
+export const shoreAt = (seg: RoadSegment, end: 'near' | 'far'): number => shores.get(seg)?.[end] ?? seg.waterEdge;
+
+/** Far water between two distances (near end at row `bottom`, far end at row `top`), from the shoreline out */
+export function drawWaterSlab(
+  ctx: DrawContext, side: number,
+  xn: number, wn: number, edgeN: number, bottom: number,
+  xf: number, wf: number, edgeF: number, top: number,
+): void {
+  const gpu = ctx as Partial<GpuContext>;
+  const sn = xn + side * wn * edgeN;
+  const sf = xf + side * wf * edgeF;
+  const out = side > 0 ? SCREEN_WIDTH + 1 : -1;
+  if (!art || !gpu.imageQuad || !gpu.fillQuad || !gpu.fillRGBA) return;
+  if (side > 0 ? Math.min(sn, sf) >= out : Math.max(sn, sf) <= out) return;
+  const reach = (at: number): number => (side > 0 ? Math.min(at, out) : Math.max(at, out));
+  gpu.fillRGBA(FAR_RGB[0], FAR_RGB[1], FAR_RGB[2], 1);
+  gpu.fillQuad(reach(sn), bottom, reach(sf), top, out, top, out, bottom);
+  ctx.globalAlpha = RIPPLE_ALPHA;
+  ripples(gpu, side > 0 ? Math.max(sn, sf) : Math.min(sn, sf), side, top, bottom);
+  // The foam, run together into a line
+  ctx.globalAlpha = 0.6;
+  gpu.fillRGBA(235, 250, 255, 1);
+  gpu.fillQuad(sn, bottom, sf, top, sf + side * wf * 0.35, top, sn + side * wn * 0.35, bottom);
+  ctx.globalAlpha = 1;
+}
 
 /** Rows of far water, from the horizon (0) to the end of the road (1) */
 const FAR_ROWS = [0, 0.06, 0.14, 0.25, 0.4, 0.6, 0.8, 1];
