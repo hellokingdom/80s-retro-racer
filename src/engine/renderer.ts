@@ -40,7 +40,7 @@ import {
 } from '../pixelUi'
 import { backdropForZoneName, SEA_VISTAS, type BackdropId, type BackdropSet } from '../assets/backdrops'
 import { CAR_CANVAS_HEIGHT, CAR_CANVAS_WIDTH, PLAYER_MAX_YAW_RAD, yawToFrameIndex } from '../assets/carSprite'
-import { sampleCrashFrames } from '../assets/ferrariCrashSprite'
+import { sampleCrashFrames } from '../assets/heroCarCrashSprite'
 import type {
   GameState,
   RoadSegment,
@@ -5472,8 +5472,7 @@ function renderPlayerCar(
 
     if (pose.phase === 'air') {
       // 2. Airborne Nano Banana 3 3D crash sprite with 60fps angle-aligned dual-frame crossfade:
-      //    - Barrel roll ('roll'): both bracketing frames are rotated to the EXACT same continuous
-      //      3D roll angle and crossfaded, eliminating every discrete step between keyframes!
+      //    - Barrel roll ('roll'): the nearest frame, rotated to the exact continuous roll angle
       //    - Forward flip ('flip'): physical pitch-angle timing + smooth foreshortening crossfade!
       const isForwardFlip = c.mode === 'flip'
       const crashSet = isForwardFlip ? sprites.carCrashFlip : sprites.carCrash
@@ -5519,12 +5518,13 @@ function renderPlayerCar(
           const h1 = crashSet.frameHeights[sample.idx1]
           const stretch0 = lerp(1, clamp(h1 / h0, 0.88, 1.12), s * 0.28)
           const stretch1 = lerp(clamp(h0 / h1, 0.88, 1.12), 1, 0.72 + s * 0.28)
-          drawFlipFrame(sample.idx0, crashAlpha * (1 - s), 0, stretch0)
-          drawFlipFrame(sample.idx1, crashAlpha * s, 0, stretch1)
+          // One of the two is always solid, so the road never shows through the car
+          drawFlipFrame(sample.idx0, crashAlpha * Math.min(1, 2 - 2 * s), 0, stretch0)
+          drawFlipFrame(sample.idx1, crashAlpha * Math.min(1, 2 * s), 0, stretch1)
         } else {
-          // Rotate BOTH bracketing frames to the exact continuous roll angle so their silhouettes lock!
-          drawFlipFrame(sample.idx0, crashAlpha * (1 - s), c.dir * sample.delta0Rad)
-          drawFlipFrame(sample.idx1, crashAlpha * s, c.dir * sample.delta1Rad)
+          // The nearest frame, turned to the exact roll angle (blending two would let the road show through)
+          const first = sample.t < 0.5
+          drawFlipFrame(first ? sample.idx0 : sample.idx1, crashAlpha, c.dir * (first ? sample.delta0Rad : sample.delta1Rad))
         }
       }
 

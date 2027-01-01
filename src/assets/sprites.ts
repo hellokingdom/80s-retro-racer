@@ -12,8 +12,8 @@ import { loadPoliceHighSpriteSet, loadPoliceSpriteSet } from './policeSprite';
 import { loadSuperbikeHighSpriteSet, loadSuperbikeSpriteSet } from './superbikeSprite';
 import { loadSurfWagonHighSpriteSet, loadSurfWagonSpriteSet } from './surfWagonSprite';
 import { attachTrafficShadows } from './trafficShadow';
-import { loadFerrariHighSpriteSet, loadFerrariSpriteSet, sliceTrafficFerrariSpriteSet } from './ferrariSprite';
-import { loadFerrariCrashFlipSet, loadFerrariCrashRollSet } from './ferrariCrashSprite';
+import { loadHeroCarSpriteSet, sliceTrafficCarSpriteSet } from './heroCarSprite';
+import { buildCrashRollSet, loadHeroCarCrashFlipSet } from './heroCarCrashSprite';
 import { loadMiamiHdSprites, MIAMI_PALM_MIRROR_PAIRS, mirrorSpriteCanvas } from './miamiSprites';
 import { loadWorldHdSprites } from './worldSprites';
 import { buildGreenPorscheSpriteSet } from './porscheSprite';
@@ -1828,13 +1828,11 @@ export async function buildSpriteAtlas(onProgress?: (done: number) => void): Pro
   const step = async <T>(sheet: Promise<T>): Promise<T> => {
     const result = await sheet;
     ready++;
-    onProgress?.(ready / 16);
+    onProgress?.(ready / 14);
     return result;
   };
   const [
     car,
-    carHigh,
-    carCrash,
     carCrashFlip,
     trafficCampers,
     trafficCampersHigh,
@@ -1849,10 +1847,8 @@ export async function buildSpriteAtlas(onProgress?: (done: number) => void): Pro
     miamiHd,
     worldHd,
   ] = await Promise.all([
-    step(loadFerrariSpriteSet()),
-    step(loadFerrariHighSpriteSet()),
-    step(loadFerrariCrashRollSet()),
-    step(loadFerrariCrashFlipSet()),
+    step(loadHeroCarSpriteSet()),
+    step(loadHeroCarCrashFlipSet()),
     step(loadCamperSpriteSets()),
     step(loadCamperHighSpriteSets()),
     step(loadColaTruckSpriteSet()),
@@ -2103,16 +2099,13 @@ export async function buildSpriteAtlas(onProgress?: (done: number) => void): Pro
   }
 
   // Traffic reuses the same Ferrari sprite art (inner yaw angles), in other paints
-  const trafficBase = sliceTrafficFerrariSpriteSet(car);
-  const trafficBaseHigh = sliceTrafficFerrariSpriteSet(carHigh);
+  const trafficBase = sliceTrafficCarSpriteSet(car);
   const trafficCars = buildPaintedCarSpriteSets(trafficBase, TRAFFIC_PAINTS);
-  const trafficCarsHigh = buildPaintedCarSpriteSets(trafficBaseHigh, TRAFFIC_PAINTS);
   const trafficCarGreen = buildGreenPorscheSpriteSet();
 
   // Pre-bake pixel-exact feathered contact shadows from each vehicle's actual wheel silhouette
   // (shared across paint variants and packed onto the GPU sprite atlas pages alongside the cars)
   attachTrafficShadows(trafficCars, 'car');
-  attachTrafficShadows(trafficCarsHigh, 'car');
   attachTrafficShadows(trafficCampers, 'camper');
   attachTrafficShadows(trafficCampersHigh, 'camper');
   attachTrafficShadows(trafficTruck, 'truck');
@@ -2135,11 +2128,9 @@ export async function buildSpriteAtlas(onProgress?: (done: number) => void): Pro
     hills: backdrops.miami.hills,
     backdrops,
     car,
-    carHigh,
-    carCrash,
+    carCrash: buildCrashRollSet(car),
     carCrashFlip,
     trafficCars,
-    trafficCarsHigh,
     trafficCampers,
     trafficCampersHigh,
     trafficTruck,

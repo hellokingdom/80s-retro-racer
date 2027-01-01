@@ -91,7 +91,7 @@ function hitButton(label: string): HTMLButtonElement {
 
 /**
  * CAR SELECT as a pixel-art arcade showroom, all drawn on one canvas: the player's
- * Testarossa swinging side to side on a turntable ringed with chasing marquee lights over a
+ * car swinging side to side on a turntable ringed with chasing marquee lights over a
  * neon grid floor, ◀ / ▶ keys either side, the paint's name, eight paint chips and DRIVE /
  * BACK keys. Invisible buttons sit over the keys and chips; swipe the stage to change paint.
  */

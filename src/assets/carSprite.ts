@@ -1189,16 +1189,24 @@ export interface CarPaint {
 export interface PlayerCarPaint extends CarPaint {
   /** Short 80s arcade showroom subtitle */
   tagline: string;
-  /** True for the original factory Rosso Corsa sprite art (zero recolor overhead) */
+  /** True for the paint the sprite sheets are drawn in (zero recolor overhead) */
   original?: boolean;
 }
 
-/** Curated 80s Ferrari / Miami synthwave paint jobs available on the Car Selection screen */
+/** 80s Miami synthwave paint jobs, the standard one first, available on the Car Selection screen */
 export const PLAYER_CAR_PAINTS: readonly PlayerCarPaint[] = [
   {
+    id: 'cyan',
+    name: 'NEON TEAL',
+    tagline: 'THE BEAT RACER ORIGINAL',
+    shadow: [0, 82, 88],
+    mid: [24, 194, 184],
+    highlight: [182, 255, 242],
+  },
+  {
     id: 'rosso',
-    name: 'ROSSO CORSA',
-    tagline: 'CLASSIC MARANELLO RED',
+    name: 'ARCADE RED',
+    tagline: 'CLASSIC COIN-OP RED',
     shadow: [118, 12, 24],
     mid: [228, 34, 48],
     highlight: [255, 168, 174],
@@ -1206,23 +1214,23 @@ export const PLAYER_CAR_PAINTS: readonly PlayerCarPaint[] = [
   },
   {
     id: 'bianco',
-    name: 'BIANCO MIAMI',
-    tagline: 'MIAMI VICE PEARL WHITE',
+    name: 'MIAMI WHITE',
+    tagline: 'BEACHFRONT PEARL WHITE',
     shadow: [140, 140, 154],
     mid: [212, 212, 222],
     highlight: [255, 255, 255],
   },
   {
     id: 'giallo',
-    name: 'GIALLO MODENA',
-    tagline: 'MODENA RACING YELLOW',
+    name: 'TAXI YELLOW',
+    tagline: 'RUSH HOUR YELLOW',
     shadow: [138, 88, 0],
     mid: [240, 192, 22],
     highlight: [255, 248, 175],
   },
   {
     id: 'nero',
-    name: 'NERO DAYTONA',
+    name: 'AFTER DARK',
     tagline: 'MIDNIGHT STEALTH BLACK',
     shadow: [14, 12, 24],
     mid: [48, 44, 68],
@@ -1230,19 +1238,11 @@ export const PLAYER_CAR_PAINTS: readonly PlayerCarPaint[] = [
   },
   {
     id: 'blu',
-    name: 'BLU SERA',
+    name: 'EVENING BLUE',
     tagline: 'COBALT SAPPHIRE METALLIC',
     shadow: [12, 30, 118],
     mid: [38, 102, 238],
     highlight: [165, 212, 255],
-  },
-  {
-    id: 'cyan',
-    name: 'MIAMI TURBO',
-    tagline: 'NEON COAST TURBO TEAL',
-    shadow: [0, 82, 88],
-    mid: [24, 194, 184],
-    highlight: [182, 255, 242],
   },
   {
     id: 'magenta',
@@ -1254,7 +1254,7 @@ export const PLAYER_CAR_PAINTS: readonly PlayerCarPaint[] = [
   },
   {
     id: 'viola',
-    name: 'VIOLA MIDNIGHT',
+    name: 'MIDNIGHT VIOLET',
     tagline: 'TWILIGHT METALLIC VIOLET',
     shadow: [54, 14, 98],
     mid: [146, 56, 226],
@@ -1262,7 +1262,7 @@ export const PLAYER_CAR_PAINTS: readonly PlayerCarPaint[] = [
   },
 ];
 
-/** Paint jobs for the traffic Ferraris (the player's default car is the red one) */
+/** Paint jobs for the traffic cars */
 export const TRAFFIC_PAINTS: CarPaint[] = [
   { id: 'white', name: 'WHITE', shadow: [140, 140, 152], mid: [200, 200, 210], highlight: [255, 255, 255] },
   { id: 'black', name: 'BLACK', shadow: [12, 10, 20], mid: [42, 38, 60], highlight: [170, 170, 200] },
@@ -1272,19 +1272,36 @@ export const TRAFFIC_PAINTS: CarPaint[] = [
   { id: 'purple', name: 'PURPLE', shadow: [52, 12, 92], mid: [140, 52, 220], highlight: [222, 176, 255] },
 ];
 
-/** Builds a 256×3 RGB lookup table mapping red-channel paint brightness to the target paint ramp */
+/**
+ * Lookup table for a paint, by how light the red original is there: its red + green (0..510).
+ * The stops are the red ramp the sprites are drawn with (RED in tools/hero-car/build.py), so
+ * each paint keeps the same shadows, body colour and highlights.
+ */
 export function buildPaintLut(paint: CarPaint): Uint8ClampedArray {
-  const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
-  const lut = new Uint8ClampedArray(256 * 3);
-  for (let r = 0; r < 256; r++) {
-    const t = Math.min(1, Math.max(0, (Math.pow(r / 255, 0.85) - 0.3) / 0.7));
-    const [a, b, u] = t < 0.5 ? [paint.shadow, paint.mid, t * 2] : [paint.mid, paint.highlight, (t - 0.5) * 2];
-    for (let c = 0; c < 3; c++) lut[r * 3 + c] = Math.round(lerp(a[c], b[c], u));
+  const dark = (k: number): number[] => paint.shadow.map((v) => v * k);
+  const stops: Array<[number, readonly number[]]> = [
+    [0, dark(0.15)],
+    [53, dark(0.42)],
+    [127, paint.shadow],
+    [260, paint.mid],
+    [428, paint.highlight],
+    [511, paint.highlight],
+  ];
+  const lut = new Uint8ClampedArray(511 * 3);
+  for (let k = 1; k < stops.length; k++) {
+    const [from, a] = stops[k - 1];
+    const [to, b] = stops[k];
+    for (let i = from; i < to; i++) {
+      for (let c = 0; c < 3; c++) lut[i * 3 + c] = a[c] + ((b[c] - a[c]) * (i - from)) / (to - from);
+    }
   }
   return lut;
 }
 
-/** True when a pixel belongs to the red/pink Ferrari bodywork (not tires, glass, chrome, or outlines) */
+/** Tail-light pixels are saved with this alpha (see tools/hero-car/ink.py), so repainting leaves them red */
+export const LAMP_ALPHA = 254;
+
+/** True when a pixel belongs to the red/pink bodywork (not tires, glass, chrome, or outlines) */
 export function isCarBodyRedPixel(r: number, g: number, b: number): boolean {
   const isRed = r >= 45 && r >= g * 1.45 && r >= b * 1.25;
   const isPinkHighlight = r >= 150 && r > g + 22 && r > b + 12 && b >= g * 0.78;
@@ -1299,14 +1316,7 @@ export function isCarBodyRedPixel(r: number, g: number, b: number): boolean {
 export function buildPaintedCarSpriteSets(base: CarSpriteSet, paints: readonly CarPaint[]): CarSpriteSet[] {
   const luts = paints.map(buildPaintLut);
   const frames = paints.map(() => [] as Array<[HTMLCanvasElement, HTMLCanvasElement]>);
-  base.frames.forEach((pair, i) => {
-    const a = base.anchors[i];
-    const keep = [a.leftLight, a.rightLight].map((l) => ({
-      x0: l.x - 1,
-      y0: l.y - 1,
-      x1: l.x + l.w,
-      y1: l.y + l.h,
-    }));
+  base.frames.forEach((pair) => {
     const painted = pair.map((src) => {
       const w = src.width;
       const h = src.height;
@@ -1320,23 +1330,18 @@ export function buildPaintedCarSpriteSets(base: CarSpriteSet, paints: readonly C
       const d = pixels.data;
       // Which pixels are red paint (outlines, glass and the tail lights are left alone)
       const paintAt: number[] = [];
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          if (keep.some((k) => x >= k.x0 && x <= k.x1 && y >= k.y0 && y <= k.y1)) continue;
-          const p = (y * w + x) * 4;
-          if (d[p + 3] === 0) continue;
-          if (!isCarBodyRedPixel(d[p], d[p + 1], d[p + 2])) continue;
-          paintAt.push(p);
-        }
+      for (let p = 0; p < d.length; p += 4) {
+        if (d[p + 3] === 0 || d[p + 3] === LAMP_ALPHA) continue;
+        if (isCarBodyRedPixel(d[p], d[p + 1], d[p + 2])) paintAt.push(p);
       }
       return luts.map((lut) => {
         const out = new ImageData(new Uint8ClampedArray(d), w, h);
         const o = out.data;
         for (const p of paintAt) {
-          const r = d[p];
-          o[p] = lut[r * 3];
-          o[p + 1] = lut[r * 3 + 1];
-          o[p + 2] = lut[r * 3 + 2];
+          const tone = (d[p] + d[p + 1]) * 3;
+          o[p] = lut[tone];
+          o[p + 1] = lut[tone + 1];
+          o[p + 2] = lut[tone + 2];
         }
         const canvas = document.createElement('canvas');
         canvas.width = w;
