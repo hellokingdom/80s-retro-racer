@@ -6,7 +6,8 @@ import {
   measureArcadeText,
   type HudPalette,
 } from './arcadeHud'
-import { drawFells, fellPropY } from './fellTerrain'
+import { drawFarSea, drawSea, SEA_DEEP, setSeaFrame } from './sea'
+import { drawFarCountry, drawSides, sidePropY } from './sideTerrain'
 import { drawCoastSprite, coastInView, coastPropY, drawCoastGround, recordCoastHorizon } from './coastTerrain'
 import { BRIDGE_LENGTH, BRIDGE_SCALE, LANDMARK_KINDS } from './routeLandmarks'
 import { computeCrashPose } from './collision'
@@ -181,6 +182,7 @@ export function renderFrame(
   // 1 & 2. Sky, Sun, and Parallax Background Layers (smoothly crossfading per biome/course)
   // H: full night whatever the race progress (sky only; the beat ramp still follows progress)
   updateBackdropBlend(baseSegment.zoneName, state.time)
+  setSeaFrame(sprites.sea, state.time)
   const atmosphere = getRaceAtmosphere(
     state.forceNight ? 1 : state.skyProgress,
     backdropBlend.from,
@@ -493,6 +495,17 @@ export function renderFrame(
   }
   const projected = new Set(entries.map((e) => e.seg))
 
+  // Looking down from a hill there's country between the end of the road and the horizon
+  let roadEnd: RoadSegment | null = null
+  for (const { seg, isAlt } of entries) {
+    if (!isAlt && seg.p1.camera.z > PLAYER_Z && (!roadEnd || seg.p2.screen.y < roadEnd.p2.screen.y)) roadEnd = seg
+  }
+  if (roadEnd && roadEnd.p2.screen.y < SCREEN_HEIGHT) {
+    setDistanceFog(ctx, state, roadEnd.p2.camera.z)
+    drawFarCountry(ctx, roadEnd, SCREEN_HEIGHT * 0.5 + horizonShift, sprites.sides)
+    drawFarSea(ctx, roadEnd, SCREEN_HEIGHT * 0.5 + horizonShift)
+  }
+
   // Reset per-frame Stage 1 sunbeam pass-through tracker
   frameShaftPass = 0
 
@@ -502,7 +515,7 @@ export function renderFrame(
     setDistanceFog(ctx, state, seg.p1.camera.z)
     // Scenery fades in out of the distance instead of popping in at the draw limit
     sceneryAlpha = smoothstep01((DRAW_DISTANCE - n) / SCENERY_FADE_SEGMENTS)
-    drawFells(ctx, seg, sprites.fellside, sceneryAlpha)
+    drawSides(ctx, seg, sprites, sceneryAlpha, smoothstep01((nightLevel - 0.1) / 0.5))
     if (seg.bridgeStep !== undefined) renderBridgeCables(ctx, seg, seg.bridgeStep)
     if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state, coastalPass ? n : -1, atmosphere, n)
     sceneryAlpha = 1
@@ -3457,7 +3470,7 @@ function renderSegmentSprites(
     const spriteX =
       seg.p1.screen.x +
       scale * item.offset * ROAD_HALF_WIDTH * (SCREEN_WIDTH / 2)
-    const spriteY = coastRow < 0 ? fellPropY(seg, item.offset) : coastPropY(seg, item.offset)
+    const spriteY = coastRow < 0 ? sidePropY(seg, item.offset) : coastPropY(seg, item.offset)
 
     const variants = sprites.propVariants[item.kind]
     const variantIdx = variants ? (item.variant ?? 0) % variants.length : 0
@@ -3738,7 +3751,7 @@ function renderRoadGroundOnly(
     }
   }
 
-  if (seg.waterSide !== 0) {
+  if (seg.waterSide !== 0 && !drawSea(ctx, seg, clipY)) {
     for (let y = yTop; y < yBottom; y++) {
       const t = clamp((y - seg.p2.screen.y) / spanY, 0, 1)
       const centerX = lerp(seg.p2.screen.x, seg.p1.screen.x, t)
@@ -3965,7 +3978,7 @@ function renderAltRoadSegment(
         const sx0 = Math.max(edge, barrier)
         const sw = SCREEN_WIDTH - sx0
         if (sw > 0) {
-          ctx.fillStyle = seg.isLight ? SEA_LIGHT : SEA_DARK
+          ctx.fillStyle = SEA_DEEP
           ctx.fillRect(sx0, y, sw, 1)
           if (edge >= barrier) {
             ctx.fillStyle = seg.isLight ? FOAM_LIGHT : FOAM_DARK
@@ -3975,7 +3988,7 @@ function renderAltRoadSegment(
       } else {
         const sx1 = Math.min(edge, barrier)
         if (sx1 > 0) {
-          ctx.fillStyle = seg.isLight ? SEA_LIGHT : SEA_DARK
+          ctx.fillStyle = SEA_DEEP
           ctx.fillRect(0, y, sx1, 1)
           if (edge <= barrier) {
             ctx.fillStyle = seg.isLight ? FOAM_LIGHT : FOAM_DARK

@@ -13,12 +13,11 @@ import volcanicSheetUrl from './volcanicSheet.webp';
 import mojaveSheetUrl from './mojaveSheet.webp';
 import amalfiSheetUrl from './amalfiSheet.webp';
 import expresswaySheetUrl from './expresswaySheet.webp';
-import fellsideUrl from './fellside.webp';
 import lakesVillageSheetUrl from './lakesVillageSheet.webp';
 import expresswayGantryUrl from './expresswayGantry.webp';
 import { shadeHex } from './spriteKit';
 import { ROUTE_COLOURS, ROUTE_SIGN_COLOURS } from '../engine/route';
-import type { CollectibleKind, RoadsideSpriteKind, RouteId } from '../types';
+import type { CollectibleKind, RoadsideSpriteKind, RouteId, SpriteAtlas } from '../types';
 
 type Rect = readonly [x: number, y: number, w: number, h: number];
 
@@ -27,7 +26,9 @@ export interface WorldHdSprites {
   variants: Partial<Record<RoadsideSpriteKind, HTMLCanvasElement[]>>;
   glows: Partial<Record<RoadsideSpriteKind, HTMLCanvasElement[]>>;
   pickups: Record<CollectibleKind, HTMLCanvasElement>;
-  fellside: HTMLCanvasElement;
+  sides: SpriteAtlas['sides'];
+  sideGlow: SpriteAtlas['sideGlow'];
+  sea: SpriteAtlas['sea'];
 }
 
 const BEACH_RECTS: Readonly<Record<string, Rect>> = {
@@ -237,6 +238,24 @@ const GLOW_KINDS: ReadonlySet<RoadsideSpriteKind> = new Set([
   'forkGantryWoods',
   'forkGantryNeon',
 ]);
+
+/** Every texture in assets/sides, by file name */
+const LANDSCAPE_URLS = import.meta.glob<string>('./sides/*.webp', { eager: true, import: 'default', query: '?url' });
+
+async function loadLandscapes(): Promise<Pick<WorldHdSprites, 'sides' | 'sideGlow' | 'sea'>> {
+  const pictures = Object.fromEntries(
+    await Promise.all(
+      Object.entries(LANDSCAPE_URLS).map(async ([path, url]) => {
+        const img = await loadImage(url);
+        return [path.slice('./sides/'.length, -'.webp'.length), sliceRect(img, [0, 0, img.naturalWidth, img.naturalHeight])];
+      }),
+    ),
+  ) as Record<string, HTMLCanvasElement>;
+  const { seaRamp, seaDetail, seaSurf, ...sides } = pictures;
+  const sideGlow: SpriteAtlas['sideGlow'] = {};
+  for (const city of ['miami', 'neon', 'vegas'] as const) sideGlow[city] = extractEmissiveGlow(sides[city]);
+  return { sides: sides as SpriteAtlas['sides'], sideGlow, sea: { ramp: seaRamp, detail: seaDetail, surf: seaSurf } };
+}
 
 function loadImage(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -510,6 +529,7 @@ function composeForkGantry(
 
 /** Loads all remaining biome, gantry, landmark, and pickup HD Nano Banana 3 sprite sheets in parallel */
 export async function loadWorldHdSprites(): Promise<WorldHdSprites> {
+  const landscapes = loadLandscapes();
   const [
     finishImg,
     forkBaseImg,
@@ -527,7 +547,6 @@ export async function loadWorldHdSprites(): Promise<WorldHdSprites> {
     amalfiImg,
     expresswayImg,
     expresswayGantryImg,
-    fellsideImg,
     lakesVillageImg,
   ] = await Promise.all([
     loadImage(finishBannerUrl),
@@ -546,7 +565,6 @@ export async function loadWorldHdSprites(): Promise<WorldHdSprites> {
     loadImage(amalfiSheetUrl),
     loadImage(expresswaySheetUrl),
     loadImage(expresswayGantryUrl),
-    loadImage(fellsideUrl),
     loadImage(lakesVillageSheetUrl),
   ]);
 
@@ -656,6 +674,5 @@ export async function loadWorldHdSprites(): Promise<WorldHdSprites> {
     vinyl: sliceScaled(landmarksImg, PICKUP_RECTS.vinyl, 64, 64),
   };
 
-  const fellside = sliceRect(fellsideImg, [0, 0, fellsideImg.naturalWidth, fellsideImg.naturalHeight]);
-  return { props, variants, glows, pickups, fellside };
+  return { props, variants, glows, pickups, ...(await landscapes) };
 }

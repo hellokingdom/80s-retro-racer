@@ -753,9 +753,33 @@ export interface GameState {
   autopilot: boolean;
 }
 
+/** The kinds of land that rise beside the road (assets/sides) */
+export type SideArt =
+  | 'amalfi'
+  | 'autumn'
+  | 'basalt'
+  | 'beachDune'
+  | 'blossom'
+  | 'dunes'
+  | 'fell'
+  | 'forest'
+  | 'headland'
+  | 'jungle'
+  | 'miami'
+  | 'neon'
+  | 'redrock'
+  | 'ruins'
+  | 'snow'
+  | 'tuscany'
+  | 'vegas';
+
 export interface SpriteAtlas {
-  /** Seamless Lake District hillside (see engine/fellTerrain.ts) */
-  fellside: HTMLCanvasElement;
+  /** Seamless hillsides, cliffs and streets (see engine/sideTerrain.ts) */
+  sides: Record<SideArt, HTMLCanvasElement>;
+  /** Their lit windows and signs, added on top at night */
+  sideGlow: Partial<Record<SideArt, HTMLCanvasElement>>;
+  /** The sea's colours by depth, its swell, and breaking surf (see engine/sea.ts) */
+  sea: Record<'ramp' | 'detail' | 'surf', HTMLCanvasElement>;
   /** Road texture sprites sliced scanline-by-scanline to undulate with curves & hills */
   roadLight: HTMLCanvasElement;
   roadDark: HTMLCanvasElement;

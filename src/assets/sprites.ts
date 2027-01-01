@@ -2137,7 +2137,9 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
     props,
     propVariants,
     propGlow,
-    fellside: worldHd.fellside,
+    sides: worldHd.sides,
+    sideGlow: worldHd.sideGlow,
+    sea: worldHd.sea,
     pickups: worldHd.pickups ?? buildPickupSprites(),
   };
 }
