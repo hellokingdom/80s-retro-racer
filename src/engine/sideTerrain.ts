@@ -87,7 +87,8 @@ const LAND: Readonly<Record<string, Sides>> = {
   'MIAMI BEACH': [{ art: 'beachDune', shape: 'hill', foot: 3.3, width: 4.6, height: 5600, vary: 0.6, repeat: 80 }, null],
 
   // Cities
-  'OCEAN DRIVE': both(street('miami', 3.5, 13000)),
+  // (Behind the hotels on the pavement, which reach 4.2 out)
+  'OCEAN DRIVE': both(street('miami', 4.5, 13000)),
   'MIDTOWN STRIP': both(street('miami', 3.4, 15500)),
   'SUNSET PROMENADE': [street('miami', 3.6, 13000), null],
   'NEON CITY': both(street('neon', 3.4, 18500)),
