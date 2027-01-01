@@ -1,4 +1,5 @@
-import type { LandmarkKind, Route, RouteId } from '../types';
+import type { GateKind, LandmarkKind, Route, RouteId } from '../types';
+import type { ArcadeCourseId } from './arcadeCourses';
 
 // The shared road gets a marquee; each branch then has a silhouette of its own.
 const FEATURES: Record<RouteId, LandmarkKind> = {
@@ -8,11 +9,13 @@ const FEATURES: Record<RouteId, LandmarkKind> = {
   downtown: 'decoCrown', causeway: 'bridgeTower', desert: 'desertObservatory', surf: 'surfWave',
 };
 export const LANDMARK_KINDS = [...Object.values(FEATURES), 'bridgeHanger'] as const;
+/** Scenery that doesn't get in the way of a landmark */
+const LOW_COVER: ReadonlySet<string> = new Set(['dryShrub', 'bush', 'bracken', 'rubble']);
 export const BRIDGE_LENGTH = 96;
 export const BRIDGE_SCALE = 1.8;
 
 /** Place the feature after decorating. `end` excludes a fork or the earliest movable finish. */
-export function stageLandmark(route: Route, end: number, outerSide: number): void {
+export function stageLandmark(route: Route, end: number, outerSide: -1 | 0 | 1): void {
   const road = route.segments;
   const bridge = route.id === 'causeway';
   const extent = bridge ? BRIDGE_LENGTH : 0;
@@ -37,7 +40,7 @@ export function stageLandmark(route: Route, end: number, outerSide: number): voi
   for (let i = Math.max(0, site - 100); i <= site + extent + 5; i++) {
     road[i].sprites = road[i].sprites.filter(sp => sp.offset === 0 ||
       (!bridge && Math.sign(sp.offset) !== side) || sp.kind.startsWith('chevron') ||
-      sp.kind === 'dryShrub' || sp.kind === 'bush' || sp.kind === 'bracken' || sp.kind === 'rubble');
+      LOW_COVER.has(sp.kind));
   }
   if (!bridge) {
     seg.sprites.push({ kind: FEATURES[route.id], offset: side * 2.85, scale: 2.6 });
@@ -50,4 +53,30 @@ export function stageLandmark(route: Route, end: number, outerSide: number): voi
       slice.sprites.push({ kind: step % BRIDGE_LENGTH === 0 ? 'bridgeTower' : 'bridgeHanger', offset: 0, scale: BRIDGE_SCALE });
     }
   }
+}
+
+/** What each arcade course opens with: a gateway over the road, its opening a little wider than the tarmac */
+const GATES: Record<ArcadeCourseId, readonly [kind: GateKind | 'mistViaduct', scale: number]> = {
+  miamiSunrise: ['gateDeco', 2.8],
+  pacificSwell: ['gateWave', 6.6],
+  amalfiGrand: ['gateCampanile', 3.3],
+  goldenAutumn: ['gateTrestle', 4.2],
+  pharaohsRun: ['gateJackal', 5.35],
+  alpineSummit: ['mistViaduct', 10.4],
+  mojaveNeon: ['gateRock', 5],
+  midnightExpress: ['gateJukebox', 5.5],
+};
+export const GATE_KINDS = Object.values(GATES).map(([kind]) => kind);
+/** Far enough from the grid to fit the tallest on screen */
+export const GATE_AT = 210;
+/** Tall scenery is cleared this far in front of it, and just behind */
+const GATE_SIGHT = 80;
+
+export function stageGate(route: Route, course: ArcadeCourseId): void {
+  const road = route.segments;
+  for (let i = GATE_AT - GATE_SIGHT; i <= GATE_AT + 4; i++) {
+    road[i].sprites = road[i].sprites.filter((sp) => sp.offset === 0 || LOW_COVER.has(sp.kind));
+  }
+  const [kind, scale] = GATES[course];
+  road[GATE_AT].sprites.push({ kind, offset: 0, scale });
 }

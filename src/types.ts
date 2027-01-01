@@ -33,8 +33,13 @@ export type LandmarkKind =
   | 'neonJukebox' | 'marinaSails' | 'jackalGate' | 'autumnMill' | 'mistViaduct'
   | 'canyonNeedle' | 'decoCrown' | 'bridgeTower' | 'bridgeHanger' | 'desertObservatory' | 'surfWave';
 
+/** Gateways over the road at the start of each arcade course (Alpine's is the mistViaduct) */
+export type GateKind =
+  | 'gateDeco' | 'gateWave' | 'gateCampanile' | 'gateTrestle' | 'gateJackal' | 'gateRock' | 'gateJukebox';
+
 export type RoadsideSpriteKind =
   | LandmarkKind
+  | GateKind
   | 'palmLeftUpright'
   | 'palmRightUpright'
   | 'palmLeftArch'

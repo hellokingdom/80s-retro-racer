@@ -10,7 +10,7 @@ import { drawFarTrack, FAR_DISTANCE } from './farView'
 import { drawSea, SEA_DEEP, setSeaFrame } from './sea'
 import { drawSides, setViewEnd, sidePropY } from './sideTerrain'
 import { drawCoastSprite, coastInView, coastPropY, drawCoastGround, recordCoastHorizon } from './coastTerrain'
-import { BRIDGE_LENGTH, BRIDGE_SCALE, LANDMARK_KINDS } from './routeLandmarks'
+import { BRIDGE_LENGTH, BRIDGE_SCALE, GATE_KINDS, LANDMARK_KINDS } from './routeLandmarks'
 import { computeCrashPose } from './collision'
 import { canvasChanged } from './pixiContext'
 import type { DrawContext, GpuContext } from './pixiContext'
@@ -3049,6 +3049,7 @@ const BEAT_PROP_OFFBEAT_SIDE = 0.45
 /** Overhead signs and banners stay still so they remain readable */
 const STATIC_PROPS: ReadonlySet<string> = new Set([
   ...LANDMARK_KINDS,
+  ...GATE_KINDS,
   'forkGantry',
   'forkGantryForest',
   'forkGantryBeach',

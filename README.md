@@ -63,6 +63,7 @@ The course is fixed and written out by hand in `src/engine/course.ts`. Edit that
 
 - Each run starts on the grid with a 3-second countdown under the START banner.
 - The sky follows the race: full day for the first quarter, sunset around 60% of the way, and night with the moon and stars by the finish line.
+- **Arcade course gateways:** each of the eight arcade courses opens with its own gateway over the road: a neon Ocean Drive arch, a breaking wave, twin bell towers, a timber trestle, a jackal gate, a stone viaduct, a red rock arch and a giant jukebox.
 - **OutRun-style branching:** The road forks three times, so there are eight finishes.
   - The shared road runs through Ocean Drive, Palm Canopy, Neon Causeway, Sunset Promenade and Midtown Strip to the first fork: **FOREST** or **BEACH**.
   - The forest road passes Blossom Hills and Cypress Ridge to the **FOREST FORK**: **ANCIENT RUINS** or **DEEP FOREST**.

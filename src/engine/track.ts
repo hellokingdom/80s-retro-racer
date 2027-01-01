@@ -12,7 +12,7 @@ import { AUTUMN_TREE_KINDS, FORK_SEPARATION, ROAD_HALF_WIDTH, RUMBLE_LENGTH, SEA
 import { installCoastPrototype } from './coastTerrain';
 import { installSea } from './sea';
 import { hasLand, installSides } from './sideTerrain';
-import { stageLandmark } from './routeLandmarks';
+import { GATE_AT, stageGate, stageLandmark } from './routeLandmarks';
 import { easeIn, easeInOut, easeOut } from './projection';
 import { ALL_ROUTES, FINISH_ROUTES, ROUTE_TREE, roadDifficulty } from './route';
 import { COURSE, FORK_LENGTH, START_LINE_SEGMENT } from './course';
@@ -2335,8 +2335,8 @@ export function buildDemoTrack(): Track {
  */
 export function buildArcadeCourseTrack(course: ArcadeCourseDef): Track {
   const builder = new TrackBuilder('trunk', 0);
-  // Clean starting straight in Act 1's signature biome
-  builder.addSteps([{ type: 'section', zone: course.acts[0].zone, enter: 0, hold: 140, leave: 0, curve: 0, hill: 0 }]);
+  // Clean starting straight in Act 1's signature biome, long enough to see all of its gateway
+  builder.addSteps([{ type: 'section', zone: course.acts[0].zone, enter: 0, hold: GATE_AT + 20, leave: 0, curve: 0, hill: 0 }]);
   builder.markLine(START_LINE_SEGMENT, 'startBanner');
 
   const checkpoints: number[] = [];
@@ -2359,8 +2359,7 @@ export function buildArcadeCourseTrack(course: ArcadeCourseDef): Track {
     // Overhead gantry right on the checkpoint line for clear sightlines
     route.segments[cp]?.sprites.push({ kind: 'expresswayGantry', offset: 0, scale: 1 });
   }
-  const end = route.finishIndex ?? route.segments.length;
-  stageLandmark(route, end, course.difficulty);
+  stageGate(route, course.id);
   installSides(route);
   installSea(route);
   // Install coastal cliffs terrain prototype if the course uses Coast Highway

@@ -456,6 +456,10 @@ const TRACKER_PROP_GROUPS: ReadonlyArray<{ title: string; kinds: readonly Roadsi
     kinds: ['flyoverPillar', 'sodiumLamp', 'neonBillTower', 'soundBarrier', 'tollBooth', 'metroSign', 'expresswayGantry'],
   },
   {
+    title: 'ARCADE COURSE GATEWAYS',
+    kinds: ['gateDeco', 'gateWave', 'gateCampanile', 'gateTrestle', 'gateJackal', 'gateRock', 'gateJukebox'],
+  },
+  {
     title: 'UNIQUE ROUTE LANDMARKS',
     kinds: [
       'forestLookout', 'boardwalkWheel', 'sunDial', 'timberTrestle', 'neonJukebox',

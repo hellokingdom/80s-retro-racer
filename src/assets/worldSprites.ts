@@ -8,6 +8,7 @@ import desertEgyptSheetUrl from './desertEgyptSheet.webp';
 import lakesSheetUrl from './lakesSheet.webp';
 import ruinsSheetUrl from './ruinsSheet.webp';
 import landmarksSheetUrl from './landmarksSheet.webp';
+import gatesSheetUrl from './gatesSheet.webp';
 import alpineSheetUrl from './alpineSheet.webp';
 import volcanicSheetUrl from './volcanicSheet.webp';
 import mojaveSheetUrl from './mojaveSheet.webp';
@@ -18,7 +19,7 @@ import expresswayGantryUrl from './expresswayGantry.webp';
 import { markSlanted } from '../engine/pixiContext';
 import { shadeHex } from './spriteKit';
 import { ROUTE_COLOURS, ROUTE_SIGN_COLOURS } from '../engine/route';
-import type { CollectibleKind, RoadsideSpriteKind, RouteId, SpriteAtlas } from '../types';
+import type { CollectibleKind, GateKind, RoadsideSpriteKind, RouteId, SpriteAtlas } from '../types';
 
 type Rect = readonly [x: number, y: number, w: number, h: number];
 
@@ -128,6 +129,16 @@ const LANDMARK_RECTS: Readonly<Record<string, Rect>> = {
   bridgeHanger: [488, 1072, 520, 240],
 };
 
+const GATE_RECTS: Readonly<Record<GateKind, Rect>> = {
+  gateDeco: [8, 8, 560, 400],
+  gateCampanile: [576, 8, 556, 380],
+  gateJukebox: [8, 416, 333, 360],
+  gateJackal: [349, 416, 351, 340],
+  gateWave: [8, 784, 466, 304],
+  gateRock: [482, 784, 550, 280],
+  gateTrestle: [8, 1096, 472, 260],
+};
+
 const PICKUP_RECTS: Readonly<Record<CollectibleKind, Rect>> = {
   note: [1016, 1072, 69, 96],
   doubleNote: [1093, 1072, 82, 96],
@@ -215,6 +226,8 @@ const GLOW_KINDS: ReadonlySet<RoadsideSpriteKind> = new Set([
   'obelisk',
   'ruinMonolith',
   'neonJukebox',
+  'gateJukebox',
+  'gateDeco',
   'desertObservatory',
   'alpineChalet',
   'tikiTotem',
@@ -550,6 +563,7 @@ export async function loadWorldHdSprites(): Promise<WorldHdSprites> {
     expresswayImg,
     expresswayGantryImg,
     lakesVillageImg,
+    gatesImg,
   ] = await Promise.all([
     loadImage(finishBannerUrl),
     loadImage(forkGantryBaseUrl),
@@ -568,6 +582,7 @@ export async function loadWorldHdSprites(): Promise<WorldHdSprites> {
     loadImage(expresswaySheetUrl),
     loadImage(expresswayGantryUrl),
     loadImage(lakesVillageSheetUrl),
+    loadImage(gatesSheetUrl),
   ]);
 
   const props: Partial<Record<RoadsideSpriteKind, HTMLCanvasElement>> = {};
@@ -607,6 +622,7 @@ export async function loadWorldHdSprites(): Promise<WorldHdSprites> {
   variants.lakesCottage = LAKES_COTTAGE_RECTS.map((r) => sliceRect(lakesVillageImg, r));
   addSheet(ruinsImg, RUINS_RECTS);
   addSheet(landmarksImg, LANDMARK_RECTS);
+  addSheet(gatesImg, GATE_RECTS);
   addSheet(alpineImg, ALPINE_RECTS);
   addSheet(volcanicImg, VOLCANIC_RECTS);
   addSheet(mojaveImg, MOJAVE_RECTS);
