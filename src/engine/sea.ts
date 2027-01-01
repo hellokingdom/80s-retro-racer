@@ -12,6 +12,13 @@ import { wave } from './sideTerrain';
 /** Where the shallows end and it's all deep water */
 const SHELF = 3.4;
 export const SEA_DEEP = '#0a72a8';
+const DEEP_RGB = [10, 114, 168] as const;
+/** Far off the sea pales to the turquoise it has in the backdrops, so the two meet as one */
+const FAR_RGB = [22, 176, 222] as const;
+const farness = (z: number): number => {
+  const t = clamp((z - 14000) / 60000, 0, 1);
+  return t * (2 - t);
+};
 /** Swell: how much sea one length of the texture covers across, and segments per repeat along */
 const SWELL = 6;
 const SWELL_REPEAT = 24;
@@ -135,6 +142,15 @@ export function drawSea(ctx: DrawContext, seg: RoadSegment, clipY: number): bool
   if (place(w0, SHELF, w1, SHELF)) image(art.ramp, SURF_REPEAT, 0, 1);
 
   const z = a.camera.z;
+  const paler = farness(z);
+  if (paler > 0.02) {
+    place(w0, SHELF, w1, SHELF);
+    if (side > 0 ? Math.min(corners[0], corners[2]) < end : Math.max(corners[0], corners[2]) > end) {
+      gpu.fillRGBA?.(FAR_RGB[0], FAR_RGB[1], FAR_RGB[2], paler);
+      const to = (x: number): number => (side > 0 ? Math.max(end, x) : Math.min(end, x));
+      gpu.fillQuad(corners[0], corners[1], corners[2], corners[3], to(corners[2]), corners[3], to(corners[0]), corners[1]);
+    }
+  }
   const detail = 1 - clamp((z - DETAIL_NEAR) / (DETAIL_FAR - DETAIL_NEAR), 0, 1);
   if (detail > 0.02) {
     // Swell rolling in (the texture holds the pattern twice over, so it can slide round)
@@ -200,21 +216,52 @@ function ripples(gpu: Partial<GpuContext>, shoreX: number, side: number, top: nu
   }
 }
 
-/** Open water between the end of the drawn road and the horizon, when a hill lets you see that far */
-export function drawFarSea(ctx: DrawContext, end: RoadSegment, horizon: number): void {
+/** Where the sea starts at the far end of a segment (road half-widths from the centre) */
+export const shoreAt = (seg: RoadSegment): number => shores.get(seg)?.far ?? seg.waterEdge;
+
+/** Rows of far water, from the horizon (0) to the end of the road (1) */
+const FAR_ROWS = [0, 0.06, 0.14, 0.25, 0.4, 0.6, 0.8, 1];
+/**
+ * Open water from the end of the drawn road (`bottom`) to the horizon (`top`), past the shoreline
+ * given by `shoreX`. `w` and `z`: the road's half-width and distance where it ends.
+ */
+export function drawFarWater(
+  ctx: DrawContext, side: number, top: number, bottom: number,
+  shoreX: (s: number) => number, w: number, z: number, hazeAt: (z: number) => void,
+): void {
   const gpu = ctx as Partial<GpuContext>;
-  const bottom = Math.ceil(end.p2.screen.y);
-  const top = Math.floor(horizon);
-  const side = end.waterSide;
-  if (side === 0 || bottom <= top || !art || !gpu.imageQuad || !gpu.fillQuad) return;
-  const { x, w } = end.p2.screen;
+  if (!art || !gpu.imageQuad || !gpu.fillQuad || !gpu.fillRGBA) return;
   const edge = side > 0 ? SCREEN_WIDTH + 1 : -1;
-  // The shoreline carries on towards the road's vanishing point
   const reach = (at: number): number => (side > 0 ? Math.min(at, edge) : Math.max(at, edge));
-  const shore = reach(x + side * w * end.waterEdge);
-  ctx.fillStyle = SEA_DEEP;
-  gpu.fillQuad(shore, bottom, reach(x), top, edge, top, edge, bottom);
-  ctx.globalAlpha = RIPPLE_ALPHA;
-  ripples(gpu, shore, side, top, bottom);
-  ctx.globalAlpha = 1;
+  for (let k = 0; k + 1 < FAR_ROWS.length; k++) {
+    const s0 = FAR_ROWS[k];
+    const s1 = FAR_ROWS[k + 1];
+    // Whole rows, so strips never overlap or leave a gap
+    const y0 = Math.round(lerp(top, bottom, s0));
+    const y1 = Math.round(lerp(top, bottom, s1));
+    if (y1 <= y0) continue;
+    const far = z / ((s0 + s1) / 2);
+    hazeAt(far);
+    const x0 = shoreX(s0);
+    const x1 = shoreX(s1);
+    const mix = farness(far);
+    gpu.fillRGBA(lerp(DEEP_RGB[0], FAR_RGB[0], mix), lerp(DEEP_RGB[1], FAR_RGB[1], mix), lerp(DEEP_RGB[2], FAR_RGB[2], mix), 1);
+    gpu.fillQuad(reach(x1), y1, reach(x0), y0, edge, y0, edge, y1);
+    ctx.globalAlpha = RIPPLE_ALPHA * Math.min(1, s1 * 2.5);
+    ripples(gpu, side > 0 ? Math.max(x0, x1) : Math.min(x0, x1), side, y0, y1);
+    // The shallows and the foam carry on along the shore
+    const along = (picture: HTMLCanvasElement, from: number, to: number, alpha: number): void => {
+      corners[0] = x1 + side * w * s1 * from; corners[1] = y1;
+      corners[2] = x0 + side * w * s0 * from; corners[3] = y0;
+      corners[4] = x0 + side * w * s0 * to; corners[5] = y0;
+      corners[6] = x1 + side * w * s1 * to; corners[7] = y1;
+      uvs[0] = 1; uvs[1] = 0; uvs[2] = 0; uvs[3] = 0;
+      uvs[4] = 0; uvs[5] = 1; uvs[6] = 1; uvs[7] = 1;
+      ctx.globalAlpha = alpha;
+      gpu.imageQuad!(picture, corners, uvs, 1, 1, 1);
+    };
+    along(art.ramp, 0, SHELF, 1 - mix);
+    along(art.surf, -0.06, 0.55, 0.9);
+    ctx.globalAlpha = 1;
+  }
 }

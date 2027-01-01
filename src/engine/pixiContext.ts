@@ -183,6 +183,15 @@ function crisp<T extends TextureSource>(source: T): T {
 }
 
 /**
+ * Pictures seen at a slant and far away (the land beside the road, the sea): the GPU keeps
+ * smaller copies to sample, or they'd shimmer and smear in the distance. They repeat sideways.
+ */
+const slantedImages = new WeakSet<HTMLCanvasElement>();
+export function markSlanted(canvas: HTMLCanvasElement): void {
+  if (!LEGACY_GFX) slantedImages.add(canvas);
+}
+
+/**
  * The simpler graphics path, as before antialiasing: GLSL ES 1 quad shader, nearest
  * sampling, no pixel-art maths and no MSAA. Phones and tablets get it: on mobile Chrome the
  * antialiased path (GLSL ES 3 at high precision, linear sampling, a multisampled frame) made
@@ -245,29 +254,32 @@ out vec4 finalColor;
  * sprites stay sharp without crawling. Off: snapped to the texel centre, like nearest.
  * Smooth textures (gradients, offscreen canvases) are sampled as they are.
  */
-vec4 sampleTex(sampler2D s, vec2 uv, vec2 duv, bool crisp) {
+vec4 sampleTex(sampler2D s, vec2 uv, vec2 duv, vec2 dx, vec2 dy, bool crisp) {
   if (${LEGACY_GFX ? 'false' : 'crisp'}) {
     vec2 size = ${LEGACY_GFX ? 'vec2(1.0)' : 'vec2(textureSize(s, 0))'};
     vec2 p = uv * size;
     if (uPixelAA > 0.5) {
       vec2 seam = floor(p + 0.5);
       vec2 w = max(duv * size, vec2(1e-4));
-      p = seam + clamp((p - seam) / w, -0.5, 0.5);
+      // (Smaller than a screen pixel there's nothing to keep sharp)
+      p = mix(seam + clamp((p - seam) / w, -0.5, 0.5), p, step(1.0, w));
     } else {
       p = floor(p) + 0.5;
     }
     uv = p / size;
   }
-  return texture(s, uv);
+  return ${LEGACY_GFX ? 'texture(s, uv)' : 'textureGrad(s, uv, dx, dy)'};
 }
 void main(void) {
   // Screen-pixel footprint in uv, worked out before any branching (derivatives need that)
   vec2 duv = ${LEGACY_GFX ? 'vec2(0.0)' : 'fwidth(vUV)'};
+  vec2 dx = ${LEGACY_GFX ? 'vec2(0.0)' : 'dFdx(vUV)'};
+  vec2 dy = ${LEGACY_GFX ? 'vec2(0.0)' : 'dFdy(vUV)'};
   bool crisp = vTex > 9.5;
   float slot = crisp ? vTex - 10.0 : vTex;
   vec4 t;
   if (vUV.x < -0.5) t = vec4(1.0);
-${Array.from({ length: 8 }, (_, i) => `  else if (slot < ${i}.5) t = sampleTex(uTex${i}, vUV, duv, crisp);`).join('\n')}
+${Array.from({ length: 8 }, (_, i) => `  else if (slot < ${i}.5) t = sampleTex(uTex${i}, vUV, duv, dx, dy, crisp);`).join('\n')}
   else t = vec4(1.0);
   vec4 c = t * vColor;
   // Light (additive) quads are flagged by a negative fog red, which also says how strongly
@@ -1735,7 +1747,13 @@ export class PixiContext implements GpuContext {
         source = undefined;
       }
       if (!source) {
-        source = crisp(new CanvasSource({ resource: image, scaleMode: 'linear' }));
+        source = crisp(
+          new CanvasSource({
+            resource: image,
+            scaleMode: 'linear',
+            ...(slantedImages.has(image) && { autoGenerateMipmaps: true, maxAnisotropy: 8, addressModeU: 'repeat' }),
+          }),
+        );
         this.sources.set(image, source);
         changedCanvases.delete(image);
       } else if (changedCanvases.has(image)) {
@@ -1765,11 +1783,14 @@ export class PixiContext implements GpuContext {
   packImages(atlas: object, skip: ReadonlySet<unknown> = new Set()): void {
     const found: HTMLCanvasElement[] = [];
     const seen = new Set<unknown>();
+    const slanted: HTMLCanvasElement[] = [];
     const collect = (value: unknown, depth: number): void => {
       if (!value || typeof value !== 'object' || seen.has(value) || depth > 6 || skip.has(value)) return;
       seen.add(value);
       if (value instanceof HTMLCanvasElement) {
-        if (value.width > 0 && value.height > 0 && value.width <= PACK_MAX_W && value.height <= PACK_MAX_H) found.push(value);
+        // (These need a texture of their own, for its smaller copies)
+        if (slantedImages.has(value)) slanted.push(value);
+        else if (value.width > 0 && value.height > 0 && value.width <= PACK_MAX_W && value.height <= PACK_MAX_H) found.push(value);
         return;
       }
       for (const child of Object.values(value)) collect(child, depth + 1);
@@ -1809,6 +1830,8 @@ export class PixiContext implements GpuContext {
       this.renderer.texture.initSource(p.source);
       this.spritePages.push(p.canvas);
     }
+
+    for (const canvas of slanted) this.renderer.texture.initSource(this.sourceOf(canvas)!);
 
     // Swap the originals for their stand-ins
     const swapped = new Set<unknown>();

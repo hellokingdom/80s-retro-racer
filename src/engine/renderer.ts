@@ -6,8 +6,9 @@ import {
   measureArcadeText,
   type HudPalette,
 } from './arcadeHud'
-import { drawFarSea, drawSea, SEA_DEEP, setSeaFrame } from './sea'
-import { drawFarCountry, drawSides, sidePropY } from './sideTerrain'
+import { drawFarView } from './farView'
+import { drawSea, SEA_DEEP, setSeaFrame } from './sea'
+import { drawSides, sidePropY } from './sideTerrain'
 import { drawCoastSprite, coastInView, coastPropY, drawCoastGround, recordCoastHorizon } from './coastTerrain'
 import { BRIDGE_LENGTH, BRIDGE_SCALE, LANDMARK_KINDS } from './routeLandmarks'
 import { computeCrashPose } from './collision'
@@ -37,7 +38,7 @@ import {
   menuScene,
   pixelText,
 } from '../pixelUi'
-import { backdropForZoneName, type BackdropId } from '../assets/backdrops'
+import { backdropForZoneName, SEA_VISTAS, type BackdropId, type BackdropSet } from '../assets/backdrops'
 import { CAR_CANVAS_HEIGHT, CAR_CANVAS_WIDTH, PLAYER_MAX_YAW_RAD, yawToFrameIndex } from '../assets/carSprite'
 import { sampleCrashFrames } from '../assets/ferrariCrashSprite'
 import type {
@@ -501,9 +502,7 @@ export function renderFrame(
     if (!isAlt && seg.p1.camera.z > PLAYER_Z && (!roadEnd || seg.p2.screen.y < roadEnd.p2.screen.y)) roadEnd = seg
   }
   if (roadEnd && roadEnd.p2.screen.y < SCREEN_HEIGHT) {
-    setDistanceFog(ctx, state, roadEnd.p2.camera.z)
-    drawFarCountry(ctx, roadEnd, SCREEN_HEIGHT * 0.5 + horizonShift, sprites.sides)
-    drawFarSea(ctx, roadEnd, SCREEN_HEIGHT * 0.5 + horizonShift)
+    drawFarView(ctx, roadEnd, SCREEN_HEIGHT * 0.5 + horizonShift, sprites.sides, (z) => setDistanceFog(ctx, state, z))
   }
 
   // Reset per-frame Stage 1 sunbeam pass-through tracker
@@ -4302,14 +4301,30 @@ function renderBackdrop(
   const mtnFx = fx(BEAT_MOUNTAIN_STRETCH, 1)
   const hillFx = fx(BEAT_HILL_STRETCH, 0.6)
 
+  const drawMountains = (set: BackdropSet): void => {
+    const water = SEA_VISTAS[set.id]
+    const below = water ? water * mtnFx.stretch : 8
+    drawWrappedLayer(ctx, set.mountains, state.mountainOffset, horizonY + below, mtnFx)
+  }
+  const drawHills = (set: BackdropSet): void => {
+    if (!SEA_VISTAS[set.id]) drawWrappedLayer(ctx, set.hills, state.hillOffset, horizonY + 12, hillFx)
+  }
+  // Between zones the new land fades in over the old, then the old fades out from behind it:
+  // one is always solid, so the sky never shows through the mountains
   if (crossfading) {
-    ctx.globalAlpha = 1 - backdropBlend.mix
-    drawWrappedLayer(ctx, prevSet.mountains, state.mountainOffset, horizonY + 8, mtnFx)
-    ctx.globalAlpha = backdropBlend.mix
-    drawWrappedLayer(ctx, activeSet.mountains, state.mountainOffset, horizonY + 8, mtnFx)
+    ctx.globalAlpha = Math.min(1, 2 - 2 * backdropBlend.mix)
+    drawMountains(prevSet)
+    ctx.globalAlpha = Math.min(1, 2 * backdropBlend.mix)
+    drawMountains(activeSet)
     ctx.globalAlpha = 1
   } else {
-    drawWrappedLayer(ctx, activeSet.mountains, state.mountainOffset, horizonY + 8, mtnFx)
+    drawMountains(activeSet)
+  }
+
+  // Painted sea stops at the horizon: the real sea, or the land beside it, carries on from there
+  if (SEA_VISTAS[activeSet.id] || (crossfading && SEA_VISTAS[prevSet.id])) {
+    ctx.fillStyle = horizonGroundColor
+    ctx.fillRect(0, horizonY, SCREEN_WIDTH, SCREEN_HEIGHT - horizonY)
   }
 
   // Soft atmospheric horizon mist between far mountains and closer hills for rich arcade depth
@@ -4322,13 +4337,13 @@ function renderBackdrop(
   ctx.globalAlpha = 1
 
   if (crossfading) {
-    ctx.globalAlpha = 1 - backdropBlend.mix
-    drawWrappedLayer(ctx, prevSet.hills, state.hillOffset, horizonY + 12, hillFx)
-    ctx.globalAlpha = backdropBlend.mix
-    drawWrappedLayer(ctx, activeSet.hills, state.hillOffset, horizonY + 12, hillFx)
+    ctx.globalAlpha = Math.min(1, 2 - 2 * backdropBlend.mix)
+    drawHills(prevSet)
+    ctx.globalAlpha = Math.min(1, 2 * backdropBlend.mix)
+    drawHills(activeSet)
     ctx.globalAlpha = 1
   } else {
-    drawWrappedLayer(ctx, activeSet.hills, state.hillOffset, horizonY + 12, hillFx)
+    drawHills(activeSet)
   }
   renderStormMist(ctx, horizonY)
 }

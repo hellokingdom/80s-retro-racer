@@ -1,5 +1,5 @@
 import type { RoadSegment, Route, SegmentPoint, SideArt, SpriteAtlas } from '../types';
-import { SCREEN_HEIGHT, SCREEN_WIDTH, SEGMENT_LENGTH } from './constants';
+import { DRAW_DISTANCE, SCREEN_HEIGHT, SCREEN_WIDTH, SEGMENT_LENGTH } from './constants';
 import type { DrawContext, GpuContext } from './pixiContext';
 import { clamp, lerp } from './projection';
 
@@ -23,7 +23,7 @@ const SHAPES = {
   /** House fronts */
   street: { across: [0, 0, 0, 0, 0, 0], up: [0, 0.2, 0.4, 0.6, 0.8, 1] },
 } as const;
-/** The textures repeat after this many segments */
+/** The textures repeat after this many segments, unless the land says otherwise */
 const REPEAT = 128;
 /** Land rises and falls into its neighbours over this many segments (each way) where a zone starts or ends */
 const BLEND = 60;
@@ -47,6 +47,8 @@ interface Land {
   vary?: number;
   /** Colour it's multiplied by (0..1, default as painted) */
   tint?: readonly [number, number, number];
+  /** Segments per repeat of the picture (a multiple of STEP). Fewer where the road bends most, as bends stretch it */
+  repeat?: number;
 }
 type Sides = readonly [left: Land | null, right: Land | null];
 const both = (land: Land): Sides => [land, land];
@@ -76,11 +78,11 @@ const LAND: Readonly<Record<string, Sides>> = {
   'CYPRESS RIDGE': both({ art: 'tuscany', shape: 'hill', foot: 3, width: 4, height: 14500 }),
 
   // Coasts: land on the left, open sea on the right
-  'AMALFI CLIFFS': [{ art: 'amalfi', shape: 'cliff', foot: 2.9, width: 3.8, height: 20000, vary: 0.35 }, null],
-  'COAST HIGHWAY': [{ art: 'headland', shape: 'hill', foot: 2.7, width: 3.8, height: 16000 }, null],
-  'VOLCANIC ATOLL': [{ art: 'basalt', shape: 'cliff', foot: 2.7, width: 3.5, height: 21000 }, null],
-  'SURF COAST': [{ art: 'beachDune', shape: 'hill', foot: 2.8, width: 3.6, height: 9500 }, null],
-  BOARDWALK: [{ art: 'beachDune', shape: 'hill', foot: 2.9, width: 3.6, height: 7000 }, null],
+  'AMALFI CLIFFS': [{ art: 'amalfi', shape: 'cliff', foot: 2.9, width: 2.3, height: 20000, vary: 0.35, repeat: 88 }, null],
+  'COAST HIGHWAY': [{ art: 'headland', shape: 'hill', foot: 2.7, width: 2.9, height: 16000, repeat: 72 }, null],
+  'VOLCANIC ATOLL': [{ art: 'basalt', shape: 'cliff', foot: 2.7, width: 2.3, height: 21000, repeat: 80 }, null],
+  'SURF COAST': [{ art: 'beachDune', shape: 'hill', foot: 2.8, width: 3.2, height: 9500, repeat: 80 }, null],
+  BOARDWALK: [{ art: 'beachDune', shape: 'hill', foot: 2.9, width: 3.2, height: 7000, repeat: 80 }, null],
   'MIAMI BEACH': [street('miami', 4, 13500), null],
 
   // Cities
@@ -124,8 +126,8 @@ interface Strip {
   far: Section;
   /** The STEP + 1 segments it runs along */
   segs: RoadSegment[];
-  /** Where it starts in the texture (0..1) */
-  u: number;
+  /** The segment it starts at */
+  at: number;
   faces: [Face | null, Face | null];
 }
 /** Strips by the segment at their far end; and for props, the strip each segment is in */
@@ -235,7 +237,7 @@ export function installSides(route: Route, inner: -1 | 0 | 1 = 0): void {
     };
     const faces: Strip['faces'] = [face(0), face(1)];
     if (!faces[0] && !faces[1]) continue;
-    const strip: Strip = { near, far, segs: road.slice(i, i + STEP + 1), u: (i % REPEAT) / REPEAT, faces };
+    const strip: Strip = { near, far, segs: road.slice(i, i + STEP + 1), at: i, faces };
     strips.set(road[i + STEP], strip);
     for (let n = 0; n < STEP; n++) {
       const seg = road[i + n];
@@ -251,6 +253,15 @@ export function installSides(route: Route, inner: -1 | 0 | 1 = 0): void {
   }
 }
 
+/**
+ * Hills come up over the horizon, solid, at the draw limit (this many segments before it they're
+ * full height). Faded in, a whole hillside across a bend would be see-through.
+ */
+const RISE = 46;
+const risen = (p: SegmentPoint): number => {
+  const t = clamp((DRAW_DISTANCE - 1 - p.camera.z / SEGMENT_LENGTH) / RISE, 0, 1);
+  return t * (2 - t);
+};
 const screenY = (p: SegmentPoint, height: number): number => p.screen.y - (height * p.screen.scale * SCREEN_HEIGHT) / 2;
 
 /** Where the ground is at `offset` across the road (screen y), up on the hillside or level with the road */
@@ -269,7 +280,7 @@ export function sidePropY(seg: RoadSegment, offset: number): number {
     }
     return s.h[from + ROWS - 1];
   };
-  return screenY(seg.p1, lerp(at(g.strip.near), at(g.strip.far), g.t));
+  return screenY(seg.p1, lerp(at(g.strip.near), at(g.strip.far), g.t) * risen(seg.p1));
 }
 
 /** Corners and texture points of the quad being drawn (reused: hundreds are drawn each frame) */
@@ -307,11 +318,13 @@ export function drawSides(
     if (a.camera.z < NEAREST || Math.abs(b.camera.z - a.camera.z - (k1 - k0) * SEGMENT_LENGTH) > 1) continue;
     const clipA = strip.segs[k0].clip;
     const clipB = strip.segs[k1].clip;
-    const u0 = strip.u + k0 / REPEAT;
-    const u1 = strip.u + k1 / REPEAT;
     for (const side of [0, 1] as const) {
       const face = strip.faces[side];
       if (!face) continue;
+      const street = face.land.shape === 'street';
+      const riseA = street ? 1 : risen(a);
+      const riseB = street ? 1 : risen(b);
+      const solid = street ? alpha : 1;
       for (let r = 0; r + 1 < ROWS; r++) {
         const j = side * ROWS + r;
         const q = j + 1;
@@ -320,10 +333,10 @@ export function drawSides(
         const ax1 = a.screen.x + a.screen.w * lerp(near.x[q], far.x[q], t0);
         const bx1 = b.screen.x + b.screen.w * lerp(near.x[q], far.x[q], t1);
         if (Math.max(ax, bx, ax1, bx1) < 0 || Math.min(ax, bx, ax1, bx1) > SCREEN_WIDTH) continue;
-        let ay = screenY(a, lerp(near.h[j], far.h[j], t0));
-        let by = screenY(b, lerp(near.h[j], far.h[j], t1));
-        let ay1 = screenY(a, lerp(near.h[q], far.h[q], t0));
-        let by1 = screenY(b, lerp(near.h[q], far.h[q], t1));
+        let ay = screenY(a, lerp(near.h[j], far.h[j], t0) * riseA);
+        let by = screenY(b, lerp(near.h[j], far.h[j], t1) * riseB);
+        let ay1 = screenY(a, lerp(near.h[q], far.h[q], t0) * riseA);
+        let by1 = screenY(b, lerp(near.h[q], far.h[q], t1) * riseB);
         // Hidden below a nearer crest in the road
         if (ay1 >= clipA && by1 >= clipB) continue;
         const v = 1 - r / (ROWS - 1);
@@ -347,12 +360,14 @@ export function drawSides(
         by1 = Math.min(by1, clipB);
         corners[0] = ax; corners[1] = ay; corners[2] = bx; corners[3] = by;
         corners[4] = bx1; corners[5] = by1; corners[6] = ax1; corners[7] = ay1;
-        uvs[0] = u0; uvs[1] = va; uvs[2] = u1; uvs[3] = vb;
-        uvs[4] = u1; uvs[5] = v1; uvs[6] = u0; uvs[7] = v1;
+        uvs[1] = va; uvs[3] = vb; uvs[5] = v1; uvs[7] = v1;
         if (gpu.imageQuad) {
           for (const land of [face.land, face.over]) {
             if (!land) continue;
-            ctx.globalAlpha = land === face.land ? alpha : alpha * face.overAlpha;
+            ctx.globalAlpha = land === face.land ? solid : solid * face.overAlpha;
+            const repeat = land.repeat ?? REPEAT;
+            uvs[0] = uvs[6] = ((strip.at % repeat) + k0) / repeat;
+            uvs[2] = uvs[4] = ((strip.at % repeat) + k1) / repeat;
             const [red, green, blue] = land.tint ?? WHITE;
             gpu.imageQuad(art[land.art], corners, uvs, face.light * red, face.light * green, face.light * blue);
             const glow = night > 0.02 && land === face.land ? sideGlow[land.art] : undefined;
@@ -385,31 +400,10 @@ const WHITE = [1, 1, 1] as const;
 /** How strongly lit windows bleed light at night */
 const WINDOW_BLOOM = 0.45;
 
-/**
- * Fills in between the end of the drawn road and the horizon, when a hill lets you see that far,
- * with the same land as beside the road, far off. (On a coast, drawFarSea goes over it.)
- */
-export function drawFarCountry(ctx: DrawContext, end: RoadSegment, horizon: number, art: SpriteAtlas['sides']): void {
-  const gpu = ctx as Partial<GpuContext>;
-  const bottom = Math.ceil(end.p2.screen.y);
-  const top = Math.floor(horizon);
-  if (bottom - top < 2 || !gpu.imageQuad) return;
-  const land = LAND[end.zoneName]?.[0];
-  if (land && land.shape !== 'street' && end.fork === 0) {
-    const height = bottom - top + 12;
-    const wide = 900;
-    // It slides with the road's end, as anything that far away does
-    let left = ((end.p2.screen.x * 0.7) % wide) - wide;
-    if (left > 0) left -= wide;
-    ctx.globalAlpha = clamp((bottom - top - 2) / 16, 0, 1);
-    for (; left < SCREEN_WIDTH; left += wide) {
-      gpu.imageQuad(
-        art[land.art],
-        [left, bottom, left + wide, bottom, left + wide, bottom - height, left, bottom - height],
-        [0, 0.93, 1, 0.93, 1, 0, 0, 0],
-        0.86, 0.88, 0.92,
-      );
-    }
-    ctx.globalAlpha = 1;
-  }
+/** The land seen far off past the end of the road, if it's open country there (sand behind a beach resort) */
+export function farLandOf(end: RoadSegment): Land | null {
+  if (end.fork > 0) return null;
+  const land = LAND[end.zoneName]?.[end.waterSide < 0 ? 1 : 0];
+  if (land?.shape !== 'street') return land ?? null;
+  return end.zoneName === 'MIAMI BEACH' ? LAND.BOARDWALK[0] : null;
 }

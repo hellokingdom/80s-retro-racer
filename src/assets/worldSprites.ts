@@ -15,6 +15,7 @@ import amalfiSheetUrl from './amalfiSheet.webp';
 import expresswaySheetUrl from './expresswaySheet.webp';
 import lakesVillageSheetUrl from './lakesVillageSheet.webp';
 import expresswayGantryUrl from './expresswayGantry.webp';
+import { markSlanted } from '../engine/pixiContext';
 import { shadeHex } from './spriteKit';
 import { ROUTE_COLOURS, ROUTE_SIGN_COLOURS } from '../engine/route';
 import type { CollectibleKind, RoadsideSpriteKind, RouteId, SpriteAtlas } from '../types';
@@ -254,6 +255,7 @@ async function loadLandscapes(): Promise<Pick<WorldHdSprites, 'sides' | 'sideGlo
   const { seaRamp, seaDetail, seaSurf, ...sides } = pictures;
   const sideGlow: SpriteAtlas['sideGlow'] = {};
   for (const city of ['miami', 'neon', 'vegas'] as const) sideGlow[city] = extractEmissiveGlow(sides[city]);
+  for (const picture of [...Object.values(pictures), ...Object.values(sideGlow)]) markSlanted(picture);
   return { sides: sides as SpriteAtlas['sides'], sideGlow, sea: { ramp: seaRamp, detail: seaDetail, surf: seaSurf } };
 }
 

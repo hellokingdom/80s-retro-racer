@@ -110,6 +110,13 @@ const ZONE_NAME_TO_BACKDROP: Record<string, BackdropId> = {
   'MOJAVE NEON STRIP': 'mojave',
 };
 
+/**
+ * Vistas across open sea: how many rows of water are painted along the bottom of `mountains`.
+ * They're drawn with that waterline on the horizon, where the game's own sea takes over, and
+ * without their `hills`, which would stand in the middle of it.
+ */
+export const SEA_VISTAS: Partial<Record<BackdropId, number>> = { beach: 28, coast: 13, volcanic: 14, amalfi: 10, causeway: 32 };
+
 export function backdropForZoneName(zoneName: string): BackdropId {
   return ZONE_NAME_TO_BACKDROP[zoneName] ?? 'miami';
 }
