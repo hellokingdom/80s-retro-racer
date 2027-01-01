@@ -109,7 +109,7 @@ function sliceCanvas(
   const c = document.createElement('canvas');
   c.width = sw;
   c.height = sh;
-  const ctx = c.getContext('2d');
+  const ctx = c.getContext('2d', { willReadFrequently: true });
   if (!ctx) throw new Error('Could not create 2D context for Miami HD sprite');
   if (flipX) {
     ctx.translate(sw, 0);
@@ -173,7 +173,7 @@ function buildBuildingGlowMap(building: HTMLCanvasElement): HTMLCanvasElement {
   const out = document.createElement('canvas');
   out.width = w;
   out.height = h;
-  const octx = out.getContext('2d');
+  const octx = out.getContext('2d', { willReadFrequently: true });
   if (!octx) throw new Error('Could not create building glow output context');
   octx.filter = 'blur(5px)';
   octx.drawImage(raw, 0, 0);
@@ -189,7 +189,7 @@ export function mirrorSpriteCanvas(src: HTMLCanvasElement): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = src.width;
   c.height = src.height;
-  const ctx = c.getContext('2d');
+  const ctx = c.getContext('2d', { willReadFrequently: true });
   if (!ctx) throw new Error('Could not create mirrored sprite canvas');
   ctx.translate(c.width, 0);
   ctx.scale(-1, 1);

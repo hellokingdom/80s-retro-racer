@@ -109,7 +109,7 @@ async function sliceCrashSheet(
     const canvas = document.createElement('canvas');
     canvas.width = CRASH_CANVAS_WIDTH;
     canvas.height = CRASH_CANVAS_HEIGHT;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) throw new Error('Could not initialize crash sprite 2D context');
     ctx.drawImage(
       sheet,

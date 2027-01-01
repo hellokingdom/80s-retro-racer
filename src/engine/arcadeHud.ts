@@ -298,7 +298,9 @@ function getAtlas(): FontAtlas {
   const atlasW = Math.max(regularW, bigW);
   const atlasH = PALETTE_ORDER.length * CELL_H + BIG_CELL_H;
 
-  const canvas = document.createElement('canvas');
+  // (Workers have no document: the loading screen draws in one)
+  const canvas =
+    typeof document === 'undefined' ? (new OffscreenCanvas(1, 1) as unknown as HTMLCanvasElement) : document.createElement('canvas');
   canvas.width = atlasW;
   canvas.height = atlasH;
   const g = canvas.getContext('2d');

@@ -1217,7 +1217,7 @@ function createBillboardTurboSprite(): HTMLCanvasElement {
   });
 }
 
-/** OUTRUN FM boarding: striped sun over a neon grid with a palm, chrome station name */
+/** SUNSET FM boarding: striped sun over a neon grid with a palm, chrome station name */
 function createBillboardSynthSprite(): HTMLCanvasElement {
   return drawBillboard('#ff2a85', (ctx, x, y, w, h) => {
     const sky = ctx.createLinearGradient(0, y, 0, y + h * 0.62);
@@ -1238,7 +1238,7 @@ function createBillboardSynthSprite(): HTMLCanvasElement {
     ctx.fillStyle = '#12052e';
     for (let k = 0; k < 14; k++) ctx.fillRect(x + 73 + Math.round(Math.sin(k * 0.2) * 2), y + 6 + k, 2, 1);
     for (const [dx, dy] of [[-9, 3], [-6, -2], [0, -4], [6, -2], [9, 3]]) pixelLine(ctx, x + 74, y + 6, x + 74 + dx, y + 6 + dy + 3, '#12052e');
-    chromeText(ctx, 'OUTRUN', x + 31, y + 9, 12, '#2cf6ff', '#ff8ad0', 'left');
+    chromeText(ctx, 'SUNSET', x + 31, y + 9, 12, '#2cf6ff', '#ff8ad0', 'left');
     ctx.font = 'bold 7px ui-monospace, Menlo, Consolas, monospace';
     ctx.textAlign = 'left';
     ctx.fillStyle = '#ffe96b';
@@ -1819,8 +1819,18 @@ function sunsetMarquee(): HTMLCanvasElement {
   return canvas;
 }
 
-/** Build all retro sprites on offscreen canvases (loading Nano Banana 3 HD sprite sheets) */
-export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
+/**
+ * Build all retro sprites on offscreen canvases (loading Nano Banana 3 HD sprite sheets).
+ * `onProgress` hears how much of the sheets is ready, 0-1.
+ */
+export async function buildSpriteAtlas(onProgress?: (done: number) => void): Promise<SpriteAtlas> {
+  let ready = 0;
+  const step = async <T>(sheet: Promise<T>): Promise<T> => {
+    const result = await sheet;
+    ready++;
+    onProgress?.(ready / 16);
+    return result;
+  };
   const [
     car,
     carHigh,
@@ -1839,22 +1849,22 @@ export async function buildSpriteAtlas(): Promise<SpriteAtlas> {
     miamiHd,
     worldHd,
   ] = await Promise.all([
-    loadFerrariSpriteSet(),
-    loadFerrariHighSpriteSet(),
-    loadFerrariCrashRollSet(),
-    loadFerrariCrashFlipSet(),
-    loadCamperSpriteSets(),
-    loadCamperHighSpriteSets(),
-    loadColaTruckSpriteSet(),
-    loadColaTruckHighSpriteSet(),
-    loadSuperbikeSpriteSet(),
-    loadSuperbikeHighSpriteSet(),
-    loadPoliceSpriteSet(),
-    loadPoliceHighSpriteSet(),
-    loadSurfWagonSpriteSet(),
-    loadSurfWagonHighSpriteSet(),
-    loadMiamiHdSprites(),
-    loadWorldHdSprites(),
+    step(loadFerrariSpriteSet()),
+    step(loadFerrariHighSpriteSet()),
+    step(loadFerrariCrashRollSet()),
+    step(loadFerrariCrashFlipSet()),
+    step(loadCamperSpriteSets()),
+    step(loadCamperHighSpriteSets()),
+    step(loadColaTruckSpriteSet()),
+    step(loadColaTruckHighSpriteSet()),
+    step(loadSuperbikeSpriteSet()),
+    step(loadSuperbikeHighSpriteSet()),
+    step(loadPoliceSpriteSet()),
+    step(loadPoliceHighSpriteSet()),
+    step(loadSurfWagonSpriteSet()),
+    step(loadSurfWagonHighSpriteSet()),
+    step(loadMiamiHdSprites()),
+    step(loadWorldHdSprites()),
   ]);
 
   const uprightPalm: PalmVariantConfig = {

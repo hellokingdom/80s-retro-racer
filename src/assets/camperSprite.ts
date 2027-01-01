@@ -132,7 +132,7 @@ async function buildCamperVariantsFromSheet(url: string): Promise<CarSpriteSet[]
     const f0 = document.createElement('canvas');
     f0.width = CAMPER_CANVAS_WIDTH;
     f0.height = CAMPER_CANVAS_HEIGHT;
-    const ctx = f0.getContext('2d');
+    const ctx = f0.getContext('2d', { willReadFrequently: true });
     if (!ctx) throw new Error('Could not initialize camper sprite 2D context');
     ctx.drawImage(
       sheet,

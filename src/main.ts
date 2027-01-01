@@ -195,7 +195,7 @@ const AUDIO_DELAYS_MS: readonly number[] = [0, 50, 100, 150, 200, 250];
 
 async function bootstrap(): Promise<void> {
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
-  const bezel = document.querySelector('.crt-bezel');
+  const bezel = document.querySelector<HTMLElement>('.crt-bezel');
   if (!canvas) {
     throw new Error('Missing #game-canvas element');
   }
@@ -259,12 +259,12 @@ async function bootstrap(): Promise<void> {
   matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener('change', syncDisplaySize);
 
   // Loading screen while the sprites and course are built (each step gets a frame to paint first)
-  const loading = startLoadingScreen(ctx);
+  const loading = startLoadingScreen(bezel ?? document.body);
   const nextFrame = (): Promise<void> => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
-  await nextFrame();
+  await loading.ready;
   loading.setProgress(0.15);
   await nextFrame();
-  const sprites = await buildSpriteAtlas();
+  const sprites = await buildSpriteAtlas((done) => loading.setProgress(0.15 + done * 0.5));
   // Keep factory player car & 3D crash canvases unpacked so runtime paint selection can recolor them cleanly
   const basePlayerCarLow = sprites.car;
   const basePlayerCarHigh = sprites.carHigh;

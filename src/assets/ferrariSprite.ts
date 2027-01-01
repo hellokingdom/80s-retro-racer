@@ -135,8 +135,8 @@ function reflectionMask(frame: HTMLCanvasElement, anchors: CarAnchors): HTMLCanv
   const mask = document.createElement('canvas');
   mask.width = frame.width;
   mask.height = height * 2;
-  const ctx = mask.getContext('2d')!;
-  const src = frame.getContext('2d')!.getImageData(0, 0, mask.width, height).data;
+  const ctx = mask.getContext('2d', { willReadFrequently: true })!;
+  const src = frame.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, mask.width, height).data;
   const out = ctx.createImageData(mask.width, mask.height);
   const left = anchors.leftLight;
   const right = anchors.rightLight;
@@ -169,8 +169,8 @@ function lightMask(frame: HTMLCanvasElement): HTMLCanvasElement {
   const mask = document.createElement('canvas');
   mask.width = width;
   mask.height = height * 4;
-  const ctx = mask.getContext('2d')!;
-  const src = frame.getContext('2d')!.getImageData(0, 0, width, height).data;
+  const ctx = mask.getContext('2d', { willReadFrequently: true })!;
+  const src = frame.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, width, height).data;
   const out = ctx.createImageData(width, height * 4);
   // The car's top and bottom rows in this frame
   let top = height;
@@ -214,7 +214,7 @@ async function loadFerrariSheet(url: string, anchors: CarAnchors[]): Promise<Car
     const f0 = document.createElement('canvas');
     f0.width = CAR_CANVAS_WIDTH;
     f0.height = CAR_CANVAS_HEIGHT;
-    const ctx = f0.getContext('2d');
+    const ctx = f0.getContext('2d', { willReadFrequently: true });
     if (!ctx) throw new Error('Could not initialize Ferrari sprite 2D context');
     ctx.drawImage(
       sheet,

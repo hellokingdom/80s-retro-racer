@@ -286,7 +286,7 @@ function sliceRect(img: HTMLImageElement, [x, y, w, h]: Rect): HTMLCanvasElement
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
-  const ctx = c.getContext('2d');
+  const ctx = c.getContext('2d', { willReadFrequently: true });
   if (!ctx) throw new Error('Could not acquire 2D context for HD sprite slice');
   ctx.drawImage(img, x, y, w, h, 0, 0, w, h);
   return c;
@@ -294,7 +294,7 @@ function sliceRect(img: HTMLImageElement, [x, y, w, h]: Rect): HTMLCanvasElement
 
 /** The sodium lamp is drawn with solid yellow discs for halos: swap them for a soft glow */
 function softenLampHalos(lamp: HTMLCanvasElement): void {
-  const ctx = lamp.getContext('2d')!;
+  const ctx = lamp.getContext('2d', { willReadFrequently: true })!;
   const { width, height } = lamp;
   const img = ctx.getImageData(0, 0, width, height);
   const d = img.data;
@@ -329,7 +329,7 @@ function sliceScaled(img: HTMLImageElement, [x, y, w, h]: Rect, outW: number, ou
   const c = document.createElement('canvas');
   c.width = outW;
   c.height = outH;
-  const ctx = c.getContext('2d');
+  const ctx = c.getContext('2d', { willReadFrequently: true });
   if (!ctx) throw new Error('Could not acquire 2D context for HD pickup');
   const scale = Math.min(outW / w, outH / h);
   const dw = Math.round(w * scale);
@@ -392,7 +392,7 @@ function extractEmissiveGlow(src: HTMLCanvasElement): HTMLCanvasElement {
   const out = document.createElement('canvas');
   out.width = w;
   out.height = h;
-  const octx = out.getContext('2d');
+  const octx = out.getContext('2d', { willReadFrequently: true });
   if (!octx) throw new Error('Could not acquire 2D context for glow blur');
   octx.filter = 'blur(5px)';
   octx.drawImage(raw, 0, 0);
@@ -422,7 +422,7 @@ function composeForkGantry(
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
-  const ctx = c.getContext('2d');
+  const ctx = c.getContext('2d', { willReadFrequently: true });
   if (!ctx) throw new Error('Could not acquire 2D context for fork gantry');
 
   const paintBoard = ([bx, by, bw, bh]: Rect, label: string, colour: string, accent: string): void => {

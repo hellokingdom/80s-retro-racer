@@ -54,6 +54,18 @@ body {
   }
 }
 
+/* Over the game while it loads, then fades away (src/assets/loadingScreen.ts) */
+.loading-screen {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: #0b0418;
+  image-rendering: pixelated;
+  pointer-events: none;
+  transition: opacity 0.45s;
+}
+
 #game-canvas {
   display: block;
   width: 100%;

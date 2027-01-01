@@ -226,7 +226,7 @@ function renderPorscheAngle(
   const canvas = document.createElement('canvas');
   canvas.width = CAR_CANVAS_WIDTH;
   canvas.height = CAR_CANVAS_HEIGHT;
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) throw new Error('Could not initialize Porsche sprite 2D context');
 
   const proj = makeProjector(yawRad, TRAFFIC_CAR_CAM_Z);

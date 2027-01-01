@@ -157,7 +157,7 @@ function buildFrameShadow(src: HTMLCanvasElement, kind: TrafficKind): HTMLCanvas
   const out = document.createElement('canvas');
   out.width = Math.max(1, Math.round((w + TRAFFIC_SHADOW_PAD * 2) * S));
   out.height = Math.max(1, Math.round((h + TRAFFIC_SHADOW_PAD * 2) * S));
-  const g = out.getContext('2d');
+  const g = out.getContext('2d', { willReadFrequently: true });
   const srcCtx = src.getContext('2d', { willReadFrequently: true });
   if (!g || !srcCtx) return out;
 

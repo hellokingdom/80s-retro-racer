@@ -294,7 +294,7 @@ function renderCarAngle(
   const canvas = document.createElement('canvas');
   canvas.width = CAR_CANVAS_WIDTH;
   canvas.height = CAR_CANVAS_HEIGHT;
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) {
     throw new Error('Could not initialize car sprite 2D context');
   }
@@ -1246,7 +1246,7 @@ export const PLAYER_CAR_PAINTS: readonly PlayerCarPaint[] = [
   },
   {
     id: 'magenta',
-    name: 'OUTRUN PINK',
+    name: 'SUNSET PINK',
     tagline: 'ARCADE SYNTHWAVE MAGENTA',
     shadow: [112, 14, 68],
     mid: [236, 46, 138],
@@ -1341,7 +1341,7 @@ export function buildPaintedCarSpriteSets(base: CarSpriteSet, paints: readonly C
         const canvas = document.createElement('canvas');
         canvas.width = w;
         canvas.height = h;
-        canvas.getContext('2d')!.putImageData(out, 0, 0);
+        canvas.getContext('2d', { willReadFrequently: true })!.putImageData(out, 0, 0);
         return canvas;
       });
     });
