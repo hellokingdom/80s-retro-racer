@@ -8,7 +8,7 @@ import {
   type PlayerCarPaint,
   yawToFrameIndex,
 } from './assets/carSprite';
-import { buildCrashRollSet, buildPaintedCrashSpriteSet, type CrashSpriteSet } from './assets/heroCarCrashSprite';
+import { buildPaintedCrashSpriteSet, type CrashSpriteSet } from './assets/heroCarCrashSprite';
 import { buildSpriteAtlas } from './assets/sprites';
 import { startLoadingScreen } from './assets/loadingScreen';
 import { createCarSelectScreen, type CarSelectScreen } from './carSelectScreen';
@@ -277,6 +277,7 @@ async function bootstrap(): Promise<void> {
   const trafficPoliceHigh = sprites.trafficPoliceHigh;
   const trafficSurfWagonLow = sprites.trafficSurfWagon;
   const trafficSurfWagonHigh = sprites.trafficSurfWagonHigh;
+  const baseCrashRoll = sprites.carCrash;
   const baseCrashFlip = sprites.carCrashFlip;
   const paintedPlayerCache = new Map<
     string,
@@ -287,10 +288,9 @@ async function bootstrap(): Promise<void> {
   ): { car: CarSpriteSet; crashRoll: CrashSpriteSet; crashFlip: CrashSpriteSet } => {
     let entry = paintedPlayerCache.get(paint.id);
     if (!entry) {
-      const car = buildPaintedCarSpriteSet(basePlayerCar, paint);
       entry = {
-        car,
-        crashRoll: buildCrashRollSet(car),
+        car: buildPaintedCarSpriteSet(basePlayerCar, paint),
+        crashRoll: buildPaintedCrashSpriteSet(baseCrashRoll, paint),
         crashFlip: buildPaintedCrashSpriteSet(baseCrashFlip, paint),
       };
       paintedPlayerCache.set(paint.id, entry);
@@ -328,6 +328,7 @@ async function bootstrap(): Promise<void> {
       sprites.hills,
       sprites.backdrops,
       basePlayerCar,
+      baseCrashRoll,
       baseCrashFlip,
       sprites.car,
       sprites.carCrash,

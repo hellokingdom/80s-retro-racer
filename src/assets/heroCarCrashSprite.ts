@@ -1,11 +1,11 @@
 import flipSheetUrl from './heroCarFlipSheet.webp';
-import { HERO_FLIP } from './heroCarData';
+import rollSheetUrl from './heroCarRollSheet.webp';
+import { HERO_FLIP, HERO_ROLL } from './heroCarData';
 import {
   buildPaintLut,
   CAR_CANVAS_WIDTH,
   isCarBodyRedPixel,
   LAMP_ALPHA,
-  type CarSpriteSet,
   type PlayerCarPaint,
 } from './carSprite';
 
@@ -79,10 +79,10 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   });
 }
 
-/** Slices a crash sheet: evenly spaced turns of the car, four to a row */
+/** Slices a crash sheet: the car at each turn, four to a row */
 async function sliceCrashSheet(
   url: string,
-  { height, pivotY, tirePlaneY, frameHeights }: typeof HERO_FLIP,
+  { height, pivotY, tirePlaneY, frameAnglesDeg, frameHeights }: typeof HERO_FLIP | typeof HERO_ROLL,
 ): Promise<CrashSpriteSet> {
   const count = frameHeights.length;
   const sheet = await loadImage(url);
@@ -105,51 +105,16 @@ async function sliceCrashSheet(
     width: CRASH_CANVAS_WIDTH,
     height,
     frames,
-    frameAnglesDeg: frames.map((_, i) => (i * 360) / count),
+    frameAnglesDeg,
     frameHeights,
     pivotY,
     tirePlaneY,
   };
 }
 
-const ROLL_FRAMES = 20;
-const ROLL_HEIGHT = 300;
-const ROLL_PIVOT_Y = 150;
-/** How far above the tyres the car's middle is, which it rolls about */
-const ROLL_CENTRE = 62;
-/** Steering frames the nose swings through on each side as the car rolls */
-const ROLL_SWING = 4;
-
-/**
- * The sideways barrel roll, turned from the car's own (painted) sprites: from behind, a rolling
- * car simply turns on the spot. Its nose swings from side to side as it goes, for some depth.
- */
-export function buildCrashRollSet(car: CarSpriteSet): CrashSpriteSet {
-  const mid = (car.count - 1) / 2;
-  const turns = Array.from({ length: ROLL_FRAMES }, (_, i) => i / ROLL_FRAMES);
-  const frames = turns.map((turn) => {
-    const k = Math.round(mid + ROLL_SWING * Math.sin(turn * Math.PI * 2));
-    const { leftTire, rightTire } = car.anchors[k];
-    const canvas = document.createElement('canvas');
-    canvas.width = CRASH_CANVAS_WIDTH;
-    canvas.height = ROLL_HEIGHT;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) throw new Error('Could not initialize crash roll 2D context');
-    ctx.translate(CRASH_CANVAS_WIDTH / 2, ROLL_PIVOT_Y);
-    ctx.rotate(turn * Math.PI * 2);
-    ctx.drawImage(car.frames[k][0], -CRASH_CANVAS_WIDTH / 2, ROLL_CENTRE - (leftTire.y + rightTire.y) / 2);
-    return canvas;
-  });
-  return {
-    count: ROLL_FRAMES,
-    width: CRASH_CANVAS_WIDTH,
-    height: ROLL_HEIGHT,
-    frames,
-    frameAnglesDeg: turns.map((turn) => turn * 360),
-    frameHeights: turns.map(() => ROLL_HEIGHT),
-    pivotY: ROLL_PIVOT_Y,
-    tirePlaneY: ROLL_PIVOT_Y + ROLL_CENTRE,
-  };
+/** Loads the sideways barrel-roll sprite sheet */
+export function loadHeroCarCrashRollSet(): Promise<CrashSpriteSet> {
+  return sliceCrashSheet(rollSheetUrl, HERO_ROLL);
 }
 
 /** Loads the 3D forward bonnet-down vertical flip sprite sheet */

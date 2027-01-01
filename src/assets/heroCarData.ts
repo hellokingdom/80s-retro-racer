@@ -21,9 +21,18 @@ export const HERO_CAR_ANCHORS: CarAnchors[] = [
   { leftTire: { x: 52.5, y: 122.0 }, rightTire: { x: 205.0, y: 143.0 }, frontTire: { x: 295.0, y: 107.0 }, leftLight: { x: 37, y: 57, w: 31, h: 18 }, rightLight: { x: 147, y: 67, w: 48, h: 19 }, exhausts: [{ x: 54.0, y: 107.0 }, { x: 167.0, y: 118.0 }] },
 ];
 
-export const HERO_FLIP = {
+export const HERO_ROLL = {
   height: 300,
-  pivotY: 140.2,
-  tirePlaneY: 212.0,
-  frameHeights: [119, 165, 217, 230, 241, 245, 232, 175, 92, 159, 219, 238, 239, 231, 224, 184],
+  pivotY: 150,
+  tirePlaneY: 215,
+  frameAnglesDeg: [0, 9, 19, 32, 44, 56, 68, 82, 96, 112, 128, 145, 162, 176, 191, 206, 221, 238, 260, 279, 297, 314, 330, 346],
+  frameHeights: [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+} as const;
+
+export const HERO_FLIP = {
+  height: 320,
+  pivotY: 160,
+  tirePlaneY: 221,
+  frameAnglesDeg: [0, 22, 50, 78, 96, 118, 140, 162, 195, 228, 260, 286, 315, 340],
+  frameHeights: [127, 142, 182, 223, 237, 215, 167, 162, 184, 229, 238, 238, 221, 173],
 } as const;

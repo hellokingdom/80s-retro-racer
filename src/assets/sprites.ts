@@ -13,7 +13,7 @@ import { loadSuperbikeHighSpriteSet, loadSuperbikeSpriteSet } from './superbikeS
 import { loadSurfWagonHighSpriteSet, loadSurfWagonSpriteSet } from './surfWagonSprite';
 import { attachTrafficShadows } from './trafficShadow';
 import { loadHeroCarSpriteSet, sliceTrafficCarSpriteSet } from './heroCarSprite';
-import { buildCrashRollSet, loadHeroCarCrashFlipSet } from './heroCarCrashSprite';
+import { loadHeroCarCrashFlipSet, loadHeroCarCrashRollSet } from './heroCarCrashSprite';
 import { loadMiamiHdSprites, MIAMI_PALM_MIRROR_PAIRS, mirrorSpriteCanvas } from './miamiSprites';
 import { loadWorldHdSprites } from './worldSprites';
 import { buildGreenPorscheSpriteSet } from './porscheSprite';
@@ -1828,11 +1828,12 @@ export async function buildSpriteAtlas(onProgress?: (done: number) => void): Pro
   const step = async <T>(sheet: Promise<T>): Promise<T> => {
     const result = await sheet;
     ready++;
-    onProgress?.(ready / 14);
+    onProgress?.(ready / 15);
     return result;
   };
   const [
     car,
+    carCrash,
     carCrashFlip,
     trafficCampers,
     trafficCampersHigh,
@@ -1848,6 +1849,7 @@ export async function buildSpriteAtlas(onProgress?: (done: number) => void): Pro
     worldHd,
   ] = await Promise.all([
     step(loadHeroCarSpriteSet()),
+    step(loadHeroCarCrashRollSet()),
     step(loadHeroCarCrashFlipSet()),
     step(loadCamperSpriteSets()),
     step(loadCamperHighSpriteSets()),
@@ -2128,7 +2130,7 @@ export async function buildSpriteAtlas(onProgress?: (done: number) => void): Pro
     hills: backdrops.miami.hills,
     backdrops,
     car,
-    carCrash: buildCrashRollSet(car),
+    carCrash,
     carCrashFlip,
     trafficCars,
     trafficCampers,

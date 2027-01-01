@@ -811,7 +811,7 @@ export interface SpriteAtlas {
   moon: HTMLCanvasElement;
   /** 3D-projected 17-angle × 2-wheel-frame high-detail sports car sprite set */
   car: CarSpriteSet;
-  /** 360° barrel-roll crash sprite set, turned from the car's own sprites */
+  /** 360° barrel-roll crash sprite set */
   carCrash: CrashSpriteSet;
   /** 16-frame full 360° OutRun-style forward vertical bonnet-down flip sprite set */
   carCrashFlip: CrashSpriteSet;

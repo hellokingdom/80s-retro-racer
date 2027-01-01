@@ -5472,7 +5472,7 @@ function renderPlayerCar(
 
     if (pose.phase === 'air') {
       // 2. Airborne Nano Banana 3 3D crash sprite with 60fps angle-aligned dual-frame crossfade:
-      //    - Barrel roll ('roll'): the nearest frame, rotated to the exact continuous roll angle
+      //    - Barrel roll ('roll'): both bracketing frames are rotated to the exact continuous roll angle
       //    - Forward flip ('flip'): physical pitch-angle timing + smooth foreshortening crossfade!
       const isForwardFlip = c.mode === 'flip'
       const crashSet = isForwardFlip ? sprites.carCrashFlip : sprites.carCrash
@@ -5510,7 +5510,8 @@ function renderPlayerCar(
         ctx.restore()
       }
 
-      const crashAlpha = 1 - uprightMix
+      // (One of the two is always solid here too)
+      const crashAlpha = Math.min(1, 2 - 2 * uprightMix)
       if (crashAlpha > 0.01) {
         if (isForwardFlip) {
           // Gentle vertical foreshortening bridge between consecutive pitch frames
@@ -5522,9 +5523,9 @@ function renderPlayerCar(
           drawFlipFrame(sample.idx0, crashAlpha * Math.min(1, 2 - 2 * s), 0, stretch0)
           drawFlipFrame(sample.idx1, crashAlpha * Math.min(1, 2 * s), 0, stretch1)
         } else {
-          // The nearest frame, turned to the exact roll angle (blending two would let the road show through)
-          const first = sample.t < 0.5
-          drawFlipFrame(first ? sample.idx0 : sample.idx1, crashAlpha, c.dir * (first ? sample.delta0Rad : sample.delta1Rad))
+          // Both frames turned to the exact roll angle, one of them always solid
+          drawFlipFrame(sample.idx0, crashAlpha * Math.min(1, 2 - 2 * s), c.dir * sample.delta0Rad)
+          drawFlipFrame(sample.idx1, crashAlpha * Math.min(1, 2 * s), c.dir * sample.delta1Rad)
         }
       }
 
@@ -5534,7 +5535,7 @@ function renderPlayerCar(
         const lh = car.height * drawScaleY
         const tireOffsetY = ((anchors.leftTire.y + anchors.rightTire.y) * 0.5) * drawScaleY
         ctx.save()
-        ctx.globalAlpha = uprightMix
+        ctx.globalAlpha = Math.min(1, 2 * uprightMix)
         ctx.translate(groundShadowX, groundShadowY - airPx)
         ctx.drawImage(car, -lw / 2, -tireOffsetY, lw, lh)
         ctx.restore()

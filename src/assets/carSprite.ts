@@ -1274,7 +1274,7 @@ export const TRAFFIC_PAINTS: CarPaint[] = [
 
 /**
  * Lookup table for a paint, by how light the red original is there: its red + green (0..510).
- * The stops are the red ramp the sprites are drawn with (RED in tools/hero-car/build.py), so
+ * The stops are the reds the sprites are drawn in, so
  * each paint keeps the same shadows, body colour and highlights.
  */
 export function buildPaintLut(paint: CarPaint): Uint8ClampedArray {
@@ -1298,7 +1298,7 @@ export function buildPaintLut(paint: CarPaint): Uint8ClampedArray {
   return lut;
 }
 
-/** Tail-light pixels are saved with this alpha (see tools/hero-car/ink.py), so repainting leaves them red */
+/** Tail-light pixels are saved with this alpha (see tools/hero-car/slice.py), so repainting leaves them red */
 export const LAMP_ALPHA = 254;
 
 /** True when a pixel belongs to the red/pink bodywork (not tires, glass, chrome, or outlines) */
