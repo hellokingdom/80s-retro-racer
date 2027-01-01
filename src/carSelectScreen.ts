@@ -3,16 +3,19 @@ import {
   type CarSpriteSet,
   type PlayerCarPaint,
 } from './assets/carSprite';
+import { PLAYER_CARS, type PlayerCarId } from './assets/playerCars';
 import { PAL, TRIM_CYAN, ditherRect, drawEllipse, drawKey, drawPanel, makeCanvas, pixelText } from './pixelUi';
 
 export interface CarSelectScreen {
   show: () => void;
   hide: () => void;
   isOpen: () => boolean;
+  /** Next / previous paint */
   move: (delta: -1 | 1) => void;
+  /** Next / previous car */
+  switchCar: (delta: -1 | 1) => void;
   confirm: () => void;
   back: () => void;
-  setPaintId: (id: string) => void;
 }
 
 /** Tiny WebAudio retro dashboard click / confirm sound (matches optionsScreen.ts) */
@@ -63,6 +66,8 @@ function rgbStr(rgb: readonly [number, number, number], alpha = 1): string {
 const W = 380;
 const H = 228;
 const STAGE = { x: 26, y: 36, w: 328, h: 104 };
+/** The car tabs, over the top of the stage */
+const TAB = { y: 39, w: 96, h: 15, gap: 6 };
 const DISC = { cx: 190, cy: 124, rx: 96, ry: 12 };
 const PREV = { x: 6, y: 74, w: 16, h: 28 };
 const NEXT = { x: W - 22, y: 74, w: 16, h: 28 };
@@ -93,32 +98,36 @@ function hitButton(label: string): HTMLButtonElement {
  * CAR SELECT as a pixel-art arcade showroom, all drawn on one canvas: the player's
  * car swinging side to side on a turntable ringed with chasing marquee lights over a
  * neon grid floor, ◀ / ▶ keys either side, the paint's name, eight paint chips and DRIVE /
- * BACK keys. Invisible buttons sit over the keys and chips; swipe the stage to change paint.
+ * BACK keys, with a tab for each car above it (▲ / ▼). Invisible buttons sit over the keys, tabs
+ * and chips; swipe the stage to change paint.
  */
 export function createCarSelectScreen(
   parent: Element,
+  initialCar: PlayerCarId,
   initialPaintId: string,
   actions: {
-    getSpriteForPaint: (paint: PlayerCarPaint) => CarSpriteSet;
-    onSelectPaint: (paint: PlayerCarPaint) => void;
-    onConfirm: (paint: PlayerCarPaint) => void;
+    /** Null while the car's art is still loading */
+    getSprites: (car: PlayerCarId, paint: PlayerCarPaint) => CarSpriteSet | null;
+    onSelect: (car: PlayerCarId, paint: PlayerCarPaint) => void;
+    onConfirm: (car: PlayerCarId, paint: PlayerCarPaint) => void;
     onBack: () => void;
     isSfxEnabled: () => boolean;
   },
 ): CarSelectScreen {
   const paints = PLAYER_CAR_PAINTS;
   let selectedIdx = Math.max(0, paints.findIndex((p) => p.id === initialPaintId));
+  let carIdx = Math.max(0, PLAYER_CARS.findIndex((c) => c.id === initialCar));
   let rafId = 0;
   let shownAt = 0;
   let switchFlash = 0;
   let switchDir = 0;
   let wheelTick = 0;
-  let activeSet: CarSpriteSet = actions.getSpriteForPaint(paints[selectedIdx]);
+  let activeSet: CarSpriteSet | null = null;
 
   const overlay = el('div', 'car-select-overlay');
   overlay.hidden = true;
   overlay.setAttribute('role', 'dialog');
-  overlay.setAttribute('aria-label', 'Select Car Color');
+  overlay.setAttribute('aria-label', 'Select Car');
 
   const dash = el('div', 'car-dash');
   const canvas = makeCanvas(W, H);
@@ -129,6 +138,21 @@ export function createCarSelectScreen(
   const stageHit = el('div', 'car-stage-hit');
   place(stageHit, STAGE.x, STAGE.y, STAGE.w, STAGE.h);
   dash.appendChild(stageHit);
+
+  const tabX = (idx: number): number =>
+    Math.round((W - (PLAYER_CARS.length * (TAB.w + TAB.gap) - TAB.gap)) / 2) + idx * (TAB.w + TAB.gap);
+
+  const tabBtns: HTMLButtonElement[] = PLAYER_CARS.map((car, idx) => {
+    const btn = hitButton(car.name);
+    btn.setAttribute('role', 'radio');
+    place(btn, tabX(idx), TAB.y, TAB.w, TAB.h);
+    btn.addEventListener('click', () => {
+      selectCar(idx);
+      btn.blur();
+    });
+    dash.appendChild(btn);
+    return btn;
+  });
 
   const chipX = (idx: number): number =>
     Math.round((W - (paints.length * CHIP_W + (paints.length - 1) * CHIP_GAP)) / 2) + idx * (CHIP_W + CHIP_GAP);
@@ -168,7 +192,10 @@ export function createCarSelectScreen(
 
   const syncUi = (): void => {
     const paint = paints[selectedIdx];
-    activeSet = actions.getSpriteForPaint(paint);
+    activeSet = actions.getSprites(PLAYER_CARS[carIdx].id, paint);
+    tabBtns.forEach((btn, idx) => {
+      btn.setAttribute('aria-checked', String(idx === carIdx));
+    });
     swatchBtns.forEach((btn, idx) => {
       btn.setAttribute('aria-checked', String(idx === selectedIdx));
     });
@@ -182,8 +209,19 @@ export function createCarSelectScreen(
     }
     selectedIdx = next;
     syncUi();
-    actions.onSelectPaint(paints[selectedIdx]);
+    actions.onSelect(PLAYER_CARS[carIdx].id, paints[selectedIdx]);
     if (withSound) sound('move');
+  };
+
+  const selectCar = (idx: number): void => {
+    const next = (idx + PLAYER_CARS.length) % PLAYER_CARS.length;
+    if (next === carIdx) return;
+    switchFlash = 1;
+    switchDir = next > carIdx ? 1 : -1;
+    carIdx = next;
+    syncUi();
+    actions.onSelect(PLAYER_CARS[carIdx].id, paints[selectedIdx]);
+    sound('move');
   };
 
   prevHit.addEventListener('click', () => {
@@ -197,7 +235,7 @@ export function createCarSelectScreen(
   confirmHit.addEventListener('click', () => {
     sound('confirm');
     confirmHit.blur();
-    actions.onConfirm(paints[selectedIdx]);
+    actions.onConfirm(PLAYER_CARS[carIdx].id, paints[selectedIdx]);
   });
   backHit.addEventListener('click', () => {
     sound('back');
@@ -272,6 +310,8 @@ export function createCarSelectScreen(
     }
 
     // The car, swinging side to side through its yaw frames
+    activeSet ??= actions.getSprites(PLAYER_CARS[carIdx].id, paint);
+    if (!activeSet) return;
     const yawNorm = Math.sin(t * 0.88) * 0.88;
     const count = activeSet.count;
     const frameIdx = Math.max(0, Math.min(count - 1, Math.round(((yawNorm + 1) / 2) * (count - 1))));
@@ -311,6 +351,15 @@ export function createCarSelectScreen(
     g.fillStyle = PAL.ink;
     g.fillRect(STAGE.x - 1, STAGE.y - 1, STAGE.w + 2, STAGE.h + 2);
     drawStage(t);
+
+    // A tab for each car
+    PLAYER_CARS.forEach((car, idx) => {
+      const lit = idx === carIdx;
+      drawKey(g, tabX(idx), TAB.y, TAB.w, TAB.h, lit);
+      pixelText(g, car.name, tabX(idx) + TAB.w / 2, TAB.y + 4, lit ? 'white' : 'cyan', 1, 'center');
+    });
+    pixelText(g, '▲', tabX(0) - 12, TAB.y + 4, 'gold', 1, 'center');
+    pixelText(g, '▼', tabX(PLAYER_CARS.length) - TAB.gap + 12, TAB.y + 4, 'gold', 1, 'center');
 
     // ◀ / ▶ keys either side of the stage
     for (const [key, glyph, dir] of [[PREV, '◀', -1], [NEXT, '▶', 1]] as const) {
@@ -383,20 +432,14 @@ export function createCarSelectScreen(
     },
     isOpen: () => !overlay.hidden,
     move: (delta) => selectIndex(selectedIdx + delta, true),
+    switchCar: (delta) => selectCar(carIdx + delta),
     confirm: () => {
       sound('confirm');
-      actions.onConfirm(paints[selectedIdx]);
+      actions.onConfirm(PLAYER_CARS[carIdx].id, paints[selectedIdx]);
     },
     back: () => {
       sound('back');
       actions.onBack();
-    },
-    setPaintId: (id) => {
-      const idx = paints.findIndex((p) => p.id === id);
-      if (idx >= 0) {
-        selectedIdx = idx;
-        syncUi();
-      }
     },
   };
 }

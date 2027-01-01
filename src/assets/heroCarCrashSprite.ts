@@ -27,6 +27,8 @@ export interface CrashSpriteSet {
   pivotY: number;
   /** Screen-space Y of the tire contact plane at rest (frame 0 level) */
   tirePlaneY: number;
+  /** See CarSpriteSet.boxedLamps */
+  boxedLamps?: boolean;
 }
 
 export interface CrashFrameSample {
@@ -80,9 +82,9 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 }
 
 /** Slices a crash sheet: the car at each turn, four to a row */
-async function sliceCrashSheet(
+export async function sliceCrashSheet(
   url: string,
-  { height, pivotY, tirePlaneY, frameAnglesDeg, frameHeights }: typeof HERO_FLIP | typeof HERO_ROLL,
+  { height, pivotY, tirePlaneY, frameAnglesDeg, frameHeights }: Pick<CrashSpriteSet, 'height' | 'pivotY' | 'tirePlaneY' | 'frameAnglesDeg' | 'frameHeights'>,
 ): Promise<CrashSpriteSet> {
   const count = frameHeights.length;
   const sheet = await loadImage(url);
@@ -125,7 +127,7 @@ export function loadHeroCarCrashFlipSet(): Promise<CrashSpriteSet> {
 /** Recolors all the 3D crash frames to match the player's selected car paint */
 export function buildPaintedCrashSpriteSet(base: CrashSpriteSet, paint: PlayerCarPaint): CrashSpriteSet {
   if (paint.original) return base;
-  const lut = buildPaintLut(paint);
+  const lut = buildPaintLut(paint, base.boxedLamps);
   const frames = base.frames.map((src) => {
     const w = src.width;
     const h = src.height;
@@ -138,10 +140,10 @@ export function buildPaintedCrashSpriteSet(base: CrashSpriteSet, paint: PlayerCa
     const img = ctx.getImageData(0, 0, w, h);
     const d = img.data;
     for (let p = 0; p < d.length; p += 4) {
-      if (d[p + 3] === 0 || d[p + 3] === LAMP_ALPHA) continue;
+      if (d[p + 3] === 0 || (!base.boxedLamps && d[p + 3] === LAMP_ALPHA)) continue;
       const r = d[p];
       if (!isCarBodyRedPixel(r, d[p + 1], d[p + 2])) continue;
-      const tone = (r + d[p + 1]) * 3;
+      const tone = (base.boxedLamps ? r : r + d[p + 1]) * 3;
       d[p] = lut[tone];
       d[p + 1] = lut[tone + 1];
       d[p + 2] = lut[tone + 2];

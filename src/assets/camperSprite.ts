@@ -155,6 +155,7 @@ async function buildCamperVariantsFromSheet(url: string): Promise<CarSpriteSet[]
     maxYawRad: CAMPER_MAX_YAW_RAD,
     frames,
     anchors: CAMPER_ANCHORS,
+    boxedLamps: true,
   };
 
   return [redBase, ...buildPaintedCarSpriteSets(redBase, CAMPER_RECOLOR_PAINTS)];

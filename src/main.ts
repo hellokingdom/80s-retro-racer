@@ -9,6 +9,8 @@ import {
   yawToFrameIndex,
 } from './assets/carSprite';
 import { buildPaintedCrashSpriteSet, type CrashSpriteSet } from './assets/heroCarCrashSprite';
+import { loadClassicCar } from './assets/classicCarSprite';
+import { PLAYER_CARS, type PlayerCarArt, type PlayerCarId } from './assets/playerCars';
 import { buildSpriteAtlas } from './assets/sprites';
 import { startLoadingScreen } from './assets/loadingScreen';
 import { createCarSelectScreen, type CarSelectScreen } from './carSelectScreen';
@@ -266,7 +268,7 @@ async function bootstrap(): Promise<void> {
   await nextFrame();
   const sprites = await buildSpriteAtlas((done) => loading.setProgress(0.15 + done * 0.5));
   // Keep factory player car & 3D crash canvases unpacked so runtime paint selection can recolor them cleanly
-  const basePlayerCar = sprites.car;
+  const beatCar: PlayerCarArt = { low: sprites.car, high: sprites.car, roll: sprites.carCrash, flip: sprites.carCrashFlip };
   const trafficCampersLow = sprites.trafficCampers;
   const trafficCampersHigh = sprites.trafficCampersHigh;
   const trafficTruckLow = sprites.trafficTruck;
@@ -277,26 +279,44 @@ async function bootstrap(): Promise<void> {
   const trafficPoliceHigh = sprites.trafficPoliceHigh;
   const trafficSurfWagonLow = sprites.trafficSurfWagon;
   const trafficSurfWagonHigh = sprites.trafficSurfWagonHigh;
-  const baseCrashRoll = sprites.carCrash;
-  const baseCrashFlip = sprites.carCrashFlip;
-  const paintedPlayerCache = new Map<
-    string,
-    { car: CarSpriteSet; crashRoll: CrashSpriteSet; crashFlip: CrashSpriteSet }
-  >();
-  const getPaintedPlayerAssets = (
-    paint: PlayerCarPaint,
-  ): { car: CarSpriteSet; crashRoll: CrashSpriteSet; crashFlip: CrashSpriteSet } => {
-    let entry = paintedPlayerCache.get(paint.id);
-    if (!entry) {
-      entry = {
-        car: buildPaintedCarSpriteSet(basePlayerCar, paint),
-        crashRoll: buildPaintedCrashSpriteSet(baseCrashRoll, paint),
-        crashFlip: buildPaintedCrashSpriteSet(baseCrashFlip, paint),
-      };
-      paintedPlayerCache.set(paint.id, entry);
-    }
-    return entry;
+  const carArt = new Map<PlayerCarId, PlayerCarArt>([['beat', beatCar]]);
+  // The classic car is only fetched once it's wanted, so it doesn't slow the start
+  let classicLoading: Promise<void> | null = null;
+  const loadClassic = (): Promise<void> => {
+    classicLoading ??= loadClassicCar().then(
+      (art) => void carArt.set('classic', art),
+      (error) => {
+        console.warn('Could not load the classic car', error);
+        classicLoading = null; // (so it can be tried again)
+      },
+    );
+    return classicLoading;
   };
+  const paintedCars = new Map<CarSpriteSet, Map<string, CarSpriteSet>>();
+  const paintedCrashes = new Map<CrashSpriteSet, Map<string, CrashSpriteSet>>();
+  /** `build`'s painted version of `base`, made once */
+  const painted = <T>(
+    cache: Map<T, Map<string, T>>,
+    base: T,
+    paint: PlayerCarPaint,
+    build: (base: T, paint: PlayerCarPaint) => T,
+  ): T => {
+    let byPaint = cache.get(base);
+    if (!byPaint) cache.set(base, (byPaint = new Map()));
+    let set = byPaint.get(paint.id);
+    if (!set) byPaint.set(paint.id, (set = build(base, paint)));
+    return set;
+  };
+  /** The car's sprites for the camera in use (null until its art has loaded) */
+  const getPlayerCarSprites = (carId: PlayerCarId, paint: PlayerCarPaint): CarSpriteSet | null => {
+    const art = carArt.get(carId);
+    if (!art) return null;
+    return painted(paintedCars, CAMERA_PERSPECTIVE !== 'low' ? art.high : art.low, paint, buildPaintedCarSpriteSet);
+  };
+  let activeCar: PlayerCarId =
+    PLAYER_CARS.find((c) => c.id === localStorage.getItem('beatRacer.car'))?.id ?? PLAYER_CARS[0].id;
+  if (activeCar === 'classic') await loadClassic();
+  if (!carArt.has(activeCar)) activeCar = 'beat';
   const savedPaintId = localStorage.getItem('beatRacer.carPaint') ?? PLAYER_CAR_PAINTS[0].id;
   let activePaint =
     PLAYER_CAR_PAINTS.find((p) => p.id === savedPaintId) ?? PLAYER_CAR_PAINTS[0];
@@ -308,15 +328,23 @@ async function bootstrap(): Promise<void> {
     sprites.trafficPolice = useElevated ? trafficPoliceHigh : trafficPoliceLow;
     sprites.trafficSurfWagon = useElevated ? trafficSurfWagonHigh : trafficSurfWagonLow;
   };
-  const applyCarPaint = (paint: PlayerCarPaint): void => {
-    activePaint = paint;
-    const assets = getPaintedPlayerAssets(paint);
-    sprites.car = assets.car;
-    sprites.carCrash = assets.crashRoll;
-    sprites.carCrashFlip = assets.crashFlip;
-    localStorage.setItem('beatRacer.carPaint', paint.id);
+  const syncPlayerCar = (): void => {
+    const art = carArt.get(activeCar);
+    const car = getPlayerCarSprites(activeCar, activePaint);
+    if (!art || !car) return;
+    sprites.car = car;
+    sprites.carCrash = painted(paintedCrashes, art.roll, activePaint, buildPaintedCrashSpriteSet);
+    sprites.carCrashFlip = painted(paintedCrashes, art.flip, activePaint, buildPaintedCrashSpriteSet);
   };
-  applyCarPaint(activePaint);
+  const applyPlayerCar = (carId: PlayerCarId, paint: PlayerCarPaint): void => {
+    activeCar = carId;
+    activePaint = paint;
+    localStorage.setItem('beatRacer.car', carId);
+    localStorage.setItem('beatRacer.carPaint', paint.id);
+    if (carArt.has(carId)) syncPlayerCar();
+    else void loadClassic().then(syncPlayerCar);
+  };
+  syncPlayerCar();
   syncCameraCarAssets();
 
   // Most sprites onto a few shared GPU pages so they draw in long batches (backdrop layers
@@ -327,9 +355,7 @@ async function bootstrap(): Promise<void> {
       sprites.mountains,
       sprites.hills,
       sprites.backdrops,
-      basePlayerCar,
-      baseCrashRoll,
-      baseCrashFlip,
+      ...[...carArt.values()].flatMap((art) => Object.values(art)),
       sprites.car,
       sprites.carCrash,
       sprites.carCrashFlip,
@@ -353,6 +379,7 @@ async function bootstrap(): Promise<void> {
   const savedCamera = localStorage.getItem('beatRacer.camera');
   setCameraPerspective(savedCamera === 'high' || savedCamera === 'med' ? savedCamera : 'low');
   syncCameraCarAssets();
+  syncPlayerCar();
 
   const state: GameState = {
     routeId: 'trunk',
@@ -1022,6 +1049,7 @@ async function bootstrap(): Promise<void> {
     carSelectReturnPhase = fromRace && state.phase !== 'carSelect' ? state.phase : 'menu';
     if (!fromRace) resetToGrid(state);
     state.phase = 'carSelect';
+    void loadClassic();
     carSelectScreen.show();
   };
 
@@ -1065,11 +1093,11 @@ async function bootstrap(): Promise<void> {
     : null;
 
   carSelectScreen = bezel
-    ? createCarSelectScreen(bezel, activePaint.id, {
-        getSpriteForPaint: (paint) => getPaintedPlayerAssets(paint).car,
-        onSelectPaint: (paint) => applyCarPaint(paint),
-        onConfirm: (paint) => {
-          applyCarPaint(paint);
+    ? createCarSelectScreen(bezel, activeCar, activePaint.id, {
+        getSprites: getPlayerCarSprites,
+        onSelect: applyPlayerCar,
+        onConfirm: (carId, paint) => {
+          applyPlayerCar(carId, paint);
           closeCarSelect();
         },
         onBack: () => closeCarSelect(),
@@ -1161,6 +1189,7 @@ async function bootstrap(): Promise<void> {
               const mode = CAMERA_MODES[index] ?? 'low';
               setCameraPerspective(mode);
               syncCameraCarAssets();
+              syncPlayerCar();
               localStorage.setItem('beatRacer.camera', mode);
             },
           },
@@ -1448,8 +1477,9 @@ async function bootstrap(): Promise<void> {
         return;
       }
       if (state.phase === 'carSelect') {
-        if (direction === 'left' || direction === 'up') carSelectScreen?.move(-1);
-        else carSelectScreen?.move(1);
+        if (direction === 'left') carSelectScreen?.move(-1);
+        else if (direction === 'right') carSelectScreen?.move(1);
+        else carSelectScreen?.switchCar(direction === 'up' ? -1 : 1);
         return;
       }
       if (state.phase !== 'select' || state.titleCard) return;

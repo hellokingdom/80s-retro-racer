@@ -30,6 +30,11 @@ export interface CarSpriteSet {
    * amber lamplight.
    */
   lightMasks?: HTMLCanvasElement[];
+  /**
+   * Older art whose tail lights aren't marked with LAMP_ALPHA: repainting leaves their anchor
+   * boxes alone, and reads each pixel's shade from its red only
+   */
+  boxedLamps?: boolean;
 }
 
 export const CAR_CANVAS_WIDTH = 340;
@@ -1272,12 +1277,24 @@ export const TRAFFIC_PAINTS: CarPaint[] = [
   { id: 'purple', name: 'PURPLE', shadow: [52, 12, 92], mid: [140, 52, 220], highlight: [222, 176, 255] },
 ];
 
+/** Paint lookup for older art (see CarSpriteSet.boxedLamps), by red alone (0..255) */
+function buildRedPaintLut(paint: CarPaint): Uint8ClampedArray {
+  const lut = new Uint8ClampedArray(256 * 3);
+  for (let r = 0; r < 256; r++) {
+    const t = Math.min(1, Math.max(0, (Math.pow(r / 255, 0.85) - 0.3) / 0.7));
+    const [a, b, u] = t < 0.5 ? [paint.shadow, paint.mid, t * 2] : [paint.mid, paint.highlight, (t - 0.5) * 2];
+    for (let c = 0; c < 3; c++) lut[r * 3 + c] = Math.round(a[c] + (b[c] - a[c]) * u);
+  }
+  return lut;
+}
+
 /**
  * Lookup table for a paint, by how light the red original is there: its red + green (0..510).
  * The stops are the reds the sprites are drawn in, so
  * each paint keeps the same shadows, body colour and highlights.
  */
-export function buildPaintLut(paint: CarPaint): Uint8ClampedArray {
+export function buildPaintLut(paint: CarPaint, boxedLamps = false): Uint8ClampedArray {
+  if (boxedLamps) return buildRedPaintLut(paint);
   const dark = (k: number): number[] => paint.shadow.map((v) => v * k);
   const stops: Array<[number, readonly number[]]> = [
     [0, dark(0.15)],
@@ -1314,9 +1331,11 @@ export function isCarBodyRedPixel(r: number, g: number, b: number): boolean {
  * once per frame and reused for every paint.
  */
 export function buildPaintedCarSpriteSets(base: CarSpriteSet, paints: readonly CarPaint[]): CarSpriteSet[] {
-  const luts = paints.map(buildPaintLut);
+  const { boxedLamps } = base;
+  const luts = paints.map((paint) => buildPaintLut(paint, boxedLamps));
   const frames = paints.map(() => [] as Array<[HTMLCanvasElement, HTMLCanvasElement]>);
-  base.frames.forEach((pair) => {
+  base.frames.forEach((pair, i) => {
+    const lamps = boxedLamps ? [base.anchors[i].leftLight, base.anchors[i].rightLight] : [];
     const painted = pair.map((src) => {
       const w = src.width;
       const h = src.height;
@@ -1331,14 +1350,17 @@ export function buildPaintedCarSpriteSets(base: CarSpriteSet, paints: readonly C
       // Which pixels are red paint (outlines, glass and the tail lights are left alone)
       const paintAt: number[] = [];
       for (let p = 0; p < d.length; p += 4) {
-        if (d[p + 3] === 0 || d[p + 3] === LAMP_ALPHA) continue;
+        if (d[p + 3] === 0 || (!boxedLamps && d[p + 3] === LAMP_ALPHA)) continue;
+        const x = (p / 4) % w;
+        const y = Math.floor(p / 4 / w);
+        if (lamps.some((l) => x >= l.x - 1 && x <= l.x + l.w && y >= l.y - 1 && y <= l.y + l.h)) continue;
         if (isCarBodyRedPixel(d[p], d[p + 1], d[p + 2])) paintAt.push(p);
       }
       return luts.map((lut) => {
         const out = new ImageData(new Uint8ClampedArray(d), w, h);
         const o = out.data;
         for (const p of paintAt) {
-          const tone = (d[p] + d[p + 1]) * 3;
+          const tone = (boxedLamps ? d[p] : d[p] + d[p + 1]) * 3;
           o[p] = lut[tone];
           o[p + 1] = lut[tone + 1];
           o[p + 2] = lut[tone + 2];

@@ -155,7 +155,8 @@ function lightMask(frame: HTMLCanvasElement): HTMLCanvasElement {
   return mask;
 }
 
-async function loadHeroCarSheet(url: string, anchors: CarAnchors[]): Promise<CarSpriteSet> {
+/** Cuts a car's sheet of 17 turn angles, six to a row, into sprites */
+export async function loadCarSheet(url: string, anchors: CarAnchors[]): Promise<CarSpriteSet> {
   const sheet = await loadImage(url);
   const frames: Array<[HTMLCanvasElement, HTMLCanvasElement]> = [];
 
@@ -196,7 +197,7 @@ async function loadHeroCarSheet(url: string, anchors: CarAnchors[]): Promise<Car
 
 /** Loads the sprite sheet of the player's car (17 turn angles × 2 wheel frames) */
 export function loadHeroCarSpriteSet(): Promise<CarSpriteSet> {
-  return loadHeroCarSheet(heroCarSheetUrl, HERO_CAR_ANCHORS);
+  return loadCarSheet(heroCarSheetUrl, HERO_CAR_ANCHORS);
 }
 
 /** Slices the inner yaw range for traffic cars so they reuse the same sprite art */

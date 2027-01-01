@@ -22,7 +22,7 @@ export interface InputCallbacks {
   onToggleMenu?: () => void;
   /** O: open / close the options dashboard */
   onToggleOptions?: () => void;
-  /** F: open / close the Ferrari car color selector */
+  /** F: open / close the car selector */
   onToggleCarSelect?: () => void;
   /** Y (keyboard or controller): pause / carry on */
   onTogglePause?: () => void;
