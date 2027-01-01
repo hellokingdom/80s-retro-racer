@@ -3,7 +3,7 @@ import { SCREEN_HEIGHT, SCREEN_WIDTH } from './engine/constants';
 export type MainMenuAction = 'outrun' | 'courses' | 'carSelect' | 'options';
 
 export const MAIN_MENU_ITEMS: ReadonlyArray<{ id: MainMenuAction; label: string }> = [
-  { id: 'outrun', label: 'OUTRUN' },
+  { id: 'outrun', label: 'OPEN ROAD' },
   { id: 'courses', label: 'COURSES' },
   { id: 'carSelect', label: 'CAR SELECT' },
   { id: 'options', label: 'OPTIONS' },
