@@ -47,8 +47,11 @@ body {
     0 24px 60px rgba(0, 0, 0, 0.75);
 }
 
-.arcade-shell[data-controls-visible] .crt-bezel {
-  width: min(94vw, calc(82vh * 16 / 9));
+/* Room for the keyboard hints under the game (phones have buttons over it instead) */
+@media not all and (pointer: coarse) {
+  .arcade-shell[data-controls-visible] .crt-bezel {
+    width: min(94vw, calc(82vh * 16 / 9));
+  }
 }
 
 #game-canvas {
@@ -70,8 +73,10 @@ body {
   color: rgba(243, 234, 255, 0.82);
 }
 
-.arcade-shell[data-controls-visible] .controls-bar {
-  display: flex;
+@media not all and (pointer: coarse) {
+  .arcade-shell[data-controls-visible] .controls-bar {
+    display: flex;
+  }
 }
 
 .controls-bar kbd {
@@ -738,4 +743,11 @@ body {
 #update-banner button:disabled {
   opacity: 0.6;
   cursor: default;
+}
+
+/* The store app has no Spotify, and no gallery page */
+.app .touch-small[data-code='KeyN'],
+.app .controls-bar [data-code='KeyN'],
+.app .controls-bar a[href='gallery.html'] {
+  display: none;
 }

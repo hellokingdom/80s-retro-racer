@@ -147,3 +147,14 @@ Picking a song builds a course for it (`src/engine/courseGen.ts`):
   - **Forks:** the left road is the easy one (gentler bends, fewer hairpins, lighter traffic) and the right road the hard one (more and sharper hairpins, heavier traffic, more music pickups). Both have the same par. As you approach, signs name both roads (`EASY` on the left, `HARD` on the right) and light up the one you're heading for.
 - **Built-in soundtrack:** racing without Spotify builds Pacific Mile its own course the same way, with par from its length. The hand-made course in `course.ts` gets a par from the par driver's time if it's raced.
 - **No song:** `Backspace` on the select screen, or racing without Spotify, uses the hand-made course in `course.ts`.
+
+## Android app
+
+The game can be built as an Android app with [Capacitor](https://capacitorjs.com). It's the same game, full screen and landscape, with the built-in soundtrack only: Spotify's developer rules don't allow games, so Spotify is left out of the app and stays a web extra. Touch controls start on and hide when a controller connects. Leaving the app pauses the race, and the back button pauses, then goes back to the menu.
+
+- `pnpm app:sync` builds the game into `android/`.
+- `pnpm app:run` does that, then installs it on a connected phone (with USB debugging on) or an emulator.
+- `pnpm app:dev` serves the game to the app live from this computer: turn on **Load game from: Mac** in the app's options, and it restarts from there, then updates as you edit. It works over USB, or Wi-Fi on the same network. If the computer can't be found, the app plays its own copy. Debug builds only. They remember the computer's addresses from when they were built, so if Wi-Fi stops working, run `pnpm app:run` again. Saved times and options are separate for each.
+- `pnpm app:open` opens the project in Android Studio.
+
+It needs the Android SDK and JDK 21. `src/app.ts` holds what's different in the app, `.env.app` switches Spotify off, and `capacitor.config.ts` has the app's name and ID. The ID can't change after the first upload to a store.

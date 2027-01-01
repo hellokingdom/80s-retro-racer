@@ -79,6 +79,7 @@ import {
   TITLE_CARD_DURATION,
   TITLE_CARD_REVEAL_AT,
 } from './constants'
+import { IS_APP } from '../app'
 import { COVER_PIXELS } from '../spotify/pixelArt'
 import { courseKm } from './courseGen'
 import { getRaceAtmosphere } from './daynight'
@@ -670,8 +671,12 @@ function renderPaused(ctx: GpuContext, state: GameState, track: Track, zone: str
   ctx.globalAlpha = 1
   ctx.fillStyle = 'rgba(10, 4, 28, 0.85)'
   ctx.fillRect(0, SCREEN_HEIGHT - 30, SCREEN_WIDTH, 30)
+  if (IS_APP) {
+    drawArcadeText(ctx, 'PAUSED - TAP TO CARRY ON', SCREEN_WIDTH / 2, SCREEN_HEIGHT - 26, 'gold', 1, 'center')
+    return
+  }
   const where = `${(track.arcadeCourse?.id ?? 'song').toUpperCase()} / ${state.routeId.toUpperCase()} / ${zone} / ${segment} / X ${state.playerX.toFixed(2)}`
-  drawArcadeText(ctx, 'PAUSED - Y TO CARRY ON', 16, SCREEN_HEIGHT - 26, 'gold', 1, 'left')
+  drawArcadeText(ctx, state.touchControls ? 'PAUSED - TAP TO CARRY ON' : 'PAUSED - Y TO CARRY ON', 16, SCREEN_HEIGHT - 26, 'gold', 1, 'left')
   drawArcadeText(ctx, where, SCREEN_WIDTH - 16, SCREEN_HEIGHT - 26, 'cyan', 1, 'right')
 }
 
@@ -6441,7 +6446,7 @@ function renderMusicCard(
     ctx.fillStyle =
       fresh && Math.floor(state.time * 6) % 2 === 0 ? '#ffe96b' : '#ff2a85'
     ctx.fillText(
-      m.status === 'paused' ? '❚❚ PAUSED' : fresh ? '♫ NOW PLAYING' : '♫ SPOTIFY',
+      m.status === 'paused' ? '❚❚ PAUSED' : fresh || IS_APP ? '♫ NOW PLAYING' : '♫ SPOTIFY',
       tx,
       y + 10,
     )

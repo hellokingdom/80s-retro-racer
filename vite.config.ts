@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 import { serviceWorker } from './pwa/vitePlugin';
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   base: './',
   // Installable app: writes dist/sw.js, which caches the game and spots new deploys
   plugins: [serviceWorker()],
@@ -11,9 +11,11 @@ export default defineConfig({
       // The game, and the asset gallery (gallery.html) for reviewing art
       input: {
         main: resolve(__dirname, 'index.html'),
-        gallery: resolve(__dirname, 'gallery.html'),
+        ...(mode === 'app' ? {} : { gallery: resolve(__dirname, 'gallery.html') }),
       },
     },
+    // `--mode app` builds the game for the store app (see src/app.ts and capacitor.config.ts)
+    outDir: mode === 'app' ? 'dist-app' : 'dist',
   },
   server: {
     // Listen on all network interfaces (0.0.0.0) so other devices on the LAN can connect.
@@ -22,6 +24,8 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 5173,
     strictPort: true,
+    // (So a phone can use the Mac's own name)
+    allowedHosts: ['.local'],
     open: false,
   },
-});
+}));

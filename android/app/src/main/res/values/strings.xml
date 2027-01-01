@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Beat Racer</string>
+    <string name="title_activity_main">Beat Racer</string>
+    <string name="package_name">com.jameshyatt.beatracer</string>
+    <string name="custom_url_scheme">com.jameshyatt.beatracer</string>
+</resources>

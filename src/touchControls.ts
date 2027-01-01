@@ -1,3 +1,4 @@
+import { IS_APP } from './app';
 import type { InputController } from './engine/input';
 
 /**
@@ -71,7 +72,7 @@ export interface ControlsToggleApi {
 }
 
 /**
- * Controls visibility of on-screen controls (off by default in all instances — desktop,
+ * Controls visibility of on-screen controls (off by default in all browsers — desktop,
  * mobile, and tablet — until explicitly toggled ON in Options):
  * - On phones/tablets: the floating `.touch-controls` pads and utility buttons.
  * - On desktop: the bottom `.controls-bar` keyboard hints.
@@ -99,7 +100,8 @@ export function setUpControlsToggle(
     }
     onChange?.();
   };
-  apply(false);
+  // (In the store app they start on: most players won't have a controller)
+  apply(IS_APP && !navigator.getGamepads?.().some(Boolean));
   button?.addEventListener('click', () => apply(!shown));
   window.addEventListener('gamepadconnected', () => apply(false));
   return {
@@ -133,7 +135,7 @@ export function setUpFullscreen(
   const root = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
   const doc = document as Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void };
   const supported =
-    !isInstalledFullscreen() && Boolean(document.fullscreenEnabled || root.webkitRequestFullscreen);
+    !IS_APP && !isInstalledFullscreen() && Boolean(document.fullscreenEnabled || root.webkitRequestFullscreen);
   if (button) button.hidden = !supported;
   const isFull = (): boolean => Boolean(document.fullscreenElement ?? doc.webkitFullscreenElement);
   if (!supported) {

@@ -57,7 +57,8 @@ export function serviceWorker(): Plugin {
       config = resolved;
     },
     closeBundle() {
-      if (config.command !== 'build') return;
+      // (The store app doesn't need a service worker)
+      if (config.command !== 'build' || config.mode === 'app') return;
       const outDir = resolve(config.root, config.build.outDir);
       const files = listFiles(outDir)
         .map((path) => relative(outDir, path).split(sep).join('/'))

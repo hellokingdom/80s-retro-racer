@@ -27,7 +27,7 @@ import {
   hitTestMainMenu,
   type MainMenuController,
 } from './menuScreen';
-import { createOptionsScreen, type OptionsScreen } from './optionsScreen';
+import { createOptionsScreen, type OptionItem, type OptionsScreen } from './optionsScreen';
 import {
   BASE_HORIZON_SHIFT,
   BASE_SCREEN_WIDTH,
@@ -145,6 +145,7 @@ import { checkNearMiss, checkTrafficCollisions, computeCrashPose, computeSlipstr
 import { beatOffset, extendBoost, rateBeat, startBoost } from './engine/boost';
 import { resetRoadBeats, updateRoadBeats } from './engine/roadBeats';
 import type { Impact } from './engine/collision';
+import { IS_APP, devSwitch, setUpApp } from './app';
 import { START_LINE_SEGMENT } from './engine/course';
 import { FrameStats } from './engine/frameStats';
 import { InputController } from './engine/input';
@@ -1092,7 +1093,8 @@ async function bootstrap(): Promise<void> {
   optionsScreen = bezel
     ? createOptionsScreen(
         bezel,
-        [
+        // (The app is always full screen and has no Spotify)
+        ([
           {
             id: 'fullscreen',
             label: 'FULL SCREEN (BROWSER)',
@@ -1203,7 +1205,18 @@ async function bootstrap(): Promise<void> {
               }
             },
           },
-        ],
+          {
+            id: 'devServer',
+            label: 'LOAD GAME FROM',
+            onLabel: 'MAC',
+            offLabel: 'PHONE',
+            get: () => devSwitch?.isOn() ?? false,
+            set: (on) => devSwitch?.setOn(on),
+          },
+        ] as OptionItem[]).filter((o) => {
+          if (o.id === 'devServer') return devSwitch !== undefined;
+          return !IS_APP || (o.id !== 'fullscreen' && o.id !== 'music');
+        }),
         {
           onConfirm: () => closeOptions(),
           onBack: () => closeOptions(),
@@ -1370,6 +1383,7 @@ async function bootstrap(): Promise<void> {
       if (!clock.period) showHint('KEEP TAPPING T ON THE BEAT');
     },
     onSpotify: (shift) => {
+      if (IS_APP) return;
       if (shift) {
         spotify.disconnect();
         showHint('SPOTIFY DISCONNECTED');
@@ -1494,6 +1508,30 @@ async function bootstrap(): Promise<void> {
   if (touchRoot) {
     bindTouchControls(touchRoot, input);
   }
+
+  // Paused on a touch screen: there's no Y to press, so a tap anywhere carries on
+  window.addEventListener(
+    'pointerdown',
+    (event) => {
+      if (!state.paused || event.pointerType === 'mouse') return;
+      event.preventDefault();
+      event.stopPropagation();
+      setPaused(false);
+    },
+    { capture: true },
+  );
+  void setUpApp(
+    () => {
+      if (state.phase === 'menu') return false;
+      const onRoad = state.phase === 'racing' || state.phase === 'countdown' || (state.phase === 'timeout' && !state.timeoutStopped);
+      // In a race the first press pauses, and the next one leaves
+      if (onRoad && state.paused) openMainMenu();
+      else if (onRoad && !state.startScreen) setPaused(true);
+      else for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { code: 'Escape' }));
+      return true;
+    },
+    () => setPaused(true),
+  );
   padUi = new PadUi(input, touchRoot);
 
   /**

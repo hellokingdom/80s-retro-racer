@@ -7,6 +7,8 @@
  *   is live. Clicking RELOAD activates the new worker (or clears stale caches if the SW was
  *   delayed/cached by iOS/CDN) and reloads cleanly into the new build.
  */
+import { IS_APP } from './app';
+
 const UPDATE_CHECK_MS = 60 * 1000;
 
 interface RemoteVersion {
@@ -164,7 +166,8 @@ async function register(): Promise<void> {
   window.addEventListener('online', check);
 }
 
-if (import.meta.env.PROD) {
+// (The store app is updated by the store)
+if (import.meta.env.PROD && !IS_APP) {
   window.addEventListener('load', () => {
     register().catch((err) => console.warn('Update check not initialized:', err));
   });
