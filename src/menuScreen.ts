@@ -9,11 +9,11 @@ export const MAIN_MENU_ITEMS: ReadonlyArray<{ id: MainMenuAction; label: string 
   { id: 'options', label: 'OPTIONS' },
 ];
 
-/** Main menu rows (game-screen units, even numbers so they sit on the 2px art-pixel grid) */
-export const MENU_BTN_W = 400;
-export const MENU_BTN_H = 44;
-export const MENU_BTN_GAP = 6;
-export const MENU_LIST_TOP = 224;
+/** Main menu rows (game-screen units) */
+export const MENU_BTN_W = 336;
+export const MENU_BTN_H = 43;
+export const MENU_BTN_GAP = 5;
+export const MENU_LIST_TOP = 254;
 
 export interface MenuRect {
   x: number;

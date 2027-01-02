@@ -12,6 +12,7 @@ import { loadRoadster } from './assets/roadsterSprite';
 import { PLAYER_CARS, type PlayerCarArt, type PlayerCarId } from './assets/playerCars';
 import { buildSpriteAtlas } from './assets/sprites';
 import { startLoadingScreen } from './assets/loadingScreen';
+import { loadMenuArt, menuView } from './menu/menuArt';
 import { createCarSelectScreen, type CarSelectScreen } from './carSelectScreen';
 import { createCourseSelectScreen, type CourseSelectScreen } from './courseSelectScreen';
 import {
@@ -213,7 +214,17 @@ async function bootstrap(): Promise<void> {
 
   /** Resize the backing store; the game keeps drawing at 540px vertical with dynamic Hor+ ultrawide width. */
   const applyResolution = (): void => {
-    ctx.setResolution(RESOLUTION_SCALES[resolution]);
+    ctx.setResolution(menuSharpness || RESOLUTION_SCALES[resolution]);
+  };
+  /**
+   * The menus are drawn at the screen's own sharpness, up to twice the race's (0: racing).
+   * In half steps, so the width always comes out as whole pixels.
+   */
+  let menuSharpness = 0;
+  const sharpenMenus = (on: boolean): void => {
+    const scale = ((canvas.clientWidth || BASE_SCREEN_WIDTH) * (window.devicePixelRatio || 1)) / SCREEN_WIDTH;
+    menuSharpness = on ? Math.max(1, Math.min(2, Math.ceil(scale * 2 - 0.05) / 2)) : 0;
+    applyResolution();
   };
   // Hidden CSS probe to read real OS safe-area insets (Pixel camera hole-punch & gesture bar) in px
   const safeProbe = document.createElement('div');
@@ -310,6 +321,7 @@ async function bootstrap(): Promise<void> {
   await loading.ready;
   loading.setProgress(0.15);
   await nextFrame();
+  const menuArtReady = loadMenuArt();
   const sprites = await buildSpriteAtlas((done) => loading.setProgress(0.15 + done * 0.5));
   // Keep factory player car & 3D crash canvases unpacked so runtime paint selection can recolor them cleanly
   const beatCar: PlayerCarArt = { car: sprites.car, roll: sprites.carCrash, flip: sprites.carCrashFlip };
@@ -370,6 +382,10 @@ async function bootstrap(): Promise<void> {
     else void fetchRoadster().then(syncPlayerCar);
   };
   syncPlayerCar();
+  menuView.car = activeCar;
+  menuView.paint = activePaint;
+  menuView.rear = (car) => getPlayerCarSprites(car, activePaint);
+  await menuArtReady;
 
   // Most sprites onto a few shared GPU pages so they draw in long batches (backdrop layers
   // stay separate: they're also copied into offscreen canvases for beat RGB split/glitch)
@@ -1120,8 +1136,17 @@ async function bootstrap(): Promise<void> {
 
   carSelectScreen = bezel
     ? createCarSelectScreen(bezel, activeCar, activePaint.id, {
-        getSprites: getPlayerCarSprites,
-        onSelect: applyPlayerCar,
+        onSelect: (carId, paint) => {
+          if (carId !== menuView.car) {
+            menuView.carAt = state.time;
+            const order = (id: PlayerCarId): number => PLAYER_CARS.findIndex((c) => c.id === id);
+            menuView.carDir = order(carId) > order(menuView.car) ? 1 : -1;
+          }
+          if (paint !== menuView.paint) menuView.paintAt = state.time;
+          menuView.car = carId;
+          menuView.paint = paint;
+          applyPlayerCar(carId, paint);
+        },
         onConfirm: (carId, paint) => {
           applyPlayerCar(carId, paint);
           closeCarSelect();
@@ -1501,9 +1526,9 @@ async function bootstrap(): Promise<void> {
         return;
       }
       if (state.phase === 'carSelect') {
-        if (direction === 'left') carSelectScreen?.move(-1);
-        else if (direction === 'right') carSelectScreen?.move(1);
-        else carSelectScreen?.switchCar(direction === 'up' ? -1 : 1);
+        if (direction === 'left') carSelectScreen?.switchCar(-1);
+        else if (direction === 'right') carSelectScreen?.switchCar(1);
+        else carSelectScreen?.move(direction === 'up' ? -1 : 1);
         return;
       }
       if (state.phase !== 'select' || state.titleCard) return;
@@ -1673,6 +1698,11 @@ async function bootstrap(): Promise<void> {
     wasHidden = false;
   };
 
+  const MENU_PHASES: ReadonlySet<GameState['phase']> = new Set(['menu', 'courseSelect', 'options', 'carSelect', 'connect', 'select']);
+  const drawFrame = (): void => {
+    sharpenMenus(MENU_PHASES.has(state.phase));
+    renderFrame(ctx, track, state, sprites);
+  };
   const frame = (now: number): void => {
     recordFrame(now - lastTimestamp);
     const rawDt = Math.min(0.1, (now - lastTimestamp) / 1000);
@@ -1716,7 +1746,7 @@ async function bootstrap(): Promise<void> {
     syncTouchControls();
     if (state.paused) {
       accumulator = 0;
-      renderFrame(ctx, track, state, sprites);
+      drawFrame();
       syncFooterKeys();
       requestAnimationFrame(frame);
       return;
@@ -2097,10 +2127,10 @@ async function bootstrap(): Promise<void> {
       ctx.translate(SCREEN_WIDTH / 2, SCREEN_HEIGHT / 2);
       ctx.scale(1.025, 1.025);
       ctx.translate(-SCREEN_WIDTH / 2 + (Math.random() - 0.5) * 2 * amount, -SCREEN_HEIGHT / 2 + (Math.random() - 0.5) * 2 * amount);
-      renderFrame(ctx, track, state, sprites);
+      drawFrame();
       ctx.restore();
     } else {
-      renderFrame(ctx, track, state, sprites);
+      drawFrame();
     }
     syncFooterKeys();
     requestAnimationFrame(frame);

@@ -343,7 +343,7 @@ body {
   cursor: not-allowed;
 }
 
-/* CAR SELECT: pixel-art showroom window (carSelectScreen.ts) */
+/* CAR SELECT: buttons over the drawn screen (carSelectScreen.ts) */
 .car-select-overlay {
   position: absolute;
   inset: 0;
@@ -358,15 +358,6 @@ body {
 
 .car-select-overlay[hidden] {
   display: none;
-}
-
-.car-dash {
-  position: relative;
-  z-index: 1;
-  width: calc(76 * var(--u));
-  aspect-ratio: 380 / 228;
-  user-select: none;
-  -webkit-user-select: none;
 }
 
 /* COURSE SELECT: pixel-art arcade course selector (courseSelectScreen.ts) */

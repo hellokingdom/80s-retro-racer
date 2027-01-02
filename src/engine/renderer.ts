@@ -1,3 +1,6 @@
+import { renderCarSelect } from '../menu/carSelect'
+import { renderMainMenu } from '../menu/mainMenu'
+import { drawMenuRoad } from '../menu/menuScene'
 import {
   drawArcadeText,
   drawBigArcadeDigits,
@@ -23,21 +26,15 @@ import { MAP_CROP, SATNAV, createSatnavFrame, routeMapFor } from './routeMap'
 import flagGirlSheetUrl from '../assets/flagGirlSheet.webp'
 import cockpitPipSheetUrl from '../assets/cockpitPipSheet.webp'
 import { TRAFFIC_SHADOW_PAD } from '../assets/trafficShadow'
-import { MAIN_MENU_ITEMS, mainMenuItemRect } from '../menuScreen'
 import {
   ART_PX,
   PAL,
-  TRIM_CYAN,
   TRIM_PINK,
   ditherRect,
   drawDisc,
   drawPanel,
   fitArcadeText,
-  hasMenuTrees,
-  setMenuTrees,
-  logoArt,
   makeCanvas,
-  menuScene,
   pixelText,
 } from '../pixelUi'
 import { backdropForZoneName, SEA_VISTAS, type BackdropId, type BackdropSet } from '../assets/backdrops'
@@ -139,9 +136,11 @@ export function renderFrame(
     (state.phase === 'select' && state.select)
   ) {
     ctx.setScreenFx(0, SCREEN_HEIGHT * 0.5, 0)
-    drawCommonMenuBg(ctx, state.time, sprites)
+    drawMenuRoad(ctx, state.time)
     if (state.phase === 'menu') {
       renderMainMenu(ctx, state)
+    } else if (state.phase === 'carSelect') {
+      renderCarSelect(ctx, state)
     } else if (state.phase === 'select' && state.select) {
       renderMusicSelect(ctx, state.select, state)
     }
@@ -715,102 +714,6 @@ function renderPaused(ctx: GpuContext, state: GameState, track: Track, zone: str
   drawArcadeText(ctx, where, SCREEN_WIDTH - 16, SCREEN_HEIGHT - 26, 'cyan', 1, 'right')
 }
 
-/**
- * The backdrop shared by every menu screen (main menu, options, car select, connect, music
- * select, course map): the pixel-art OutRun sunset road from pixelUi.ts, drawn at art
- * resolution and scaled up 2x.
- */
-function drawCommonMenuBg(ctx: DrawContext, time: number, sprites: SpriteAtlas): void {
-  if (!hasMenuTrees()) {
-    const p = sprites.props
-    setMenuTrees(
-      [p.palmLeftUpright, p.royalPalm, p.palmLeftArch, p.palmLeftUpright, p.royalPalm],
-      [p.palmRightUpright, p.royalPalm, p.palmRightArch, p.palmRightUpright, p.royalPalm],
-    )
-  }
-  const w = Math.ceil(SCREEN_WIDTH / ART_PX)
-  const h = Math.ceil(SCREEN_HEIGHT / ART_PX)
-  const { canvas, changed } = menuScene(w, h, time)
-  if (changed) canvasChanged(canvas)
-  ctx.drawImage(canvas, 0, 0, w * ART_PX, h * ART_PX)
-}
-
-/**
- * Main menu, OutRun title-screen style: the chrome BEAT RACER logo over the sunset, a neon
- * arcade window holding START / OPTIONS / CAR SELECT (the selected row on a hot-pink bar
- * with a blinking cursor), key hints and a copyright line along the bottom.
- */
-function renderMainMenu(ctx: GpuContext, state: GameState): void {
-  const t = state.time
-  const P = ART_PX
-  const cx = Math.round(SCREEN_WIDTH / 2 / P)
-
-  // Logo, bobbing gently, with a glint sweeping across it
-  const logo = logoArt()
-  const lx = cx - Math.floor(logo.width / 2)
-  const ly = 18 + Math.round(Math.sin(t * 1.6) * 1)
-  ctx.drawImage(logo, lx * P, ly * P, logo.width * P, logo.height * P)
-  const glint = ((t * 0.45) % 1.6) / 1.2
-  if (glint <= 1) {
-    const gx = lx + Math.round(glint * logo.width)
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)'
-    ctx.fillRect((gx - 1) * P, (ly + 18) * P, P, 3 * P)
-    ctx.fillRect((gx - 2) * P, (ly + 19) * P, 5 * P, P)
-  }
-  drawArcadeText(ctx, 'DRIVE TO THE BEAT', cx * P, (ly + logo.height + 6) * P, 'pink', 1, 'center')
-
-  // Menu window
-  const first = mainMenuItemRect(0, SCREEN_WIDTH)
-  const last = mainMenuItemRect(MAIN_MENU_ITEMS.length - 1, SCREEN_WIDTH)
-  const px0 = first.x / P - 12
-  const py0 = first.y / P - 10
-  const pw = first.w / P + 24
-  const ph = (last.y + last.h - first.y) / P + 20
-  drawPanel(ctx, px0, py0, pw, ph, { trim: TRIM_CYAN, fill: 'rgba(16, 8, 40, 0.86)', scanlines: true }, P)
-
-  const blink = Math.floor(t * 3) % 2 === 0
-  for (let i = 0; i < MAIN_MENU_ITEMS.length; i++) {
-    const r = mainMenuItemRect(i, SCREEN_WIDTH)
-    const x = r.x / P
-    const y = r.y / P
-    const w = r.w / P
-    const h = r.h / P
-    const sel = i === state.menuIndex
-    if (sel) {
-      // Hot-pink bar, light along the top, dithered into purple at the bottom
-      ctx.fillStyle = PAL.pinkLo
-      ctx.fillRect(x * P, y * P, w * P, h * P)
-      ctx.fillStyle = PAL.pink
-      ctx.fillRect(x * P, y * P, w * P, Math.round(h * 0.55) * P)
-      ditherRect(ctx, x, y + Math.round(h * 0.55), w, 2, PAL.pink, P)
-      ctx.fillStyle = PAL.pinkHi
-      ctx.fillRect(x * P, y * P, w * P, P)
-      ctx.fillStyle = PAL.ink
-      ctx.fillRect(x * P, (y + h - 1) * P, w * P, P)
-      // Cursor arrows, nudging in and out
-      const nudge = Math.floor(t * 4) % 2
-      drawArcadeText(ctx, '▶', (x + 6 + nudge) * P, (y + h / 2 - 9) * P, 'gold', 2, 'left')
-      drawArcadeText(ctx, '◀', (x + w - 6 - nudge) * P, (y + h / 2 - 9) * P, 'gold', 2, 'right')
-    }
-    drawArcadeText(
-      ctx,
-      MAIN_MENU_ITEMS[i].label,
-      (x + w / 2) * P,
-      (y + h / 2 - 9) * P,
-      sel ? (blink ? 'white' : 'gold') : 'cyan',
-      2,
-      'center',
-    )
-  }
-
-  // Footer: key hints and an arcade copyright line
-  const hintY = (py0 + ph + 7) * P
-  const hint = state.touchControls ? 'TAP TO CHOOSE' : '↑↓ SELECT     ENTER CONFIRM'
-  drawArcadeText(ctx, hint, cx * P, hintY, 'white', 1, 'center')
-  if (blink) drawArcadeText(ctx, 'FREE PLAY', cx * P, hintY + 14 * P, 'gold', 1, 'center')
-  drawArcadeText(ctx, '© 1986 BEAT RACER', cx * P, hintY + 26 * P, 'pink', 1, 'center')
-}
-
 const flagGirlImg = new Image()
 flagGirlImg.decoding = 'async'
 flagGirlImg.src = flagGirlSheetUrl
@@ -915,7 +818,7 @@ const COMET_COLOURS = ['44, 246, 255', '255, 42, 133', '255, 233, 107']
  * song and its par in a status bar, and a flashing PRESS START below. When start is pressed
  * the screen flashes and the unit drops away as the countdown begins.
  */
-function renderStartScreen(ctx: DrawContext, state: GameState, track: Track, sprites: SpriteAtlas): void {
+function renderStartScreen(ctx: GpuContext, state: GameState, track: Track, sprites: SpriteAtlas): void {
   const screen = state.startScreen
   const launching = !screen && state.launchAge < START_OUT
   if (!screen && !launching) return
@@ -946,7 +849,7 @@ function renderStartScreen(ctx: DrawContext, state: GameState, track: Track, spr
   const bgAlpha = screen ? inT : Math.max(0, 1 - outT * 1.9)
   if (bgAlpha > 0.01 && (SCREEN_WIDTH > SATNAV.w || inT < 0.99 || launching)) {
     ctx.globalAlpha = bgAlpha
-    drawCommonMenuBg(ctx, state.time, sprites)
+    drawMenuRoad(ctx, state.time)
   }
   ctx.globalAlpha = alpha
   // The satnav screen: the map's own night sky, then the full-size course
