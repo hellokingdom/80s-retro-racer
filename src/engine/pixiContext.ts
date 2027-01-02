@@ -90,6 +90,7 @@ export interface GpuContext extends DrawContext {
    * starts just below the horizon at `horizonY` (screen units)
    */
   setScreenFx(shimmer: number, horizonY: number, time: number, boostWarp?: number): void;
+  setShockwave(x: number, y: number, radius: number, strength: number, r: number, g: number, b: number): void;
   /**
    * Bends the picture behind a chequered pane of light this frame, like looking through glass
    * blocks. The pane is `cols` x `rows` squares between two corners (screen units); nothing
@@ -348,6 +349,8 @@ uniform float uTime;
 uniform float uBoostWarp;
 uniform vec4 uPane;
 uniform vec4 uPaneGrid;
+uniform vec4 uShock;
+uniform vec3 uShockTint;
 out vec4 finalColor;
 
 // Sharp bilinear: game pixels stay crisp squares, only their edges blend (over about one
@@ -417,6 +420,24 @@ void main(void) {
     paneFringe = vec2(min(square.x * 0.05, 0.0018) * amount, 0.0);
   }
 
+  // Shockwave (just through a checkpoint): a ring spreading out from the car bends the picture
+  // like a ripple on water, with a fainter one following it. The top of the HUD stays still.
+  float shockLight = 0.0;
+  if (uShock.w > 0.001) {
+    vec2 rel = (uv - uShock.xy) * size16;
+    float dist = max(length(rel * vec2(1.0, 1.2)), 0.001);
+    float thick = 0.05 + 0.1 * uShock.z;
+    float a = (dist - uShock.z) / thick;
+    float b = (dist - uShock.z * 0.62) / (thick * 0.7);
+    float ringA = exp(-a * a);
+    float ringB = exp(-b * b) * 0.45;
+    float amount = uShock.w * smoothstep(0.13, 0.24, uv.y);
+    vec2 push = rel / dist / size16 * (a * ringA + b * ringB) * amount;
+    uv = clamp(uv - push * 0.055, 0.001, 0.999);
+    paneFringe += push * 0.012;
+    shockLight = (ringA * ringA + ringB * ringB) * amount;
+  }
+
   // Colour fringing, stronger towards the edges (crisp outer-edge RGB speed split on Perfect Boost)
   vec2 fringe = (uv - 0.5) * uFringe / uSrcSize.x + boostDir * (boostEdge * 0.004) + paneFringe;
   vec3 col = vec3(scene(uv + fringe).r, scene(uv).g, scene(uv - fringe).b);
@@ -468,6 +489,8 @@ void main(void) {
     vec3 edgeTint = mix(neonPurple, neonBlue, wave);
     col += edgeTint * (boostEdge * 0.62 * pulse) * (1.0 - col * 0.4);
   }
+
+  col += uShockTint * (shockLight * 0.34) * (1.0 - col * 0.5);
 
   finalColor = vec4(col * inside, 1.0);
 }`;
@@ -641,6 +664,8 @@ class CrtPass {
     uBoostWarp: { value: 0, type: 'f32' },
     uPane: { value: new Float32Array(4), type: 'vec4<f32>' },
     uPaneGrid: { value: new Float32Array(4), type: 'vec4<f32>' },
+    uShock: { value: new Float32Array(4), type: 'vec4<f32>' },
+    uShockTint: { value: new Float32Array(3), type: 'vec3<f32>' },
   });
   private readonly shader: Shader;
 
@@ -668,13 +693,15 @@ class CrtPass {
     outScale: number,
     crt: boolean,
     bloom: TextureSource | null,
-    fx: { shimmer: number; horizon: number; time: number; boostWarp: number },
+    fx: ScreenFx,
     pane: { rect: Float32Array; grid: Float32Array },
     rows = scene.pixelHeight,
   ): void {
     const u = this.uniforms.uniforms;
     u.uPane.set(pane.rect);
     u.uPaneGrid.set(pane.grid);
+    u.uShock.set(fx.shock);
+    u.uShockTint.set(fx.shockTint);
     u.uShimmer = fx.shimmer;
     u.uHorizon = fx.horizon;
     u.uTime = fx.time % 1000;
@@ -705,8 +732,19 @@ class CrtPass {
   }
 }
 
+interface ScreenFx {
+  shimmer: number;
+  horizon: number;
+  time: number;
+  boostWarp: number;
+  /** Shockwave: centre (0..1 of the screen), radius (screen heights), strength; and its colour */
+  shock: Float32Array;
+  shockTint: Float32Array;
+}
+
+const noFx = (): ScreenFx => ({ shimmer: 0, horizon: 0.5, time: 0, boostWarp: 0, shock: new Float32Array(4), shockTint: new Float32Array(3) });
 /** Screen effects all off */
-const NO_FX = { shimmer: 0, horizon: 0.5, time: 0, boostWarp: 0 };
+const NO_FX = noFx();
 
 /** Lines on the CRT effect's tube (an 80s arcade monitor had about 240) */
 const CRT_LINES = 270;
@@ -1339,7 +1377,13 @@ export class PixiContext implements GpuContext {
     this.pane.grid.set([cols, rows, clipY / SCREEN_HEIGHT, amount]);
   }
 
-  private screenFx = { shimmer: 0, horizon: 0.5, time: 0, boostWarp: 0 };
+  /** A ring that bends the picture, for this frame only: its centre and radius in game pixels, strength 0..1 */
+  setShockwave(x: number, y: number, radius: number, strength: number, r: number, g: number, b: number): void {
+    this.screenFx.shock.set([x / SCREEN_WIDTH, y / SCREEN_HEIGHT, radius / SCREEN_HEIGHT, strength]);
+    this.screenFx.shockTint.set([r / 255, g / 255, b / 255]);
+  }
+
+  private readonly screenFx = noFx();
   setScreenFx(shimmer: number, horizonY: number, time: number, boostWarp = 0): void {
     this.screenFx.shimmer = shimmer;
     this.screenFx.horizon = horizonY / SCREEN_HEIGHT;
@@ -2173,7 +2217,7 @@ export class PixiContext implements GpuContext {
   }
 
   private get hasScreenFx(): boolean {
-    return this.screenFx.shimmer > 0 || this.screenFx.boostWarp > 0.001 || this.pane.grid[3] > 0;
+    return this.screenFx.shimmer > 0 || this.screenFx.boostWarp > 0.001 || this.screenFx.shock[3] > 0.001 || this.pane.grid[3] > 0;
   }
 
   // --- Frames ----------------------------------------------------------------------------
@@ -2268,6 +2312,7 @@ export class PixiContext implements GpuContext {
       this.renderItems();
     }
     this.pane.grid[3] = 0;
+    this.screenFx.shock[3] = 0;
     this.graphicsUsed = 0;
     this.batchesUsed = 0;
     this.batchesSent = 0;

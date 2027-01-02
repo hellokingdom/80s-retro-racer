@@ -512,6 +512,7 @@ export function renderFrame(
   renderHeadlights(ctx, state, chosen, sprites, slope)
   // Super mode: beat stripes painted on the road, one per beat
   renderRoadWave(ctx, track, state, chosen)
+  renderCheckpointWave(ctx, track, state, chosen)
 
   // Traffic cars grouped by the segment they're on, so they sort in with the scenery
   const carsBySeg = new Map<RoadSegment, TrafficCar[]>()
@@ -571,7 +572,7 @@ export function renderFrame(
     basePercent,
     cameraLateral,
   )
-  renderCheckpointBurst(ctx, state)
+  renderCheckpointBurst(ctx, track, state)
   renderPickupFlash(ctx, state)
   renderParticles(ctx, state, 'front')
   renderLightStreaks(ctx, state)
@@ -1648,7 +1649,10 @@ const GATE_FLOAT = 0.07
 /** Half its width (road half-widths) */
 const GATE_HALF = 0.98
 /** How long its squares scatter after you drive through (seconds) */
-const GATE_BURST_TIME = 0.55
+const GATE_BURST_TIME = 0.85
+/** How long the ripple takes to cross the screen, and its light to run off down the road (seconds) */
+const GATE_RIPPLE_TIME = 0.9
+const GATE_WAVE_TIME = 1.3
 
 /**
  * Checkpoint: a glowing deep purple chequered pane of light floating across the road, which
@@ -1801,20 +1805,87 @@ function renderForkDivider(
   ctx.globalCompositeOperation = 'source-over'
 }
 
-/** Just through a checkpoint: its squares of light scatter outwards from the car */
-function renderCheckpointBurst(ctx: DrawContext, state: GameState): void {
+/** Just through a checkpoint: seconds since (null once it's all over), and the pane's colour */
+function checkpointBurst(track: Track, state: GameState): { age: number; glow: Rgb } | null {
+  if (state.parSplit === null || state.parSplitAge >= GATE_WAVE_TIME || state.crash) return null
+  return { age: state.parSplitAge, glow: gateColour(track.arcadeCourse ? null : state.routeId) }
+}
+
+/**
+ * The pane bursts, part 1, under the car: a wave of light races away down the road, rings
+ * spread over the tarmac, and (on the GPU) a ripple bends the whole view
+ */
+function renderCheckpointWave(ctx: DrawContext, track: Track, state: GameState, roadAt: (n: number) => RoadSegment | undefined): void {
+  const burst = checkpointBurst(track, state)
+  if (!burst) return
+  const { age, glow } = burst
+  const cx = SCREEN_WIDTH / 2
+  const cy = SCREEN_HEIGHT - 60
+  const gpu = ctx as Partial<GpuContext>
+  const r = age / GATE_RIPPLE_TIME
+  // (It starts already clear of the car, which would only be a smear)
+  if (r < 1) gpu.setShockwave?.(cx, cy - 40, 150 + 780 * r ** 0.85, Math.min(1, age / 0.05) * (1 - r), ...glow)
+
+  ctx.globalCompositeOperation = 'lighter'
+  gpu.setEmissive?.(true)
+  // Down the road: a white-hot front with a long tail of the pane's colour
+  const t = age / GATE_WAVE_TIME
+  const front = PLAYER_Z + 32000 * t ** 2.2 + 3000 * t
+  const tail = 500 + 9000 * t
+  const fade = Math.min(1, age / 0.05) * (1 - t) ** 0.6
+  for (let k = 0; k < 7; k++) {
+    setFill(ctx, ...glow, 0.5 * fade * (1 - k / 7) ** 1.6)
+    fillRoadBand(ctx, roadAt, front - (tail * (k + 1)) / 7, front - (tail * k) / 7, 1)
+  }
+  setFill(ctx, 255, 240, 255, 0.85 * fade)
+  fillRoadBand(ctx, roadAt, front, front + 120 + front * 0.02, 1)
+
+  // Rings on the tarmac, one after the other
+  for (const delay of [0, 0.12, 0.24]) {
+    const q = (age - delay) / 0.7
+    if (q <= 0 || q >= 1) continue
+    const reach = 110 + 560 * q ** 0.8
+    ctx.strokeStyle = `rgb(${glow[0]}, ${glow[1]}, ${glow[2]})`
+    ctx.globalAlpha = 0.95 * (1 - q)
+    ctx.lineWidth = 3 + 9 * (1 - q)
+    ctx.beginPath()
+    ctx.ellipse(cx, cy + 22, reach, reach * 0.2, 0, 0, Math.PI * 2)
+    ctx.stroke()
+  }
+  ctx.globalAlpha = 1
+  ctx.globalCompositeOperation = 'source-over'
+}
+
+/** The pane bursts, part 2, in front of the car: its squares scatter outwards, among streaks of energy */
+function renderCheckpointBurst(ctx: DrawContext, track: Track, state: GameState): void {
+  const burst = checkpointBurst(track, state)
   const t = state.parSplitAge / GATE_BURST_TIME
-  if (t >= 1 || state.parSplit === null) return
-  const out = 1 - (1 - t) * (1 - t)
+  if (!burst || t >= 1) return
+  const { glow } = burst
+  const out = t ** 0.65
   const cx = SCREEN_WIDTH / 2
   const cy = SCREEN_HEIGHT - 95
   ctx.globalCompositeOperation = 'lighter'
-  for (let i = 0; i < 30; i++) {
-    const angle = Math.PI * (1.04 + 0.92 * ((i * 0.618) % 1)) // fans out above the road
-    const reach = 60 + out * SCREEN_WIDTH * (0.2 + 0.32 * ((i * 0.377) % 1))
-    const size = (5 + 9 * ((i * 0.733) % 1)) * (1 - 0.6 * t)
-    if (i % 3 === 0) setFill(ctx, 200, 130, 255, 0.85 * (1 - t))
-    else setFill(ctx, 130, 30, 255, 0.85 * (1 - t))
+  ;(ctx as Partial<GpuContext>).setEmissive?.(true)
+  // Streaks, thin at the inner end: quick, and gone before the squares are
+  const s = t * 1.8
+  if (s < 1) {
+    for (let i = 0; i < 26; i++) {
+      const angle = Math.PI * (0.97 + 1.06 * ((i * 0.618) % 1))
+      const from = 120 + SCREEN_WIDTH * 0.5 * (1 - (1 - s) ** 2) * (0.6 + 0.4 * ((i * 0.377) % 1))
+      const long = (50 + 130 * ((i * 0.733) % 1)) * (1 - s * 0.5)
+      const [dx, dy] = [Math.cos(angle), Math.sin(angle) * 0.72]
+      if (i % 3 === 0) setFill(ctx, 255, 235, 255, 0.8 * (1 - s))
+      else setFill(ctx, ...glow, 0.85 * (1 - s))
+      taper(ctx, cx + dx * from, cy + dy * from, 0.5, cx + dx * (from + long), cy + dy * (from + long), 2.5)
+    }
+  }
+  for (let i = 0; i < 54; i++) {
+    const angle = Math.PI * (1.02 + 0.96 * ((i * 0.618) % 1)) // fans out above the road
+    const reach = 165 + out * SCREEN_WIDTH * (0.12 + 0.38 * ((i * 0.377) % 1))
+    const size = (8 + 15 * ((i * 0.733) % 1)) * (1 - 0.6 * t)
+    if (i % 3 === 0) setFill(ctx, 200 + glow[0] * 0.2, 170, 255, 0.85 * (1 - t))
+    else setFill(ctx, ...glow, 0.85 * (1 - t))
     ctx.fillRect(cx + Math.cos(angle) * reach - size / 2, cy + Math.sin(angle) * reach * 0.6 - size / 2, size, size)
   }
   ctx.globalCompositeOperation = 'source-over'
