@@ -1,8 +1,8 @@
 """Makes the characters' sheets (src/assets/menu/driver*.webp) from their pose sheets, three across and two down on a
-see-through background: python3 tools/menu/drivers.py <dan.png> <ella.png>"""
+see-through or green background: python3 tools/menu/drivers.py Dan=<sheet.png> Ella=<sheet.png> George=<sheet.jpeg>"""
 import os, sys
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 OUT = os.path.join(os.path.dirname(__file__), '../../src/assets/menu')
 # Which poses are used, in the order src/menu/drivers.ts has them: arms folded / thumbs up, pointing, with a helmet, cheering
@@ -17,8 +17,25 @@ def runs(filled, least=60):
     return [(a, b) for a, b in zip(edges[::2], edges[1::2]) if b - a > least]
 
 
-for path, name in zip(sys.argv[1:3], ('driverDan', 'driverElla')):
-    im = Image.open(path).convert('RGBA')
+def cut_out(im):
+    """Takes away the green around them"""
+    rgb = np.asarray(im.convert('RGB')).astype(np.float32)
+    back = np.median(rgb[:20].reshape(-1, 3), 0)
+    green = rgb[..., 1] - np.maximum(rgb[..., 0], rgb[..., 2])
+    # How much greener than the other colours says how much of the background is showing (their shoes are only a bit green)
+    alpha = 1 - np.clip((green / (back[1] - max(back[0], back[2])) - 0.15) / 0.7, 0, 1)
+    colour = np.clip((rgb - back * (1 - alpha[..., None])) / np.maximum(alpha[..., None], 0.05), 0, 255)
+    # No green left shining on their outlines
+    edge = np.asarray(Image.fromarray(np.where(alpha < 0.5, 255, 0).astype(np.uint8)).filter(ImageFilter.MaxFilter(9))) > 0
+    colour[..., 1] = np.where(edge, np.minimum(colour[..., 1], np.maximum(colour[..., 0], colour[..., 2])), colour[..., 1])
+    return Image.fromarray(np.dstack([colour, alpha * 255]).round().astype(np.uint8), 'RGBA')
+
+
+for arg in sys.argv[1:]:
+    name, path = arg.split('=', 1)
+    name = 'driver' + name
+    im = Image.open(path)
+    im = im.convert('RGBA') if im.mode in ('RGBA', 'LA', 'P') else cut_out(im)
     a = np.asarray(im).astype(np.float32)
     solid = a[..., 3] > 40
     # (The rows nearly touch, so each column finds its own)

@@ -48,6 +48,7 @@ import extraTimeUrl from '../assets/voices/extra_time.mp3';
 import selectDriverUrl from '../assets/voices/select_driver.mp3';
 import nameDanUrl from '../assets/voices/name_dan.mp3';
 import nameEllaUrl from '../assets/voices/name_ella.mp3';
+import nameGeorgeUrl from '../assets/voices/name_george.mp3';
 import danPick1Url from '../assets/voices/dan_pick_1.mp3';
 import danPick2Url from '../assets/voices/dan_pick_2.mp3';
 import danGo1Url from '../assets/voices/dan_go_1.mp3';
@@ -60,6 +61,12 @@ import ellaGo1Url from '../assets/voices/ella_go_1.mp3';
 import ellaGo2Url from '../assets/voices/ella_go_2.mp3';
 import ellaStart1Url from '../assets/voices/ella_start_1.mp3';
 import ellaStart2Url from '../assets/voices/ella_start_2.mp3';
+import georgePick1Url from '../assets/voices/george_pick_1.mp3';
+import georgePick2Url from '../assets/voices/george_pick_2.mp3';
+import georgeGo1Url from '../assets/voices/george_go_1.mp3';
+import georgeGo2Url from '../assets/voices/george_go_2.mp3';
+import georgeStart1Url from '../assets/voices/george_start_1.mp3';
+import georgeStart2Url from '../assets/voices/george_start_2.mp3';
 import engineIdleUrl from '../assets/sfx/engine_idle.mp3';
 import engineMidUrl from '../assets/sfx/engine_mid.mp3';
 import engineHighUrl from '../assets/sfx/engine_high.mp3';
@@ -1375,6 +1382,7 @@ const VOCAL_URLS: Record<VocalCallout, string> = {
   select_driver: selectDriverUrl,
   name_dan: nameDanUrl,
   name_ella: nameEllaUrl,
+  name_george: nameGeorgeUrl,
   dan_pick_1: danPick1Url,
   dan_pick_2: danPick2Url,
   dan_go_1: danGo1Url,
@@ -1387,6 +1395,12 @@ const VOCAL_URLS: Record<VocalCallout, string> = {
   ella_go_2: ellaGo2Url,
   ella_start_1: ellaStart1Url,
   ella_start_2: ellaStart2Url,
+  george_pick_1: georgePick1Url,
+  george_pick_2: georgePick2Url,
+  george_go_1: georgeGo1Url,
+  george_go_2: georgeGo2Url,
+  george_start_1: georgeStart1Url,
+  george_start_2: georgeStart2Url,
 };
 
 const ROUTE_VOCALS: Partial<Record<RouteId, VocalCallout>> = {

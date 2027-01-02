@@ -1,8 +1,9 @@
 import type { GpuContext } from '../engine/pixiContext';
 import danUrl from '../assets/menu/driverDan.webp';
 import ellaUrl from '../assets/menu/driverElla.webp';
+import georgeUrl from '../assets/menu/driverGeorge.webp';
 
-export type DriverId = 'dan' | 'ella';
+export type DriverId = 'dan' | 'ella' | 'george';
 
 export interface Driver {
   id: DriverId;
@@ -19,16 +20,23 @@ export const DRIVERS: readonly Driver[] = [
   {
     id: 'dan',
     name: 'DISCO DAN',
-    facts: [['STYLE', 'SMOOTH AND LOUD'], ['HOME', 'MIAMI STRIP'], ['WEARS', 'LASER SHADES'], ['MOVE', 'THE BIG POINT']],
+    facts: [['STYLE', 'SMOOTH AND LOUD'], ['HOME', 'NORFOLK'], ['WEARS', 'LASER SHADES'], ['MOVE', 'THE BIG POINT']],
     profile: ['NEVER SKIPS A BEAT.', 'THE SHADES STAY ON,', 'EVEN IN THE TUNNELS.'],
     colour: '#54e6ff',
   },
   {
     id: 'ella',
     name: 'ELECTRIC ELLA',
-    facts: [['STYLE', 'FAST AND FEARLESS'], ['HOME', 'NEON CITY'], ['WEARS', 'GOLD SHADES'], ['MOVE', 'THE LAST GAP']],
+    facts: [['STYLE', 'FAST AND FEARLESS'], ['HOME', 'MAYFAIR'], ['WEARS', 'GOLD SHADES'], ['MOVE', 'THE LAST GAP']],
     profile: ['RUNS ON SUNSHINE', 'AND SYNTHS. BLINK AND', 'YOU MISS THE OVERTAKE.'],
     colour: '#ff6fc0',
+  },
+  {
+    id: 'george',
+    name: 'GROOVY GEORGE',
+    facts: [['STYLE', 'ALL GAME, ALL GROOVE'], ['HOME', 'LEEDS'], ['WEARS', 'THE HOME SHIRT'], ['MOVE', 'THE KICK OFF']],
+    profile: ['SPORT ALL DAY, BEATS', 'ALL NIGHT. EVERY RACE', 'IS A CUP FINAL.'],
+    colour: '#ffb02e',
   },
 ];
 
@@ -49,7 +57,7 @@ export const driverSheet = (id: DriverId): HTMLImageElement | null => sheets.get
 /** Fetches the characters' pictures. Without them (a failed download) the game just doesn't show them */
 export async function loadDrivers(): Promise<void> {
   await Promise.all(
-    (Object.entries({ dan: danUrl, ella: ellaUrl }) as Array<[DriverId, string]>).map(async ([id, url]) => {
+    (Object.entries({ dan: danUrl, ella: ellaUrl, george: georgeUrl }) as Array<[DriverId, string]>).map(async ([id, url]) => {
       const img = new Image();
       img.src = url;
       try {
