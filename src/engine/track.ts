@@ -2468,12 +2468,37 @@ export function moveFinishLine(route: Route, index: number): void {
 }
 
 /**
- * Fixes a song course's finish line for the race: moves it to `index` and clears the music
- * pickups beyond it (the road was built, pickups and all, out to the furthest the finish
+ * Straightens and levels the road around a finish line put down in the middle of it: bends and
+ * hills ease out on the way up to the line, and back in once the car's out of sight (see finish.ts).
+ */
+function straightenFinish(route: Route, finish: number): void {
+  const { segments } = route;
+  const ease = (t: number): number => {
+    const c = Math.min(1, Math.max(0, t));
+    return c * c * (3 - 2 * c);
+  };
+  const from = Math.max(1, finish - 110);
+  let y = segments[from].p1.world.y;
+  for (let i = from; i < segments.length; i++) {
+    const seg = segments[i];
+    const keep = Math.max(1 - ease((i - from) / 80), ease((i - finish - 330) / 70));
+    const rise = (seg.p2.world.y - seg.p1.world.y) * keep;
+    seg.p1.world.y = y;
+    y += rise;
+    seg.p2.world.y = y;
+    seg.curve *= keep;
+    if (keep < 0.5) seg.sprites = seg.sprites.filter((s) => s.kind !== 'chevronLeft' && s.kind !== 'chevronRight');
+  }
+}
+
+/**
+ * Fixes a song course's finish line for the race: moves it to `index`, on a straight, and clears
+ * the music pickups beyond it (the road was built, pickups and all, out to the furthest the finish
  * could be).
  */
 export function setParFinish(route: Route, index: number): void {
   moveFinishLine(route, index);
   const finish = route.finishIndex ?? route.segments.length;
+  straightenFinish(route, finish);
   for (let i = finish; i < route.segments.length; i++) route.segments[i].pickups = [];
 }

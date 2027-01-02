@@ -5,6 +5,7 @@ import { renderOptions } from '../menu/options'
 import { renderMusicSelect } from '../menu/musicSelect'
 import { renderConnect } from '../menu/connect'
 import { renderRouteScreen } from '../menu/routeScreen'
+import { renderResults, resultsShut } from '../menu/results'
 import { renderTitleCard } from '../menu/titleCard'
 import { drawMenuRoad } from '../menu/menuScene'
 import {
@@ -39,6 +40,7 @@ import { playerCarPose, type CarPiece } from './carPose'
 import { sampleCrashFrames } from '../assets/heroCarCrashSprite'
 import type {
   GameState,
+  Route,
   RoadSegment,
   RoadsideSpriteKind,
   RouteId,
@@ -73,6 +75,8 @@ import {
   TITLE_CARD_SWAP_AT,
   TITLE_CARD_WARM,
 } from './constants'
+import { LAUNCH_AT, STOP_PAST, cameraBehind, raceOver } from './finish'
+import { type FinishView, drawLaunchInAir, drawLaunchOnRoad } from './finishFx'
 import { IS_APP } from '../app'
 import { COVER_PIXELS } from '../spotify/pixelArt'
 import { getRaceAtmosphere } from './daynight'
@@ -158,6 +162,22 @@ export function renderFrame(
     }
     return
   }
+  if (resultsShut(state)) {
+    ctx.setScreenFx(0, SCREEN_HEIGHT * 0.5, 0)
+    renderResults(ctx, state, track)
+    return
+  }
+  // Everything's drawn from the camera, which at the finish lets the car go on ahead
+  const car = state.position
+  const behind = cameraBehind(track, state)
+  state.position = Math.max(0, car - behind)
+  renderRace(ctx, track, state, sprites, behind)
+  state.position = car
+}
+
+/** The race; the car is `behind` further from the camera than usual */
+function renderRace(ctx: GpuContext, track: Track, state: GameState, sprites: SpriteAtlas, behind: number): void {
+  const carZ = PLAYER_Z + behind
   const route = track.routes[state.routeId]
   const segments = route.segments
   const baseIndex =
@@ -218,7 +238,10 @@ export function renderFrame(
     state.phase === 'racing' && !state.crash && state.perfectBoostAge < 0.8
       ? Math.min(1, state.perfectBoostAge / 0.055) * Math.pow(1 - state.perfectBoostAge / 0.8, 1.55)
       : 0
-  gpu.setScreenFx?.(weather.heat, SCREEN_HEIGHT * 0.5 + horizonShift, state.time, perfectWarp)
+  // (And a kick as the car takes off from the finish)
+  const launched = state.phase === 'finished' && state.finishLaunch !== null ? state.finishAge - LAUNCH_AT : -1
+  const kick = launched >= 0 ? Math.min(1, launched / 0.05) * Math.max(0, 1 - launched / 0.6) ** 1.6 : 0
+  gpu.setScreenFx?.(weather.heat, SCREEN_HEIGHT * 0.5 + horizonShift, state.time, perfectWarp + kick)
   // Subtle OutRun 2 horizon camera roll on deep skids + forward zoom punch on turbo exit
   // Applied to the 3D world only so the arcade HUD stays rock-steady and razor-sharp.
   const roll = state.cameraRoll
@@ -581,32 +604,55 @@ export function renderFrame(
   // Reset per-frame Stage 1 sunbeam pass-through tracker
   frameShaftPass = 0
 
-  // 4. Back-to-Front Roadside Sprites and traffic ahead of the player car
-  for (const { seg, n, isAlt } of entries) {
-    if (n < 1 || seg.p1.camera.z < PLAYER_Z) continue
-    setDistanceFog(ctx, state, seg.p1.camera.z)
-    // Scenery fades in out of the distance instead of popping in at the draw limit
-    sceneryAlpha = smoothstep01((DRAW_DISTANCE - n) / SCENERY_FADE_SEGMENTS)
-    drawSides(ctx, seg, sprites, windowLight)
-    if (seg.bridgeStep !== undefined) renderBridgeCables(ctx, seg, seg.bridgeStep)
-    if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state, coastalPass ? n : -1, atmosphere, n)
-    drawBarrier(ctx, seg, sprites.sides, sceneryAlpha)
-    drawTunnel(ctx, seg, sprites.sides, state.time, Math.min(1, state.beatPulse))
-    sceneryAlpha = 1
-    if (seg.divider) renderForkDivider(ctx, seg, seg.divider, sprites, state)
-    if (seg.checkpoint) renderCheckpointGate(ctx, seg, state, !isAlt, isAlt ? gateColour(altId) : gateColour(kids ? kids[state.forkChoice] : null))
-    if (seg.pickups.length > 0) renderSegmentPickups(ctx, seg, sprites, state)
-    const cars = carsBySeg.get(seg)
-    if (cars && projected.has(seg))
-      renderTraffic(ctx, track, seg, cars, sprites, state)
+  // The pane across a checkpoint, and a gold one across the finish (which bursts as the car hits it)
+  const finishSeg = route.finishIndex !== undefined && state.phase !== 'finished' ? segments[route.finishIndex] : null
+  const renderGate = (seg: RoadSegment, isAlt: boolean): void => {
+    if (seg === finishSeg) renderCheckpointGate(ctx, seg, state, true, FINISH_GLOW)
+    else if (seg.checkpoint) renderCheckpointGate(ctx, seg, state, !isAlt, isAlt ? gateColour(altId) : gateColour(kids ? kids[state.forkChoice] : null))
   }
+
+  // 4. Back-to-Front Roadside Sprites and traffic ahead of the player car
+  const renderScenery = (from: number, to: number): void => {
+    for (const { seg, n, isAlt } of entries) {
+      if (n < 1 || seg.p1.camera.z < from || seg.p1.camera.z >= to) continue
+      setDistanceFog(ctx, state, seg.p1.camera.z)
+      // Scenery fades in out of the distance instead of popping in at the draw limit
+      sceneryAlpha = smoothstep01((DRAW_DISTANCE - n) / SCENERY_FADE_SEGMENTS)
+      drawSides(ctx, seg, sprites, windowLight)
+      if (seg.bridgeStep !== undefined) renderBridgeCables(ctx, seg, seg.bridgeStep)
+      if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state, coastalPass ? n : -1, atmosphere, n)
+      drawBarrier(ctx, seg, sprites.sides, sceneryAlpha)
+      drawTunnel(ctx, seg, sprites.sides, state.time, Math.min(1, state.beatPulse))
+      sceneryAlpha = 1
+      if (seg.divider) renderForkDivider(ctx, seg, seg.divider, sprites, state)
+      renderGate(seg, isAlt)
+      if (seg.pickups.length > 0) renderSegmentPickups(ctx, seg, sprites, state)
+      const cars = carsBySeg.get(seg)
+      if (cars && projected.has(seg))
+        renderTraffic(ctx, track, seg, cars, sprites, state)
+    }
+  }
+  renderScenery(carZ, Infinity)
 
   setDistanceFog(ctx, state, 0)
 
   // 5. Tire Skid Marks, Smoke, Start-Grid Flag Girl, High-Detail 3D-Rotated Car Sprite & Drift Sparks
+  renderStartFlagGirl(ctx, state, segments, camX, camY, horizonShift, 'far')
+  const launch: FinishView | null =
+    launched >= 0
+      ? { camY: camY - playerY, depth: liveCameraDepth, horizon: SCREEN_HEIGHT / 2 + horizonShift, carZ, launchZ: state.finishLaunch! - state.position, since: launched }
+      : null
+  if (launch) drawLaunchOnRoad(ctx, launch)
+  if (behind > 0) {
+    // (The road is straight here, so further off is just smaller, towards the horizon)
+    const far = PLAYER_Z / carZ
+    const horizonY = SCREEN_HEIGHT / 2 + horizonShift
+    ctx.save()
+    ctx.translate((SCREEN_WIDTH / 2) * (1 - far), horizonY * (1 - far))
+    ctx.scale(far, far)
+  }
   renderSkidMarks(ctx, state)
   renderParticles(ctx, state, 'back')
-  renderStartFlagGirl(ctx, state, segments, camX, camY, horizonShift, 'far')
   renderPlayerCar(
     ctx,
     state,
@@ -623,6 +669,12 @@ export function renderFrame(
   renderPickupFlash(ctx, state)
   renderParticles(ctx, state, 'front')
   renderLightStreaks(ctx, state)
+  if (behind > 0) {
+    ctx.restore()
+    renderScenery(PLAYER_Z, carZ)
+    setDistanceFog(ctx, state, 0)
+  }
+  renderFinishFlagGirl(ctx, state, route, segments, camX, camY, horizonShift)
 
   // Very close roadside sprites passing between the car and camera
   for (const { seg, n, isAlt } of entries) {
@@ -638,7 +690,7 @@ export function renderFrame(
     drawBarrier(ctx, seg, sprites.sides, 1)
     drawNearTunnel(ctx, seg, sprites.sides, Math.min(1, state.beatPulse))
     if (seg.divider) renderForkDivider(ctx, seg, seg.divider, sprites, state)
-    if (seg.checkpoint) renderCheckpointGate(ctx, seg, state, !isAlt, isAlt ? gateColour(altId) : gateColour(kids ? kids[state.forkChoice] : null))
+    renderGate(seg, isAlt)
     if (seg.pickups.length > 0) renderSegmentPickups(ctx, seg, sprites, state)
     const cars = carsBySeg.get(seg)
     if (cars) renderTraffic(ctx, track, seg, cars, sprites, state)
@@ -673,14 +725,18 @@ export function renderFrame(
   // Crisp peripheral arcade wind / speed lines radiating from the horizon at high velocity & turbo
   renderSpeedLines(ctx, state, horizonShift, baseSegment.curve)
   drawWindscreen(ctx, route, state.position, state.speed, state.time, sprites.sides)
+  if (launch) drawLaunchInAir(ctx, launch)
   if (useCamFx) ctx.restore()
   gpu.endWorld?.()
 
   // Floating arcade skid callouts (CHAIN X2!, CLOSE CALL!, PERFECT BOOST!)
-  renderDriftCallout(ctx, state)
+  if (state.phase === 'finished') renderFinishMoment(ctx, state)
+  else if (raceOver(state)) renderTimeOverMoment(ctx, state)
+  else renderDriftCallout(ctx, state)
 
   // 6. Retro Arcade HUD (hidden during the title card's hold), minimap, race overlays
-  const hideRaceHud = state.titleCard !== null && state.titleCard.age < TITLE_CARD_REVEAL_AT + 0.14
+  const hideRaceHud =
+    raceOver(state) || (state.titleCard !== null && state.titleCard.age < TITLE_CARD_REVEAL_AT + 0.14)
   if (!hideRaceHud) {
     renderLowTimeWarning(ctx, state)
     const stageNum = track.arcadeCourse ? state.nextCheckpointIdx + 1 : (track.depth[state.routeId] ?? 0) + 1
@@ -698,11 +754,12 @@ export function renderFrame(
     }
   }
   if (!hideRaceHud) {
-    renderRaceOverlay(ctx, state, track)
+    renderRaceOverlay(ctx, state)
   }
   if (state.titleCard) {
     renderTitleCard(ctx, state)
   }
+  renderResults(ctx, state, track)
   if (state.paused) renderPaused(ctx, state, track, baseSegment.zoneName, baseIndex)
 }
 
@@ -750,21 +807,9 @@ function renderStartFlagGirl(
   if (state.phase !== 'countdown' && state.phase !== 'racing') return
   if (!flagGirlImg.complete || flagGirlImg.naturalWidth === 0) return
 
-  const flagGirlZ = PLAYER_Z * 2.15
-  const camZ = flagGirlZ - state.position
+  const camZ = PLAYER_Z * 2.15 - state.position
   if (pass === 'far' && camZ < PLAYER_Z) return
   if (pass === 'near' && (camZ >= PLAYER_Z || camZ <= CAMERA_DEPTH * 220)) return
-  if (camZ > SEGMENT_LENGTH * 90) return
-
-  const scale = CAMERA_DEPTH / camZ
-  const segIdx = Math.min(segments.length - 1, Math.max(0, Math.floor(flagGirlZ / SEGMENT_LENGTH)))
-  const segPct = (flagGirlZ % SEGMENT_LENGTH) / SEGMENT_LENGTH
-  const seg = segments[segIdx]
-  const groundWorldY = seg ? lerp(seg.p1.world.y, seg.p2.world.y, segPct) : 0
-
-  const worldX = FLAG_GIRL_OFFSET * ROAD_HALF_WIDTH
-  const screenX = SCREEN_WIDTH / 2 + scale * (worldX - camX) * (BASE_SCREEN_WIDTH / 2)
-  const screenY = SCREEN_HEIGHT / 2 + horizonShift - scale * (groundWorldY - camY) * (SCREEN_HEIGHT / 2)
 
   // Choose animation frame synced to burnout, 3-2-1 countdown, GO! flag whip, and goodbye wave
   let frame = 0
@@ -777,12 +822,55 @@ function renderStartFlagGirl(
     frame = state.raceTime < 0.28 ? 4 : 5
   }
 
+  // Subtle coastal breeze sway while staging, crisp explosive pose on GO!
+  drawFlagGirl(ctx, segments, PLAYER_Z * 2.15, camZ, FLAG_GIRL_OFFSET, frame, frame <= 3 ? Math.sin(state.time * 4.5) * 1.4 : 0, camX, camY, horizonShift)
+}
+
+/** She flags you home too, from beside the road where the camera stops */
+function renderFinishFlagGirl(
+  ctx: DrawContext,
+  state: GameState,
+  route: Route,
+  segments: readonly RoadSegment[],
+  camX: number,
+  camY: number,
+  horizonShift: number,
+): void {
+  if (route.finishIndex === undefined || !flagGirlImg.complete || flagGirlImg.naturalWidth === 0) return
+  const z = route.finishIndex * SEGMENT_LENGTH + STOP_PAST + 2900
+  const camZ = z - state.position
+  if (camZ <= CAMERA_DEPTH * 220) return
+  const wave = [1, 2, 3, 4, 3, 2]
+  drawFlagGirl(ctx, segments, z, camZ, -0.9, wave[Math.floor(performance.now() / 130) % wave.length], 0, camX, camY, horizonShift)
+}
+
+/** Her, standing at `z` along the road and `offset` across it */
+function drawFlagGirl(
+  ctx: DrawContext,
+  segments: readonly RoadSegment[],
+  z: number,
+  camZ: number,
+  offset: number,
+  frame: number,
+  swaying: number,
+  camX: number,
+  camY: number,
+  horizonShift: number,
+): void {
+  if (camZ > SEGMENT_LENGTH * 90) return
+  const scale = CAMERA_DEPTH / camZ
+  const segIdx = Math.min(segments.length - 1, Math.max(0, Math.floor(z / SEGMENT_LENGTH)))
+  const segPct = (z % SEGMENT_LENGTH) / SEGMENT_LENGTH
+  const seg = segments[segIdx]
+  const groundWorldY = seg ? lerp(seg.p1.world.y, seg.p2.world.y, segPct) : 0
+  const screenX = SCREEN_WIDTH / 2 + scale * (offset * ROAD_HALF_WIDTH - camX) * (BASE_SCREEN_WIDTH / 2)
+  const screenY = SCREEN_HEIGHT / 2 + horizonShift - scale * (groundWorldY - camY) * (SCREEN_HEIGHT / 2)
+
   const destW = FLAG_GIRL_FRAME_W * scale * FLAG_GIRL_WORLD_SCALE
   const destH = FLAG_GIRL_FRAME_H * scale * FLAG_GIRL_WORLD_SCALE
   if (destW < 4 || screenX + destW < 0 || screenX - destW > SCREEN_WIDTH) return
 
-  // Subtle coastal breeze sway while staging, crisp explosive pose on GO!
-  const sway = frame <= 3 ? Math.sin(state.time * 4.5) * 1.4 * scale * FLAG_GIRL_WORLD_SCALE : 0
+  const sway = swaying * scale * FLAG_GIRL_WORLD_SCALE
   const destX = screenX - (FLAG_GIRL_ANCHOR_X / FLAG_GIRL_FRAME_W) * destW
   const destY = screenY - (FLAG_GIRL_FOOT_Y / FLAG_GIRL_FRAME_H) * destH + sway
 
@@ -1246,6 +1334,7 @@ function renderCheckpointGate(ctx: DrawContext, seg: RoadSegment, state: GameSta
 }
 
 type Rgb = readonly [number, number, number]
+const FINISH_GLOW: Rgb = [255, 186, 46]
 /** Violet, or at a fork the colour of the road the pane stands on */
 function gateColour(route: RouteId | null): Rgb {
   if (!route) return [170, 80, 255]
@@ -1325,8 +1414,10 @@ function renderForkDivider(
   ctx.globalCompositeOperation = 'source-over'
 }
 
-/** Just through a checkpoint: seconds since (null once it's all over), and the pane's colour */
+/** Just through a checkpoint or the finish: seconds since (null once it's all over), and the pane's colour */
 function checkpointBurst(track: Track, state: GameState): { age: number; glow: Rgb } | null {
+  // (Time itself has all but stopped at the finish, so it goes by the real clock, eased off a little)
+  if (state.phase === 'finished') return state.finishAge * 0.8 < GATE_WAVE_TIME ? { age: state.finishAge * 0.8, glow: FINISH_GLOW } : null
   if (state.parSplit === null || state.parSplitAge >= GATE_WAVE_TIME || state.crash) return null
   return { age: state.parSplitAge, glow: gateColour(track.arcadeCourse ? null : state.routeId) }
 }
@@ -1379,9 +1470,9 @@ function renderCheckpointWave(ctx: DrawContext, track: Track, state: GameState, 
 /** The pane bursts, part 2, in front of the car: its squares scatter outwards, among streaks of energy */
 function renderCheckpointBurst(ctx: DrawContext, track: Track, state: GameState): void {
   const burst = checkpointBurst(track, state)
-  const t = state.parSplitAge / GATE_BURST_TIME
-  if (!burst || t >= 1) return
-  const { glow } = burst
+  if (!burst || burst.age >= GATE_BURST_TIME) return
+  const { age, glow } = burst
+  const t = age / GATE_BURST_TIME
   const out = t ** 0.65
   const cx = SCREEN_WIDTH / 2
   const cy = SCREEN_HEIGHT - 95
@@ -6155,9 +6246,7 @@ function renderLowTimeWarning(ctx: DrawContext, state: GameState): void {
 
 function renderRaceOverlay(
   ctx: DrawContext,
-  state: GameState,
-  track: Track,
-): void {
+  state: GameState): void {
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
 
@@ -6223,183 +6312,77 @@ function renderRaceOverlay(
     )
     ctx.restore()
   } else if (state.phase === 'timeout') {
-    if (!state.timeoutStopped) {
-      const flash = Math.floor(state.time * 12) % 2 === 0
-      drawArcadeText(
-        ctx,
-        'TIME UP!',
-        SCREEN_WIDTH / 2,
-        SCREEN_HEIGHT / 2 - 96,
-        flash ? 'red' : 'gold',
-        2.8,
-        'center',
-      )
-      drawArcadeText(
-        ctx,
-        'COAST TO THE LINE!',
-        SCREEN_WIDTH / 2,
-        SCREEN_HEIGHT / 2 - 24,
-        'cyan',
-        1.05,
-        'center',
-      )
-    } else {
-      const courseMeta = track.arcadeCourse
-      const stageNum = courseMeta ? state.nextCheckpointIdx + 1 : (track.depth[state.routeId] ?? 0) + 1
-      const stageLabel = courseMeta
-        ? `${courseMeta.name}  ·  STAGE ${stageNum}`
-        : `STAGE ${stageNum}  ·  ${ROUTE_NAMES[state.routeId]}`
-      const pct = Math.round(state.timeoutCompletion * 100)
-      const w = 460
-      const h = 238
-      const x = SCREEN_WIDTH / 2 - w / 2
-      const y = SCREEN_HEIGHT / 2 - h / 2 - 48
-      ctx.fillStyle = 'rgba(10, 6, 22, 0.86)'
-      ctx.fillRect(x, y, w, h)
-      ctx.fillStyle = '#ff2c52'
-      ctx.fillRect(x, y, w, 4)
-      ctx.fillStyle = '#ffe96b'
-      ctx.fillRect(x, y + h - 4, w, 4)
-
-      drawArcadeText(ctx, 'TIME OVER', SCREEN_WIDTH / 2, y + 22, 'red', 2.2, 'center')
-
-      ctx.font = 'bold 18px ui-monospace, Menlo, Consolas, monospace'
-      ctx.fillStyle = courseMeta ? courseMeta.accent : ROUTE_COLOURS[state.routeId]
-      ctx.fillText(stageLabel, SCREEN_WIDTH / 2, y + 84)
-
-      // Course completion meter
-      const barW = 280
-      const barX = Math.round(SCREEN_WIDTH / 2 - barW / 2)
-      drawMiniChromeBar(ctx, barX, y + 104, barW, 13, state.timeoutCompletion, '#ff2c52')
-      drawArcadeText(ctx, `${pct}% COMPLETE`, SCREEN_WIDTH / 2, y + 128, 'gold', 0.82, 'center')
-
-      ctx.font = 'bold 17px ui-monospace, Menlo, Consolas, monospace'
-      ctx.fillStyle = '#f8f3ff'
-      ctx.fillText(
-        `TIME ${formatRaceTime(state.raceTime)}  ·  SCORE ${String(state.score).padStart(6, '0')}`,
-        SCREEN_WIDTH / 2,
-        y + 162,
-      )
-      ctx.font = 'bold 15px ui-monospace, Menlo, Consolas, monospace'
-      ctx.fillStyle = '#2cf6ff'
-      ctx.fillText(
-        `${state.pickupCount} NOTES  ·  ${TIERS[Math.min(state.boostTier, HYPER_TIER)].name}`,
-        SCREEN_WIDTH / 2,
-        y + 188,
-      )
-      ctx.fillStyle = 'rgba(243, 234, 255, 0.78)'
-      ctx.fillText(
-        state.touchControls
-          ? 'TAP RETRY TO GO AGAIN'
-          : courseMeta
-            ? 'ENTER TO RETRY  ·  B / ESC FOR COURSES'
-            : 'ENTER TO RETRY  ·  B / ESC FOR OPTIONS',
-        SCREEN_WIDTH / 2,
-        y + 214,
-      )
-      renderFrameReport(ctx, state, y + h + 10)
-    }
-  } else if (state.phase === 'finished') {
-    const courseMeta = track.arcadeCourse
-    const result = state.parResult
-    const w = 460
-    const h = result ? 258 : 202
-    const x = SCREEN_WIDTH / 2 - w / 2
-    const y = SCREEN_HEIGHT / 2 - h / 2 - 50
-    ctx.fillStyle = 'rgba(10, 6, 22, 0.82)'
-    ctx.fillRect(x, y, w, h)
-    ctx.fillStyle = courseMeta ? courseMeta.accent : '#ff2a85'
-    ctx.fillRect(x, y, w, 4)
-    ctx.fillStyle = '#2cf6ff'
-    ctx.fillRect(x, y + h - 4, w, 4)
-
-    drawArcadeText(ctx, 'FINISH', SCREEN_WIDTH / 2, y + 18, 'gold', 2.0, 'center')
-    if (state.newBestRecord) {
-      const blink = Math.floor(state.time * 8) % 2 === 0
-      drawArcadeText(ctx, 'NEW RECORD!', SCREEN_WIDTH / 2, y + 60, blink ? 'green' : 'gold', 0.78, 'center')
-    }
-    ctx.font = 'bold 30px ui-monospace, Menlo, Consolas, monospace'
-    ctx.fillStyle = '#f8f3ff'
-    ctx.fillText(formatRaceTime(state.raceTime), SCREEN_WIDTH / 2, y + (state.newBestRecord ? 94 : 88))
-    let line = y + 124
-    if (result) {
-      // The gold time and how far under (green) or over (red) it you were
-      ctx.font = 'bold 17px ui-monospace, Menlo, Consolas, monospace'
-      ctx.fillStyle = result.delta <= 0 ? '#5cff9d' : '#ff5a6e'
-      ctx.fillText(`GOLD ${formatRaceTime(result.gold)}   ${formatDelta(result.delta)}`, SCREEN_WIDTH / 2, line)
-      line += 30
-      const medalText = result.medal ? `${result.medal.toUpperCase()} MEDAL` : 'NO MEDAL'
-      const medalPal: HudPalette =
-        result.medal === 'gold' ? 'gold' : result.medal === 'silver' ? 'white' : result.medal === 'bronze' ? 'orange' : 'dim'
-      const bonusText = result.bonus > 0 ? `  +${result.bonus} TIME BONUS` : ''
-      const medalW = measureArcadeText(medalText, 1.1)
-      const bonusW = bonusText ? measureArcadeText(bonusText, 0.8) : 0
-      const left = SCREEN_WIDTH / 2 - (medalW + bonusW) / 2
-      drawArcadeText(ctx, medalText, left, line - 8, medalPal, 1.1, 'left')
-      if (bonusText) drawArcadeText(ctx, bonusText, left + medalW, line - 6, 'green', 0.8, 'left')
-      line += 32
-    }
-    ctx.font = 'bold 17px ui-monospace, Menlo, Consolas, monospace'
-    ctx.fillStyle = '#ffe96b'
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.fillText(
-      `SCORE ${String(state.score).padStart(6, '0')}  ·  ${state.pickupCount} NOTES  ·  ${TIERS[Math.min(state.boostTier, HYPER_TIER)].name}`,
+    const flash = Math.floor(state.time * 12) % 2 === 0
+    drawArcadeText(
+      ctx,
+      'TIME UP!',
       SCREEN_WIDTH / 2,
-      line,
+      SCREEN_HEIGHT / 2 - 96,
+      flash ? 'red' : 'gold',
+      2.8,
+      'center',
     )
-    line += 26
-    ctx.font = 'bold 16px ui-monospace, Menlo, Consolas, monospace'
-    ctx.fillStyle = courseMeta ? courseMeta.accent : ROUTE_COLOURS[state.routeId]
-    ctx.fillText(
-      courseMeta ? `${courseMeta.name} COURSE` : `${ROUTE_NAMES[state.routeId]} ROUTE`,
+    drawArcadeText(
+      ctx,
+      'COAST TO THE LINE!',
       SCREEN_WIDTH / 2,
-      line,
+      SCREEN_HEIGHT / 2 - 24,
+      'cyan',
+      1.05,
+      'center',
     )
-    line += 24
-    ctx.fillStyle = 'rgba(243, 234, 255, 0.72)'
-    ctx.fillText(
-      state.touchControls
-        ? 'TAP RETRY TO RACE AGAIN'
-        : courseMeta
-          ? 'ENTER TO RETRY  ·  B / ESC FOR COURSES'
-          : 'ENTER TO RACE AGAIN',
-      SCREEN_WIDTH / 2,
-      line,
-    )
-    renderFrameReport(ctx, state, y + h + 10)
   }
 
   ctx.textAlign = 'left'
   ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace'
 }
 
-/** Small print under the results: how smoothly the race ran on this device */
-function renderFrameReport(ctx: DrawContext, state: GameState, y: number): void {
-  const r = state.frameReport
-  if (!r) return
-  const colour = (fps: number): string => (fps >= 55 ? '#5cff9d' : fps >= 45 ? '#ffe96b' : '#ff5a6e')
-  const parts: Array<[text: string, colour: string]> = [
-    [`AVERAGE ${Math.round(r.average)} FPS`, colour(r.average)],
-    [`SLOWEST 1% ${Math.round(r.low)}`, colour(r.low)],
-  ]
-  if (r.zone) parts.push([`WORST: ${r.zone.name} ${Math.round(r.zone.fps)}`, colour(r.zone.fps)])
-  parts.push([r.pixels, 'rgba(243, 234, 255, 0.72)'])
-  // (This font can still be read at low resolution)
-  ctx.font = 'bold 14px ui-monospace, Menlo, Consolas, monospace'
-  ctx.textAlign = 'left'
-  ctx.textBaseline = 'middle'
-  const gap = 20
-  const widths = parts.map(([text]) => ctx.measureText(text).width)
-  const total = widths.reduce((a, b) => a + b, 0) + gap * (parts.length - 1)
-  let x = SCREEN_WIDTH / 2 - total / 2
-  ctx.fillStyle = 'rgba(10, 6, 22, 0.82)'
-  ctx.fillRect(x - 12, y, total + 24, 24)
-  parts.forEach(([text, fill], i) => {
-    ctx.fillStyle = fill
-    ctx.fillText(text, x, y + 12)
-    x += widths[i] + gap
-  })
+const CONFETTI = ['#ff2a85', '#2cf6ff', '#ffe96b', '#ffffff', '#b46bff', '#5cff9d']
+
+/** Over the line: a flash, FINISH! and your time slamming in between film bars, and confetti coming down */
+function renderFinishMoment(ctx: DrawContext, state: GameState): void {
+  const age = state.finishAge
+  const bars = 34 * (1 - (1 - clamp(age / 0.3, 0, 1)) ** 3)
+  for (let i = 0; i < 110; i++) {
+    const a = hash01(i * 7.13)
+    const b = hash01(i * 3.71 + 9)
+    const t = age - b * 0.5
+    if (t < 0) continue
+    // Shot out from under the gantry, then fluttering down (and blown aside as the car takes off)
+    const out = 1 - Math.exp(-t * 2.6)
+    const gust = state.finishLaunch === null ? 0 : 1 - Math.exp(-(age - LAUNCH_AT) * 4)
+    const x = SCREEN_WIDTH / 2 + (a - 0.5) * SCREEN_WIDTH * (0.25 + 0.95 * out + 0.7 * gust) + Math.sin(t * 4 + i) * 10
+    const y = SCREEN_HEIGHT * 0.2 - Math.sin(Math.min(1, t * 1.4) * Math.PI) * (30 + 70 * b) + t * t * 70 + t * (50 + a * 70)
+    if (y > SCREEN_HEIGHT) continue
+    const size = 5 + b * 5
+    const turn = Math.cos(t * (7 + a * 8) + i)
+    ctx.fillStyle = CONFETTI[i % CONFETTI.length]
+    ctx.fillRect(x, y, Math.max(1, size * Math.abs(turn)), size * 0.7)
+  }
+  ctx.fillStyle = '#08041a'
+  ctx.fillRect(0, 0, SCREEN_WIDTH, bars)
+  ctx.fillRect(0, SCREEN_HEIGHT - bars, SCREEN_WIDTH, bars)
+  if (age < 0.25) {
+    ctx.fillStyle = `rgba(255, 244, 250, ${(0.3 * (1 - age / 0.25) ** 2).toFixed(3)})`
+    ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+  }
+  const land = clamp((age - 0.08) / 0.2, 0, 1)
+  if (land > 0) drawArcadeText(ctx, 'FINISH!', SCREEN_WIDTH / 2, 74 - 18 * (1 - land), 'gold', 3.2 + 3 * (1 - land) ** 2, 'center')
+  if (age > 0.34) drawArcadeText(ctx, formatRaceTime(state.raceTime), SCREEN_WIDTH / 2, 146, 'white', 1.7, 'center')
+}
+
+/** Rolled to a stop out of time: it goes dark between film bars, TIME OVER slamming in over it */
+function renderTimeOverMoment(ctx: DrawContext, state: GameState): void {
+  const age = state.finishAge
+  const shut = 1 - (1 - clamp(age / 0.3, 0, 1)) ** 3
+  ctx.fillStyle = `rgba(14, 4, 40, ${(0.5 * shut).toFixed(3)})`
+  ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+  ctx.fillStyle = '#08041a'
+  ctx.fillRect(0, 0, SCREEN_WIDTH, 34 * shut)
+  ctx.fillRect(0, SCREEN_HEIGHT - 34 * shut, SCREEN_WIDTH, 34 * shut)
+  const land = clamp((age - 0.08) / 0.2, 0, 1)
+  if (land > 0) drawArcadeText(ctx, 'TIME OVER', SCREEN_WIDTH / 2, 176 - 18 * (1 - land), 'red', 3.2 + 3 * (1 - land) ** 2, 'center')
+  if (age > 0.34) drawArcadeText(ctx, `${Math.floor(state.timeoutCompletion * 100)}% OF THE WAY`, SCREEN_WIDTH / 2, 250, 'white', 1.4, 'center')
 }
 
 /** Seconds a fork split stays up after you pass a junction */

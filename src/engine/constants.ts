@@ -399,8 +399,8 @@ export function introBurnoutPose(
   const smoke = t < 0.94 ? Math.min(1, 0.35 + (1 - t) * 0.95) : 0;
   return { active: true, t, yaw, offsetX, offsetY, scaleMult, squat, braking, smoke };
 }
-/** Results card stays up this long before the demo restarts on its own */
-export const FINISH_HOLD_SECONDS = 6;
+/** The results stay up this long before the demo races again on its own */
+export const FINISH_HOLD_SECONDS = 9;
 
 /** How fast the music-beat pulse fades (per second; ~7 = gone in about a third of a second) */
 export const BEAT_PULSE_DECAY = 7;

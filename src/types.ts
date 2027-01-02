@@ -487,6 +487,24 @@ export interface MusicView {
   hintAge: number;
 }
 
+/** One race, as the results tell it */
+export interface RaceLog {
+  /** Each stage done: its name, how long it took, and how far behind gold's pace you were at its end (- = ahead) */
+  splits: Array<{ name: string; time: number; delta: number | null }>;
+  /** (km/h) */
+  topSpeed: number;
+  perfects: number;
+  closeCalls: number;
+  /** The course's best time before this race */
+  best: number | null;
+  /** How far short of the line you ran out of time (null if you made it) */
+  kmToGo: number | null;
+  /** Going again from the results is this same race, not picking another song */
+  again: boolean;
+  /** What was playing as the race ended */
+  song: { title: string; artist: string; cover: HTMLCanvasElement | null } | null;
+}
+
 export interface GameState {
   /** Route the player is currently on */
   routeId: RouteId;
@@ -669,6 +687,14 @@ export interface GameState {
   touchControls: boolean;
   /** Seconds spent in the current phase */
   phaseTime: number;
+  /** Real seconds since the line (time itself slows down there, see engine/finish.ts), or since stopping out of time */
+  finishAge: number;
+  /** How far along the road the car was as it took off from the line (null until then) */
+  finishLaunch: number | null;
+  /** Seconds since you left the results (null until then) */
+  finishLeave: number | null;
+  /** What happened on the way round, for the results */
+  raceLog: RaceLog;
   /** Race clock (seconds since GO) */
   raceTime: number;
   /** Arcade checkpoint timer mode ('arcade' = jeopardy countdown, 'free' = relaxed no-limit cruise) */
@@ -704,6 +730,7 @@ export interface GameState {
   /** The card shown between the menus and the starting grid (menu/titleCard.ts) */
   titleCard: {
     age: number;
+    /** (Empty: nothing on the shutters, which are only opening) */
     title: string;
     artist: string;
     cover: HTMLCanvasElement | null;

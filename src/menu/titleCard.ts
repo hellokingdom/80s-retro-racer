@@ -8,10 +8,10 @@ import { boxPoints, drawBigSun, drawGlass, drawGlint } from './menuScene';
 import { neonFit, neonText, neonWidth } from './neonType';
 
 const clamp = (v: number): number => Math.max(0, Math.min(1, v));
-const easeOut = (t: number): number => 1 - (1 - clamp(t)) ** 3;
-const easeIn = (t: number): number => clamp(t) ** 3;
+export const easeOut = (t: number): number => 1 - (1 - clamp(t)) ** 3;
+export const easeIn = (t: number): number => clamp(t) ** 3;
 /** Comes in a little too far, then settles */
-const overshoot = (t: number): number => {
+export const overshoot = (t: number): number => {
   const u = clamp(t) - 1;
   return 1 + 2.65 * u ** 3 + 1.65 * u ** 2;
 };
@@ -67,6 +67,79 @@ const chequers = (): HTMLCanvasElement =>
     }
   });
 
+/** The two slanted shutters, each slid `open` of the way off its side (0 = met in the middle) */
+export function drawShutters(ctx: GpuContext, open: number): void {
+  const mid = SCREEN_WIDTH / 2;
+  const away = open * (mid + LEAN + 30);
+  for (const side of [-1, 1]) {
+    const x = mid + side * away;
+    const edge = mid + side * (mid + LEAN + 40) + side * away;
+    ctx.fillStyle = side < 0 ? '#0e0634' : '#150840';
+    ctx.beginPath();
+    ctx.moveTo(x + LEAN, 0);
+    ctx.lineTo(x - LEAN, SCREEN_HEIGHT);
+    ctx.lineTo(edge, SCREEN_HEIGHT);
+    ctx.lineTo(edge, 0);
+    ctx.closePath();
+    ctx.fill();
+    if (away < 1) continue;
+    for (const [width, colour] of [[16, 0.22], [8, 0.5], [3, 1]] as const) {
+      ctx.globalAlpha = colour;
+      ctx.strokeStyle = width === 3 ? '#ffffff' : side < 0 ? '#2cf6ff' : '#ff4fa8';
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(x + LEAN, 0);
+      ctx.lineTo(x - LEAN, SCREEN_HEIGHT);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+
+/** The neon night over the closed shutters (`lit` 0 to 1), its sun `sunIn` of the way up */
+export function drawCardNight(ctx: GpuContext, t: number, lit: number, sunX: number, sunY: number, sunIn: number): void {
+  if (lit <= 0) return;
+  ctx.globalAlpha = lit;
+  const sky = night();
+  ctx.drawImage(sky, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+  if (lit === 1 && sunIn > 0) {
+    drawBigSun(ctx, sunX, sunY + (1 - sunIn) * 220, 158, t);
+    // It sets behind the floor
+    const from = HORIZON / SCREEN_HEIGHT;
+    ctx.drawImage(sky, 0, sky.height * from, sky.width, sky.height * (1 - from), 0, HORIZON, SCREEN_WIDTH, SCREEN_HEIGHT - HORIZON);
+  }
+  ctx.drawImage(floorLines(), 0, HORIZON, SCREEN_WIDTH, SCREEN_HEIGHT - HORIZON);
+  ctx.fillStyle = '#ff4fa8';
+  for (let i = 0; i < 9; i++) {
+    // (Closer together the further off they are, always coming towards you)
+    const near = ((i + ((t * 1.6) % 1)) / 9) ** 2.4;
+    ctx.globalAlpha = lit * (0.25 + 0.5 * near);
+    ctx.fillRect(0, HORIZON + near * (SCREEN_HEIGHT - HORIZON), SCREEN_WIDTH, 1 + near * 1.5);
+  }
+  ctx.globalAlpha = lit;
+  ctx.fillStyle = '#ffd0ea';
+  ctx.fillRect(0, HORIZON - 1, SCREEN_WIDTH, 2);
+  // Streaks of light rushing past
+  for (let i = 0; i < 9; i++) {
+    const long = 130 + (i % 4) * 60;
+    const x = SCREEN_WIDTH - ((t * (520 + (i % 3) * 230) + i * 217) % (SCREEN_WIDTH + long + 120));
+    ctx.globalAlpha = lit * 0.3;
+    ctx.fillStyle = i % 2 ? '#ff4fa8' : '#2cf6ff';
+    ctx.fillRect(x, 24 + i * 37, long, 1.5);
+  }
+  ctx.globalAlpha = 1;
+}
+
+/** A finish line rolling along, between two gold lines */
+export function drawChequers(ctx: GpuContext, t: number, y: number): void {
+  const strip = chequers();
+  const long = CHEQUER * 16;
+  for (let x = -((t * 150) % long); x < SCREEN_WIDTH; x += long) ctx.drawImage(strip, x, y, long, CHEQUER * 2);
+  ctx.fillStyle = '#ffd14a';
+  ctx.fillRect(0, y - 3, SCREEN_WIDTH, 3);
+  ctx.fillRect(0, y + CHEQUER * 2, SCREEN_WIDTH, 6);
+}
+
 interface TitleLines {
   key: string;
   lines: string[];
@@ -113,32 +186,12 @@ export function renderTitleCard(ctx: GpuContext, state: GameState): void {
   const since = age - TITLE_CARD_REVEAL_AT;
   const leaving = since >= 0;
   const t = state.time;
-  const mid = SCREEN_WIDTH / 2;
 
-  // The shutters: from off each side to meeting in the middle
-  const away = (leaving ? easeIn(since / 0.5) : 1 - easeOut(age / 0.34)) * (mid + LEAN + 30);
-  for (const side of [-1, 1]) {
-    const x = mid + side * away;
-    const edge = mid + side * (mid + LEAN + 40) + side * away;
-    ctx.fillStyle = side < 0 ? '#0e0634' : '#150840';
-    ctx.beginPath();
-    ctx.moveTo(x + LEAN, 0);
-    ctx.lineTo(x - LEAN, SCREEN_HEIGHT);
-    ctx.lineTo(edge, SCREEN_HEIGHT);
-    ctx.lineTo(edge, 0);
-    ctx.closePath();
-    ctx.fill();
-    if (away < 1) continue;
-    for (const [width, colour] of [[16, 0.22], [8, 0.5], [3, 1]] as const) {
-      ctx.globalAlpha = colour;
-      ctx.strokeStyle = width === 3 ? '#ffffff' : side < 0 ? '#2cf6ff' : '#ff4fa8';
-      ctx.lineWidth = width;
-      ctx.beginPath();
-      ctx.moveTo(x + LEAN, 0);
-      ctx.lineTo(x - LEAN, SCREEN_HEIGHT);
-      ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
+  drawShutters(ctx, leaving ? easeIn(since / 0.5) : 1 - easeOut(age / 0.34));
+  // Nothing on it: opening after the results
+  if (!card.title) {
+    drawCardNight(ctx, t, leaving ? 1 - clamp(since / 0.14) : 1, 0, 0, 0);
+    return;
   }
 
   const course = card.course ? courseById(card.course) : null;
@@ -146,7 +199,7 @@ export function renderTitleCard(ctx: GpuContext, state: GameState): void {
   const art = view ? VIEW : COVER;
   const gap = 42;
   const room = Math.min(500, SCREEN_WIDTH - art.w - gap - 110);
-  const title = layTitle(card.title || 'BEAT RACER', room);
+  const title = layTitle(card.title, room);
   const by = neonFit(card.artist, 17, 11, room, 'label');
   const chips = [card.song ?? (course ? course.name : 'OPEN ROAD'), `${card.km.toFixed(1)} KM`, card.bpm ? `${Math.round(card.bpm)} BPM` : '']
     .filter(Boolean)
@@ -165,38 +218,7 @@ export function renderTitleCard(ctx: GpuContext, state: GameState): void {
 
   // The night comes up once they've met, and is gone before they part
   const lit = leaving ? 1 - clamp(since / 0.14) : clamp((age - 0.3) / 0.2);
-  if (lit > 0) {
-    ctx.globalAlpha = lit;
-    const sky = night();
-    ctx.drawImage(sky, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
-    const sunIn = easeOut((age - 0.28) / 0.4);
-    if (lit === 1 && sunIn > 0) {
-      drawBigSun(ctx, artX, MIDDLE + (1 - sunIn) * 220, 158, t);
-      // It sets behind the floor
-      const from = HORIZON / SCREEN_HEIGHT;
-      ctx.drawImage(sky, 0, sky.height * from, sky.width, sky.height * (1 - from), 0, HORIZON, SCREEN_WIDTH, SCREEN_HEIGHT - HORIZON);
-    }
-    ctx.drawImage(floorLines(), 0, HORIZON, SCREEN_WIDTH, SCREEN_HEIGHT - HORIZON);
-    ctx.fillStyle = '#ff4fa8';
-    for (let i = 0; i < 9; i++) {
-      // (Closer together the further off they are, always coming towards you)
-      const near = ((i + ((t * 1.6) % 1)) / 9) ** 2.4;
-      ctx.globalAlpha = lit * (0.25 + 0.5 * near);
-      ctx.fillRect(0, HORIZON + near * (SCREEN_HEIGHT - HORIZON), SCREEN_WIDTH, 1 + near * 1.5);
-    }
-    ctx.globalAlpha = lit;
-    ctx.fillStyle = '#ffd0ea';
-    ctx.fillRect(0, HORIZON - 1, SCREEN_WIDTH, 2);
-    // Streaks of light rushing past
-    for (let i = 0; i < 9; i++) {
-      const long = 130 + (i % 4) * 60;
-      const x = SCREEN_WIDTH - ((t * (520 + (i % 3) * 230) + i * 217) % (SCREEN_WIDTH + long + 120));
-      ctx.globalAlpha = lit * 0.3;
-      ctx.fillStyle = i % 2 ? '#ff4fa8' : '#2cf6ff';
-      ctx.fillRect(x, 24 + i * 37, long, 1.5);
-    }
-    ctx.globalAlpha = 1;
-  }
+  drawCardNight(ctx, t, lit, artX, MIDDLE, easeOut((age - 0.28) / 0.4));
 
   // The picture leaves to the left and the words to the right, ahead of the shutters
   const gone = leaving ? easeIn(since / 0.3) : 0;
@@ -257,15 +279,7 @@ export function renderTitleCard(ctx: GpuContext, state: GameState): void {
 
   // A finish line rolling along the bottom
   const rise = leaving ? 1 - easeIn(since / 0.3) : easeOut((age - 0.3) / 0.3);
-  if (rise > 0) {
-    const strip = chequers();
-    const long = CHEQUER * 16;
-    const y = SCREEN_HEIGHT - 30 * rise;
-    for (let x = -((t * 150) % long); x < SCREEN_WIDTH; x += long) ctx.drawImage(strip, x, y, long, CHEQUER * 2);
-    ctx.fillStyle = '#ffd14a';
-    ctx.fillRect(0, y - 3, SCREEN_WIDTH, 3);
-    ctx.fillRect(0, y + CHEQUER * 2, SCREEN_WIDTH, 6);
-  }
+  if (rise > 0) drawChequers(ctx, t, SCREEN_HEIGHT - 30 * rise);
 
   // A light crossing the title, and the flash as the shutters meet
   if (!leaving) {

@@ -416,7 +416,6 @@ body {
 
   .touch-controls[data-mode='drive'] .touch-small[data-in~='drive'],
   .touch-controls[data-mode='pause'] .touch-small[data-in~='pause'],
-  .touch-controls[data-mode='finish'] .touch-small[data-in~='finish'],
   /* The controller cursor is open: all of them, for it to pick from */
   .touch-controls[data-pad-ui] .touch-small {
     display: block;

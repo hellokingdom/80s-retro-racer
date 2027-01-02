@@ -49,6 +49,8 @@ export interface ParResult {
   delta: number;
   medal: Medal | null;
   bonus: number;
+  /** The next medal up, and the time it takes (null with gold) */
+  next: { medal: Medal; time: number } | null;
 }
 
 /** Progress along the whole course (segments from the start of the shared road) */
@@ -132,7 +134,16 @@ export function parResult(track: Track, time: number, par: number, multiplier: n
   const under = Math.max(0, par - time);
   const bonus = Math.round((under * PAR_BONUS_PER_SECOND * multiplier) / 10) * 10;
   const gold = par * goldShare(track);
-  return { gold, delta: time - gold, medal: medalFor(track, time, par), bonus };
+  const medal = medalFor(track, time, par);
+  const next =
+    medal === 'gold'
+      ? null
+      : medal === 'silver'
+        ? { medal: 'gold' as const, time: gold }
+        : medal === 'bronze'
+          ? { medal: 'silver' as const, time: par }
+          : { medal: 'bronze' as const, time: par * (1 + BRONZE_WITHIN) };
+  return { gold, delta: time - gold, medal, bonus, next };
 }
 
 /** "+1.24" / "-0.80", seconds against the time to beat */
@@ -220,14 +231,29 @@ export function stageTime(track: Track, routeId: RouteId, arcadeStageIdx = 0): n
   return Math.max(12, Math.round((stagePar + buffer) * 10) / 10);
 }
 
+/** Segments from the start line to the finish you're heading for */
+function segmentsToFinish(track: Track, state: GameState): number {
+  const finish = headingFor(track, state.routeId, state.forkChoice);
+  const route = track.routes[finish];
+  return Math.max(1, track.offset[finish] + (route.finishIndex ?? route.segments.length) - START_LINE_SEGMENT);
+}
+
 /** 0..1 completion progress toward the finish line the player is currently heading for */
 export function courseCompletionRatio(track: Track, state: GameState): number {
-  const finish = headingFor(track, state.routeId, state.forkChoice);
-  const finishRoute = track.routes[finish];
-  const totalSegs = Math.max(
-    1,
-    track.offset[finish] + (finishRoute.finishIndex ?? finishRoute.segments.length) - START_LINE_SEGMENT,
-  );
-  const doneSegs = Math.max(0, courseProgress(track, state) - START_LINE_SEGMENT);
-  return Math.max(0, Math.min(1, doneSegs / totalSegs));
+  const done = Math.max(0, courseProgress(track, state) - START_LINE_SEGMENT);
+  return Math.min(1, done / segmentsToFinish(track, state));
+}
+
+/** Kilometres left to that finish line (speeds are read as if 158 segments a second is 320 km/h) */
+export function kmToGo(track: Track, state: GameState): number {
+  return ((1 - courseCompletionRatio(track, state)) * segmentsToFinish(track, state) * (320 / 3.6 / 158)) / 1000;
+}
+
+/** How far round (0..1) each stage but the last ends, on the way to that finish line */
+export function stageMarks(track: Track, state: GameState): number[] {
+  const ends = track.arcadeCourse ? track.arcadeCourse.checkpoints : [];
+  if (!track.arcadeCourse) {
+    for (let id = headingFor(track, state.routeId, state.forkChoice); track.parent[id]; id = track.parent[id]!) ends.unshift(track.offset[id]);
+  }
+  return ends.map((end) => (end - START_LINE_SEGMENT) / segmentsToFinish(track, state));
 }

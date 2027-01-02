@@ -584,11 +584,12 @@ export function updateTraffic(state: GameState, track: Track, dt: number): void 
   state.traffic = state.traffic.filter((car) => {
     car.z += car.speed * dt;
     if (!followRoad(track, car)) return false;
+    if (state.phase === 'finished') return true; // the camera has stayed behind, and can still see it
     const gap = progressOf(track, car.route, car.z) - camera;
     if (car.ahead && gap < -PASS_MARGIN * SEGMENT_LENGTH) car.ahead = false;
     else if (!car.ahead && gap > PASS_MARGIN * SEGMENT_LENGTH) car.ahead = true; // it got back in front (you slowed down)
     // The other road stays visible for a while after a fork, so its cars go once you're well down yours
     return gap > -DROP_BEHIND * SEGMENT_LENGTH && (reachable(track, state, car) || state.position <= OTHER_BRANCH_VISIBLE * SEGMENT_LENGTH);
   });
-  fillRoad(state, track, SPAWN_AHEAD);
+  if (state.phase !== 'finished') fillRoad(state, track, SPAWN_AHEAD);
 }

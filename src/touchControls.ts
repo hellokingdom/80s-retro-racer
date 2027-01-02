@@ -2,10 +2,10 @@ import { IS_APP } from './app';
 import type { InputController } from './engine/input';
 
 /**
- * What the touch controls are showing: the driving controls, a few buttons for the pause,
- * finish and music screens, or nothing (menus have their own buttons to tap).
+ * What the touch controls are showing: the driving controls, a few buttons for the pause
+ * screen, or nothing (menus and the results have their own buttons to tap).
  */
-export type TouchMode = '' | 'drive' | 'pause' | 'finish';
+export type TouchMode = '' | 'drive' | 'pause';
 
 /** Thumb this close to the middle of the wheel (share of full lock) goes straight on */
 const STEER_DEAD = 0.12;

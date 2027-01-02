@@ -8,6 +8,7 @@ const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.m
 
 /** How much wider than normal the view wants to be: opens up with speed, and more in a boost */
 function wantedFov(state: GameState): number {
+  if (state.phase === 'finished') return 0; // the camera's stopped
   const speed = clamp(state.speed / MAX_SPEED, 0, 1.25);
   return (
     Math.pow(clamp((speed - 0.32) / 0.68, 0, 1), 1.35) * 0.16 +
