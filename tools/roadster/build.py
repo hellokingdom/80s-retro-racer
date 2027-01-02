@@ -6,7 +6,7 @@ The sheet is 21 cars on green, six to a row, full left to full right. Only the l
 the straight one are used: the passenger changes from car to car in the right turns, so those
 are the left ones mirrored (with the number plate the right way round). The frames are fitted
 to one smooth turn, as the GT's are: see tools/hero-car/shape.py.
-Writes roadsterSheet.webp and roadsterData.ts into src/assets.
+Writes roadsterSheet.webp, the two crash sheets (see crash.py) and roadsterData.ts into src/assets.
 """
 import os
 import sys
@@ -16,6 +16,7 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '../hero-car'))
 from shape import FULL, Turn, redraw, shape  # noqa: E402
+import crash  # noqa: E402
 from slice import COLS, GROUND, H, LAMP_ALPHA, OUT, W, cut_out, find_cars, resize, runs, sharpen  # noqa: E402
 
 LEFTS = 10      # the left turns on the sheet; the straight car comes next
@@ -172,25 +173,28 @@ def main():
     yaws = np.arctan(turns / np.where(turns < 0, -turns[0], turns[-1]) * np.tan(FULL))
     for k in range(mid + 1): print('%5.1f°' % np.degrees(yaws[k]), {a: round(float(b), 1) for a, b in shapes[k].items()})
     assert (np.diff(yaws) > 0).all(), np.degrees(yaws)
-    turn = Turn(yaws, shapes); sheet = Image.new('RGBA', (W * COLS, H * -(-n // COLS))); frames = []
+    turn = Turn(yaws, shapes); sheet = Image.new('RGBA', (W * COLS, H * -(-n // COLS))); frames, sprites = [], []
     for k in range(n):
         q, x0, ground = own[k]
         s, alpha = sharpen(*redraw(*cars[k], q, x0, ground, turn.at(yaws[k]), W, H, GROUND)); m = measure(s, alpha, side[k], turned[k], turn.at(yaws[k]))
         housings = [housing(m, end, side[k], turned[k]) for end in (-1, 1)]; cabin = above_body(s, alpha)
         s = clean(s, alpha, cabin); keep = housings[0] | housings[1] | cabin | top_light(m, side[k], turned[k])   # not for repainting
         v = np.round(alpha * 255).astype(int); v[v == LAMP_ALPHA] = 255; v[keep & (v > 250)] = LAMP_ALPHA
-        sheet.paste(Image.fromarray(np.dstack([np.round(s), v]).astype(np.uint8)), (k % COLS * W, k // COLS * H))
+        sprites.append(Image.fromarray(np.dstack([np.round(s), v]).astype(np.uint8)))
+        sheet.paste(sprites[-1], (k % COLS * W, k // COLS * H))
         P = lambda p: '{ x: %.1f, y: %.1f }' % tuple(p)
         def box(on):
             ys, xs = np.where(on); return '{ x: %d, y: %d, w: %d, h: %d }' % (xs.min(), ys.min(), np.ptp(xs) + 1, np.ptp(ys) + 1)
         frames.append('  { leftTire: %s, rightTire: %s,%s leftLight: %s, rightLight: %s, exhausts: [%s, %s], yaw: %.4f },' % (
             P(m['feet'][0]), P(m['feet'][1]), ' frontTire: %s,' % P(m['front']) if m['front'] else '', box(housings[0]), box(housings[1]), P(m['ex'][0]), P(m['ex'][1]), yaws[k]))
     sheet.save(OUT + 'roadsterSheet.webp', lossless=True, quality=90, method=5)
+    crashes = dict(ROADSTER_ROLL=crash.roll(sprites), ROADSTER_FLIP=crash.flip(f'{HERE}/flip.jpeg', sprites[mid]))
     open(OUT + 'roadsterData.ts', 'w').write('\n'.join([
         '// Written by tools/roadster/build.py: do not edit by hand', "import type { CarAnchors } from './carSprite';", '',
         'export const ROADSTER_ANCHORS: CarAnchors[] = [', *frames, '];', '',
         '/** The smooth turn the frames are fitted to (see tools/hero-car/shape.py): each part as a + b * turn + c * turn^2 */',
-        'export const ROADSTER_TURN = {', *(f'  {k}: [{a:.3f}, {b:.3f}, {c:.3f}],' for k, (a, b, c) in turn.paths.items()), '} as const;', '']))
+        'export const ROADSTER_TURN = {', *(f'  {k}: [{a:.3f}, {b:.3f}, {c:.3f}],' for k, (a, b, c) in turn.paths.items()), '} as const;', '',
+        *(line for name, c in crashes.items() for line in (f'export const {name} = {{', *(f'  {k}: {v},' for k, v in c.items()), '} as const;', ''))]))
 
 
 main()

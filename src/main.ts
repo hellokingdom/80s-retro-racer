@@ -316,8 +316,7 @@ async function bootstrap(): Promise<void> {
   let roadsterLoading: Promise<void> | null = null;
   const fetchRoadster = (): Promise<void> => {
     roadsterLoading ??= loadRoadster().then(
-      // (It has no crash pictures of its own yet, so it borrows the GT's)
-      (car) => void carArt.set('roadster', { ...beatCar, car }),
+      (art) => void carArt.set('roadster', art),
       (error) => {
         console.warn('Could not load the convertible', error);
         roadsterLoading = null; // (so it can be tried again)

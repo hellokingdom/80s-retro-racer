@@ -1,7 +1,11 @@
-import { CAR_CANVAS_WIDTH, LAMP_ALPHA, type CarAnchors, type CarSpriteSet } from './carSprite';
+import { CAR_CANVAS_WIDTH, LAMP_ALPHA, type CarAnchors } from './carSprite';
 import type { CarWheels } from './carWheels';
+import { sliceCrashSheet } from './heroCarCrashSprite';
 import { loadCarSheet } from './heroCarSprite';
-import { ROADSTER_ANCHORS, ROADSTER_TURN } from './roadsterData';
+import type { PlayerCarArt } from './playerCars';
+import { ROADSTER_ANCHORS, ROADSTER_FLIP, ROADSTER_ROLL, ROADSTER_TURN } from './roadsterData';
+import flipUrl from './roadsterFlipSheet.webp';
+import rollUrl from './roadsterRollSheet.webp';
 import sheetUrl from './roadsterSheet.webp';
 
 type Rims = NonNullable<CarWheels['rims'][number]>;
@@ -41,11 +45,15 @@ function litLamp(frame: HTMLCanvasElement, { x, y, w, h }: CarAnchors['leftLight
 }
 
 /** Loads the convertible's sprites */
-export async function loadRoadster(): Promise<CarSpriteSet> {
-  const car = await loadCarSheet(sheetUrl, ROADSTER_ANCHORS, RIMS);
+export async function loadRoadster(): Promise<PlayerCarArt> {
+  const [car, roll, flip] = await Promise.all([
+    loadCarSheet(sheetUrl, ROADSTER_ANCHORS, RIMS),
+    sliceCrashSheet(rollUrl, ROADSTER_ROLL),
+    sliceCrashSheet(flipUrl, ROADSTER_FLIP),
+  ]);
   const litLamps = car.frames.map(([frame], i): [HTMLCanvasElement, HTMLCanvasElement] => [
     litLamp(frame, car.anchors[i].leftLight),
     litLamp(frame, car.anchors[i].rightLight),
   ]);
-  return { ...car, turn: ROADSTER_TURN, litLamps };
+  return { car: { ...car, turn: ROADSTER_TURN, litLamps }, roll, flip };
 }

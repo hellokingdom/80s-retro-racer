@@ -34,3 +34,19 @@ export const ROADSTER_TURN = {
   roof: [0.000, 112.665, -50.312],
   tilt: [0.000, 11.074, -2.374],
 } as const;
+
+export const ROADSTER_ROLL = {
+  height: 312,
+  pivotY: 156,
+  tirePlaneY: 220,
+  frameAnglesDeg: [0, 15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165, 180, 195, 210, 225, 240, 255, 270, 285, 300, 315, 330, 345],
+  frameHeights: [312, 312, 312, 312, 312, 312, 312, 312, 312, 312, 312, 312, 312, 312, 312, 312, 312, 312, 312, 312, 312, 312, 312, 312],
+} as const;
+
+export const ROADSTER_FLIP = {
+  height: 320,
+  pivotY: 160,
+  tirePlaneY: 225,
+  frameAnglesDeg: [0, 20, 48, 78, 94, 118, 140, 163, 190, 226, 262, 284, 312, 338],
+  frameHeights: [130, 141, 170, 217, 233, 202, 156, 148, 167, 214, 233, 233, 218, 173],
+} as const;

@@ -40,7 +40,7 @@ def clean(c):
 
 
 def resize(p, w, h):
-    return np.dstack([np.array(Image.fromarray(p[..., i].astype(np.float32)).resize((max(1, round(w)), max(1, round(h))), Image.BOX)) for i in range(4)])
+    return np.dstack([np.array(Image.fromarray(p[..., i].astype(np.float32)).resize((max(1, round(w)), max(1, round(h))), Image.BOX)) for i in range(p.shape[2])])
 
 
 def taper(p, top, bottom):
@@ -49,7 +49,7 @@ def taper(p, top, bottom):
     for y in range(h):
         f = top + (bottom - top) * y / max(1, h - 1)
         x = np.clip((np.arange(w) - w / 2) / f + w / 2, -1, w)
-        for i in range(4): out[y, :, i] = np.interp(x, np.arange(w), p[y, :, i], left=0, right=0)
+        for i in range(p.shape[2]): out[y, :, i] = np.interp(x, np.arange(w), p[y, :, i], left=0, right=0)
     return out
 
 
@@ -63,7 +63,7 @@ def round_off(p, top=12, bottom=20):
         t, b = max(on[0], round(top * u ** 4)), min(on[-1], h - 1 - round(bottom * u ** 2.4))
         p[:t, x] = 0; p[b + 1:, x] = 0
         if b - t < 12: p[:, x] = 0; continue
-        p[t:t + 2, x] = ink; p[b - 1:b + 1, x] = ink
+        p[t:t + 2, x, :4] = ink; p[b - 1:b + 1, x, :4] = ink
     return p
 
 
