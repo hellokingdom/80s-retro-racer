@@ -2,14 +2,10 @@ import { SCREEN_WIDTH } from '../engine/constants';
 import type { GpuContext } from '../engine/pixiContext';
 import { MAIN_MENU_ITEMS, mainMenuItemRect } from '../menuScreen';
 import type { GameState } from '../types';
+import { LOGO } from './bake';
 import { carFront, menuArt, menuView } from './menuArt';
 import { boxPoints, drawArrow, drawBigSun, drawGlass, drawGlint, drawSoftShadow } from './menuScene';
 import { neonText } from './neonType';
-
-const LOGO_W = 590;
-const LOGO_TOP = 62;
-/** Where the light catches the logo (shares of its size), and when */
-const GLINTS = [[0.046, 0.25, 0], [0.956, 0.33, 1.7], [0.02, 0.88, 3.1]] as const;
 
 const CAR_W = 336;
 
@@ -46,10 +42,10 @@ export function renderMainMenu(ctx: GpuContext, state: GameState): void {
 
   const logo = menuArt()?.logo;
   if (logo) {
-    const h = (LOGO_W * logo.height) / logo.width;
-    const x = cx - LOGO_W / 2;
-    const y = LOGO_TOP + Math.sin(t * 1.4) * 1.5;
-    ctx.drawImage(logo, x, y, LOGO_W, h);
+    const h = (LOGO.w * logo.height) / logo.width;
+    const x = cx - LOGO.w / 2;
+    const y = LOGO.top + Math.sin(t * 1.4) * 1.5;
+    ctx.drawImage(logo, x, y, LOGO.w, h);
     // A band of light sweeping across it, leaning like the letters
     const sweep = 0.09 + (t * 0.38) % 2;
     if (sweep < 0.91) {
@@ -59,16 +55,16 @@ export function renderMainMenu(ctx: GpuContext, state: GameState): void {
         const u = [sweep + lean - half, sweep + lean + half, sweep - lean + half, sweep - lean - half];
         const v = [0, 0, 1, 1];
         ctx.globalAlpha = alpha;
-        ctx.imageQuad(logo, u.flatMap((f, i) => [x + f * LOGO_W, y + v[i] * h]), u.flatMap((f, i) => [f, v[i]]), 1, 1, 1);
+        ctx.imageQuad(logo, u.flatMap((f, i) => [x + f * LOGO.w, y + v[i] * h]), u.flatMap((f, i) => [f, v[i]]), 1, 1, 1);
       }
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
     }
-    for (const [u, v, at] of GLINTS) drawGlint(ctx, x + LOGO_W * u, y + h * v, 74, Math.max(0, Math.sin(t * 1.25 + at)) ** 3);
+    for (const [u, v, at] of LOGO.glints) drawGlint(ctx, x + LOGO.w * u, y + h * v, 74, Math.max(0, Math.sin(t * 1.25 + at)) ** 3);
   } else {
-    neonText(ctx, 'BEAT RACER', cx, LOGO_TOP + 10, 76, 'chrome', 'title', 'center');
+    neonText(ctx, 'BEAT RACER', cx, LOGO.top + 10, 76, 'chrome', 'title', 'center');
   }
-  neonText(ctx, 'DRIVE TO THE BEAT', cx, 186, 19, 'pink', 'label', 'center');
+  neonText(ctx, 'DRIVE TO THE BEAT', cx, LOGO.tagline, 19, 'pink', 'label', 'center');
 
   // The menu
   const first = mainMenuItemRect(0);

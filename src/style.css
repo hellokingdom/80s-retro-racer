@@ -61,7 +61,6 @@ body {
   width: 100%;
   height: 100%;
   background: #0b0418;
-  image-rendering: pixelated;
   pointer-events: none;
   transition: opacity 0.45s;
 }
@@ -287,45 +286,7 @@ body {
   letter-spacing: 0.1em;
 }
 
-/* OPTIONS dashboard (80s Ferrari instrument cluster), shown before music select.
-   Sized in container-width (cqw) units off .crt-bezel so it scales identically on desktop & mobile. */
-.options-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 4;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: auto;
-  overflow: hidden;
-  background: transparent;
-}
-
-.options-overlay[hidden] {
-  display: none;
-}
-
-.options-dash {
-  position: relative;
-  z-index: 1;
-  width: calc(64 * var(--u));
-  aspect-ratio: 320 / 200;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-/* Pixel-art menu windows (pixelUi.ts): drawn at art resolution, scaled up with hard pixels */
-.pixel-window {
-  display: block;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
-  filter: drop-shadow(calc(0.8 * var(--u)) calc(0.8 * var(--u)) 0 rgba(6, 2, 16, 0.7));
-}
-
-/* Invisible buttons over the rows and keys drawn on a pixel window */
+/* Invisible buttons over what the menus draw on the game's canvas */
 .pixel-hit {
   position: absolute;
   padding: 0;

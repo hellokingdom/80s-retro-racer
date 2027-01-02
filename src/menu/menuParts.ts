@@ -1,6 +1,7 @@
 import { HUD_SAFE_LEFT, HUD_SAFE_RIGHT, SCREEN_WIDTH } from '../engine/constants';
 import type { GpuContext } from '../engine/pixiContext';
-import { bake, boxPoints, drawArrow, drawGlass, drawGlint } from './menuScene';
+import { bake } from './bake';
+import { boxPoints, drawArrow, drawGlass, drawGlint } from './menuScene';
 import { neonText, neonWidth } from './neonType';
 
 /** What the select screens share: title, corner tags, side panels and the bar of keys */
@@ -29,20 +30,20 @@ export const barButtons = (): { go: Rect; back: Rect } => ({
   back: { x: SCREEN_WIDTH / 2 + 160, y: BAR.y - 9, w: 122, h: 38 },
 });
 
-/** The chrome title with its plaque, and a tag in each top corner */
-export function drawMenuHeader(ctx: GpuContext, time: number, title: string, plaque: string, count: string): void {
+/** The chrome title with its plaque (`wide` across), and a tag in each top corner */
+export function drawMenuHeader(ctx: GpuContext, time: number, title: string, plaque: string, count: string, tag = 'FREE PLAY', wide = 296): void {
   const cx = SCREEN_WIDTH / 2;
   const { left, right } = menuMargins();
   neonText(ctx, title, cx, 30, 58, 'chrome', 'title', 'center');
   const half = neonWidth(title, 58, 'title') / 2;
   drawGlint(ctx, cx - half + 4, 37, 60, Math.max(0, Math.sin(time * 1.25)) ** 3);
   drawGlint(ctx, cx + half + 8, 37, 60, Math.max(0, Math.sin(time * 1.25 + 2)) ** 3);
-  drawGlass(ctx, 'plaque', cx - 148, 108, 296, 29, [0, 0, 296, 0, 280, 29, 16, 29], { line: CYAN, thick: 1.5, round: 2, glow: 5 });
+  drawGlass(ctx, 'plaque', cx - wide / 2, 108, wide, 29, [0, 0, wide, 0, wide - 16, 29, 16, 29], { line: CYAN, thick: 1.5, round: 2, glow: 5 });
   neonText(ctx, plaque, cx, 115, 15, 'ice', 'label', 'center');
 
   const tagL = left + 138;
   drawGlass(ctx, 'tagL', -20, 20, tagL + 20, 32, [0, 0, tagL + 20, 0, tagL + 6, 32, 0, 32], { line: CYAN, thick: 1.5, round: 2, glow: 5 });
-  neonText(ctx, 'FREE PLAY', left, 28, 16, 'gold', 'label');
+  neonText(ctx, tag, left, 28, 16, 'gold', 'label');
   const tagR = SCREEN_WIDTH - right + 92;
   drawGlass(ctx, 'tagR', SCREEN_WIDTH - tagR, 20, tagR + 20, 32, [0, 0, tagR + 20, 0, tagR + 20, 32, 14, 32], { line: CYAN, thick: 1.5, round: 2, glow: 5 });
   neonText(ctx, count, right, 28, 16, 'gold', 'label', 'right');
@@ -79,14 +80,14 @@ function drawHint(ctx: GpuContext, x: number, y: number, key: string, does: stri
 }
 
 /** The bar along the bottom: what the keys do, or on a touch screen a tip and two proper buttons */
-export function drawMenuBar(ctx: GpuContext, touch: boolean, words: { arrows: string; upDown?: string; tip: string; go: string }): void {
+export function drawMenuBar(ctx: GpuContext, touch: boolean, words: { arrows: string; upDown?: string; tip: string; go: string; back?: string }): void {
   const cx = SCREEN_WIDTH / 2;
   const x = cx - BAR.w / 2;
   const { go, back } = barButtons();
   drawGlass(ctx, touch ? 'barT' : 'bar', x, touch ? BAR.y - 15 : BAR.y, BAR.w, 60, [18, 0, BAR.w - 18, 0, BAR.w, 60, 0, 60], { line: CYAN, thick: 1.5, round: 3, glow: 5 });
   if (touch) {
     neonText(ctx, words.tip, x + 34, BAR.y + 5, 10, 'white');
-    for (const [r, word, ink, line] of [[go, words.go, 'gold', '#ffd14a'], [back, 'BACK', 'ice', '#5fc4dd']] as const) {
+    for (const [r, word, ink, line] of [[go, words.go, 'gold', '#ffd14a'], [back, words.back ?? 'BACK', 'ice', '#5fc4dd']] as const) {
       drawGlass(ctx, `press${ink}`, r.x, r.y + 3, r.w, r.h - 6, boxPoints(r.w, r.h - 6), { line: [line, line], fill: ink === 'gold' ? 'rgba(168, 100, 22, 0.62)' : 'rgba(30, 60, 110, 0.7)', thick: 1.5, round: 5, glow: 5 });
       neonText(ctx, word, r.x + r.w / 2, r.y + r.h / 2 - 7, 14, ink, 'label', 'center');
     }
@@ -98,7 +99,7 @@ export function drawMenuBar(ctx: GpuContext, touch: boolean, words: { arrows: st
   neonText(ctx, words.arrows, cx - 250, y, 10, 'white');
   if (words.upDown) drawHint(ctx, cx - 192, y, 'UP/DOWN', words.upDown);
   drawHint(ctx, go.x + 12, y, 'ENTER', words.go, 'gold');
-  drawHint(ctx, back.x + 6, y, 'ESC', 'BACK');
+  drawHint(ctx, back.x + 6, y, 'ESC', words.back ?? 'BACK');
 }
 
 /** Arrowheads either side of the chosen card, nudging outwards */

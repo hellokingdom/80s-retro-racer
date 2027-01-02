@@ -5,7 +5,8 @@ import type { GpuContext } from '../engine/pixiContext';
 import type { GameState } from '../types';
 import { carFront, menuView } from './menuArt';
 import { PANEL, type Rect, barButtons, drawCardArrows, drawLeftPanel, drawMenuBar, drawMenuHeader, drawRightPanel, fact, menuMargins } from './menuParts';
-import { bake, drawBigSun, drawGlass, drawGlint, drawSoftShadow } from './menuScene';
+import { bake } from './bake';
+import { drawBigSun, drawGlass, drawGlint, drawSoftShadow } from './menuScene';
 import { neonText } from './neonType';
 
 const CARD = { w: 156, h: 84, gap: 46, y: 408 };

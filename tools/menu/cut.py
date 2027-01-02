@@ -103,7 +103,18 @@ def logo(width=1400):
     print('logo', im.size, os.path.getsize(os.path.join(OUT, 'logo.webp')) // 1024, 'KB')
 
 
+def rear(sheet, out):
+    """The car from straight behind, for the loading screen, out of its sprite sheet (so the lamps keep their marked alpha)"""
+    cell, n = (340, 172), 10
+    x, y = n % 6 * cell[0], n // 6 * cell[1]
+    im = Image.open(os.path.join(OUT, '..', sheet + '.webp')).crop((x, y, x + cell[0], y + cell[1]))
+    im.save(os.path.join(OUT, out + '.webp'), lossless=True, quality=100, method=6)
+    print(out, os.path.getsize(os.path.join(OUT, out + '.webp')) // 1024, 'KB')
+
+
 if __name__ == '__main__':
+    rear('heroCarSheet', 'gtRear')
+    rear('roadsterSheet', 'roadsterRear')
     logo()
     car('5e29b4fafe3e142c', 'gtFront')
     car('d61b60dd5752e06a', 'roadsterFront')

@@ -1,4 +1,4 @@
-import { GLYPHS, drawArcadeText, measureArcadeText, type HudPalette } from './engine/arcadeHud';
+import { drawArcadeText, measureArcadeText, type HudPalette } from './engine/arcadeHud';
 import type { DrawContext } from './engine/pixiContext';
 
 /**
@@ -111,18 +111,6 @@ export function drawPanel(g: DrawContext, x: number, y: number, w: number, h: nu
   }
 }
 
-/** A small keycap-style button: ink outline, face, light top edge, dark bottom edge */
-export function drawKey(g: DrawContext, x: number, y: number, w: number, h: number, lit: boolean, px = 1): void {
-  const f = filler(g, px);
-  f(x + 1, y, w - 2, 1, PAL.ink);
-  f(x + 1, y + h - 1, w - 2, 1, PAL.ink);
-  f(x, y + 1, 1, h - 2, PAL.ink);
-  f(x + w - 1, y + 1, 1, h - 2, PAL.ink);
-  f(x + 1, y + 1, w - 2, h - 2, lit ? PAL.pink : PAL.panelHi);
-  f(x + 1, y + 1, w - 2, 1, lit ? PAL.pinkHi : '#45307a');
-  f(x + 1, y + h - 2, w - 2, 1, lit ? PAL.pinkLo : PAL.panelLo);
-}
-
 /** A filled pixel circle (or ring when `inner` > 0), centred on (cx, cy), radius r */
 export function drawDisc(g: DrawContext, cx: number, cy: number, r: number, colour: string, px = 1, inner = 0): void {
   const f = filler(g, px);
@@ -133,15 +121,6 @@ export function drawDisc(g: DrawContext, cx: number, cy: number, r: number, colo
       f(cx - half, cy + dy, half - ih, 1, colour);
       f(cx + ih + 1, cy + dy, half - ih, 1, colour);
     } else f(cx - half, cy + dy, half * 2 + 1, 1, colour);
-  }
-}
-
-/** A filled pixel ellipse centred on (cx, cy) */
-export function drawEllipse(g: DrawContext, cx: number, cy: number, rx: number, ry: number, colour: string, px = 1): void {
-  const f = filler(g, px);
-  for (let dy = -ry; dy <= ry; dy++) {
-    const half = Math.round(rx * Math.sqrt(Math.max(0, 1 - (dy * dy) / (ry * ry + 0.5))));
-    f(cx - half, cy + dy, half * 2 + 1, 1, colour);
   }
 }
 
@@ -275,97 +254,3 @@ export function tinyText(
 
 // --- The BEAT RACER logo ----------------------------------------------------------------
 
-let logoCanvas: HTMLCanvasElement | null = null;
-
-/**
- * BEAT RACER in big italic chrome letters: the arcade font blown up 4x, sheared, with a
- * sky-to-sunset chrome fill split by a white horizon line, a black outline and a deep
- * pink-purple 3D extrusion. Art-pixel canvas, drawn once.
- */
-export function logoArt(): HTMLCanvasElement {
-  if (logoCanvas) return logoCanvas;
-  const text = 'BEAT RACER';
-  const cell = 4;
-  const gh = 9 * cell;
-  const shear = 0.28;
-  const extrude = 5;
-  const pad = 3;
-  let gw = 0;
-  for (const ch of text) gw += ((GLYPHS[ch]?.[0].length ?? 3) + 1) * cell;
-  const W = gw + Math.ceil(gh * shear) + extrude + pad * 2;
-  const H = gh + extrude + pad * 2;
-  const mask = new Uint8Array(W * H);
-  let pen = pad;
-  for (const ch of text) {
-    const glyph = GLYPHS[ch];
-    if (!glyph) continue;
-    for (let gy = 0; gy < 9; gy++) {
-      for (let gx = 0; gx < glyph[gy].length; gx++) {
-        if (glyph[gy][gx] !== 'X') continue;
-        for (let sy = 0; sy < cell; sy++) {
-          const y = gy * cell + sy;
-          const skew = Math.round((gh - y) * shear);
-          for (let sx = 0; sx < cell; sx++) {
-            const x = pen + gx * cell + sx + skew;
-            mask[(pad + y) * W + x] = 1;
-          }
-        }
-      }
-    }
-    pen += (glyph[0].length + 1) * cell;
-  }
-  const canvas = makeCanvas(W, H);
-  const g = canvas.getContext('2d')!;
-  const img = g.createImageData(W, H);
-  const put = (x: number, y: number, rgb: readonly number[]): void => {
-    const i = (y * W + x) * 4;
-    img.data[i] = rgb[0];
-    img.data[i + 1] = rgb[1];
-    img.data[i + 2] = rgb[2];
-    img.data[i + 3] = 255;
-  };
-  const at = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < W && y < H && mask[y * W + x] === 1;
-  // Extrusion first (down-right), dark at the back
-  const extrudeCols = [[42, 8, 58], [74, 14, 92], [110, 20, 120], [150, 26, 128], [190, 34, 130]];
-  for (let k = extrude; k >= 1; k--) {
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < W; x++) if (at(x - k, y - k)) put(x, y, extrudeCols[extrude - k]);
-    }
-  }
-  // Outline: any pixel next to the letters (or the extrusion's back) is black
-  const filled = new Uint8Array(img.data.length / 4);
-  for (let i = 0; i < filled.length; i++) filled[i] = img.data[i * 4 + 3] > 0 || mask[i] ? 1 : 0;
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      if (filled[y * W + x]) continue;
-      let near = false;
-      for (let dy = -1; dy <= 1 && !near; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          const nx = x + dx;
-          const ny = y + dy;
-          if (nx >= 0 && ny >= 0 && nx < W && ny < H && filled[ny * W + nx]) near = true;
-        }
-      }
-      if (near) put(x, y, [11, 4, 24]);
-    }
-  }
-  // Chrome face: pale sky to deep blue, a white horizon, then gold to orange to pink
-  const top = [[232, 252, 255], [168, 238, 255], [96, 206, 255], [52, 150, 232], [34, 96, 200]];
-  const bottom = [[255, 236, 120], [255, 196, 64], [255, 140, 52], [255, 84, 92], [230, 40, 128]];
-  for (let y = 0; y < H; y++) {
-    const t = (y - pad) / (gh - 1);
-    for (let x = 0; x < W; x++) {
-      if (!at(x, y)) continue;
-      let col: number[];
-      if (t < 0.5) col = top[Math.min(4, Math.floor((t / 0.5) * 5))];
-      else if (t < 0.56) col = [255, 255, 255];
-      else col = bottom[Math.min(4, Math.floor(((t - 0.56) / 0.44) * 5))];
-      // Light top-left edge of each stroke
-      if (!at(x, y - 1) || !at(x - 1, y)) col = t < 0.5 ? [255, 255, 255] : [255, 246, 200];
-      put(x, y, col);
-    }
-  }
-  g.putImageData(img, 0, 0);
-  logoCanvas = canvas;
-  return canvas;
-}

@@ -1,4 +1,4 @@
-import { carFrameForYaw } from '../assets/carSprite';
+import { carFrameForYaw, type CarAnchors } from '../assets/carSprite';
 import { ARCADE_COURSES, type ArcadeCourseDef, type ArcadeCourseId, type CourseRecord, arcadeCourseKm } from '../engine/arcadeCourses';
 import { SCREEN_WIDTH, playerCarPlacement } from '../engine/constants';
 import { getCourseMap } from '../engine/minimap';
@@ -7,7 +7,8 @@ import type { GameState, Track } from '../types';
 import { CORNER, STAGE_SECONDS, coursePicture, courseStill, courseTurn } from './courseClips';
 import { menuView } from './menuArt';
 import { PANEL, type Rect, barButtons, drawCardArrows, drawLeftPanel, drawMenuBar, drawMenuHeader, drawRightPanel, drawStars, fact, menuMargins } from './menuParts';
-import { bake, drawGlass, drawGlint, drawSoftShadow } from './menuScene';
+import { bake } from './bake';
+import { drawGlass, drawGlint, drawSoftShadow } from './menuScene';
 import { neonText, neonWidth } from './neonType';
 
 /** What course select shows, kept up to date by courseSelectScreen.ts */
@@ -141,6 +142,26 @@ function courseMapPicture(id: ArcadeCourseId, track: Track): MapPicture {
   return map;
 }
 
+/** The shadow that sits a car on the road: dark between its tyres and darkest right under each, where the sprite says they touch */
+function drawCarShadow(ctx: GpuContext, car: Rect, anchors: CarAnchors, scale: number): void {
+  const at = (tyre: { x: number; y: number }): { x: number; y: number } => ({ x: car.x + tyre.x * scale, y: car.y + tyre.y * scale });
+  const left = at(anchors.leftTire);
+  const right = at(anchors.rightTire);
+  const wide = Math.abs(right.x - left.x);
+  const along = (a: { x: number; y: number }, b: { x: number; y: number }, rx: number, ry: number, alpha: number, down = 0): void => {
+    for (let i = 0; i <= 6; i++) drawSoftShadow(ctx, a.x + ((b.x - a.x) * i) / 6, a.y + ((b.y - a.y) * i) / 6 + down, rx, ry, alpha);
+  };
+  // (Spreading out behind it, as in the race)
+  along(left, right, wide * 0.32, wide * 0.15, 0.3, wide * 0.045);
+  along(left, right, wide * 0.18, wide * 0.085, 0.6, wide * 0.01);
+  const front = anchors.frontTire && at(anchors.frontTire);
+  if (front) {
+    const near = Math.abs(front.x - left.x) < Math.abs(front.x - right.x) ? left : right;
+    along(near, front, wide * 0.16, wide * 0.06, 0.6);
+  }
+  for (const tyre of [left, right]) drawSoftShadow(ctx, tyre.x, tyre.y - 0.5, wide * 0.15, wide * 0.035, 1);
+}
+
 /** COURSE SELECT: film of the chosen course with your car driving it, its facts, its map and a picture of every course */
 export function renderCourseSelect(ctx: GpuContext, state: GameState): void {
   const t = state.time;
@@ -165,13 +186,14 @@ export function renderCourseSelect(ctx: GpuContext, state: GameState): void {
     const set = menuView.rear(menuView.car);
     if (set) {
       const yaw = courseTurn(course.id, film.time);
-      const frame = set.frames[carFrameForYaw(set, yaw)][film.still ? 0 : Math.floor(t * 20) % 2];
+      const turn = carFrameForYaw(set, yaw);
+      const frame = set.frames[turn][film.still ? 0 : Math.floor(t * 20) % 2];
       const k = p.w / 960;
       const place = playerCarPlacement(yaw, 0, frame.width, frame.height);
       const mid = cx + (place.x + place.w / 2 - cx) * k;
-      const foot = p.y + p.h + 3 + (film.still ? 0 : Math.sin(t * 31) * 0.35);
-      drawSoftShadow(ctx, mid, p.y + p.h - 13, place.w * k * 0.5, 8, 0.75);
-      ctx.drawImage(frame, mid - (place.w * k) / 2, foot - place.h * k, place.w * k, place.h * k);
+      const r = { x: mid - (place.w * k) / 2, y: p.y + p.h + 3 - place.h * k, w: place.w * k, h: place.h * k };
+      drawCarShadow(ctx, r, set.anchors[turn], r.w / frame.width);
+      ctx.drawImage(frame, r.x, r.y + (film.still ? 0 : Math.sin(t * 31) * 0.2), r.w, r.h);
     }
     // A flash on each cut, and a brighter one on a new course
     const cut = film.still ? 0 : 0.45 * (1 - (film.time % STAGE_SECONDS) / 0.16);

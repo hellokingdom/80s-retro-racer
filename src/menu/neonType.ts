@@ -1,4 +1,5 @@
 import type { DrawContext } from '../engine/pixiContext';
+import { makeCanvas } from '../pixelUi';
 
 /**
  * The menus' lettering: chunky, chamfered 80s arcade capitals drawn from strokes, so any
@@ -52,7 +53,7 @@ const LETTERS: Record<string, { w?: number; d: string }> = {
   "'": { w: 0, d: '0,-0.2 0,1.1' },
   '!': { w: 0, d: '0,0 0,3.9|0,6 0,5.95' },
   '+': { w: 3, d: '0,3 3,3|1.5,1.5 1.5,4.5' },
-  '%': { w: 4.4, d: '0,6 4.4,0|0,0.4 0,0.9|4.4,5.1 4.4,5.6' },
+  '%': { w: 7, d: '1.8,6 5.2,0|0,0.1 0,1.3|7,4.7 7,5.9' },
   '©': { w: 5, d: '1.2,0 3.8,0 5,1.2 5,4.8 3.8,6 1.2,6 0,4.8 0,1.2 1.2,0 3.8,0|3.4,2.3 2.9,1.9 2.1,1.9 1.6,2.4 1.6,3.6 2.1,4.1 2.9,4.1 3.4,3.7' },
   '·': { w: 0, d: '0,3.1 0,3.05' },
 };
@@ -143,9 +144,7 @@ function build(text: string, size: number, ink: Ink, style: NeonStyle): Piece {
   const deep = Math.round(raise * unit);
   const pad = Math.ceil(rim + edge + 3);
   const lean = slant * height;
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.ceil(width + lean + pad * 2 + deep);
-  canvas.height = Math.ceil(height + pad * 2 + deep + unit * 0.5);
+  const canvas = makeCanvas(Math.ceil(width + lean + pad * 2 + deep), Math.ceil(height + pad * 2 + deep + unit * 0.5));
   const g = canvas.getContext('2d')!;
   g.lineJoin = 'miter';
   g.miterLimit = 2.2;

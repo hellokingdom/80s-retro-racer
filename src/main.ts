@@ -886,7 +886,7 @@ async function bootstrap(): Promise<void> {
   window.addEventListener('pointerdown', (event) => {
     if (
       (event.target as Element | null)?.closest(
-        'button, a, input, .options-overlay, .menu-overlay, .guide',
+        'button, a, input, .menu-overlay, .guide',
       )
     )
       return;
@@ -1168,7 +1168,8 @@ async function bootstrap(): Promise<void> {
         ([
           {
             id: 'fullscreen',
-            label: 'FULL SCREEN (BROWSER)',
+            label: 'FULL SCREEN',
+            about: 'FILL THE WHOLE SCREEN',
             get: () => fullscreenApi.isFullscreen(),
             set: (on) => fullscreenApi.setFullscreen(on),
             disabled: () => !fullscreenApi.supported,
@@ -1176,12 +1177,14 @@ async function bootstrap(): Promise<void> {
           {
             id: 'touchControls',
             label: 'ON SCREEN CONTROLS',
+            about: 'BUTTONS TO DRIVE BY TOUCH',
             get: () => controlsToggle.isShown(),
             set: (on) => controlsToggle.setShown(on),
           },
           {
             id: 'music',
             label: 'SPOTIFY',
+            about: 'RACE TO YOUR OWN SONGS',
             get: () => spotifyEnabled,
             set: (on) => {
               spotifyEnabled = on;
@@ -1205,6 +1208,7 @@ async function bootstrap(): Promise<void> {
           {
             id: 'sfx',
             label: 'SFX',
+            about: 'ENGINE, TYRES AND CRASHES',
             get: () => sfxEnabled,
             set: (on) => {
               sfxEnabled = on;
@@ -1215,6 +1219,7 @@ async function bootstrap(): Promise<void> {
           {
             id: 'audioDelay',
             label: 'AUDIO LAG',
+            about: 'MILLISECONDS YOUR HEADPHONES ARE LATE',
             choices: AUDIO_DELAYS_MS.map(String),
             get: () => audioDelay > 0,
             set: () => {},
@@ -1228,6 +1233,7 @@ async function bootstrap(): Promise<void> {
           {
             id: 'crt',
             label: 'CRT MODE',
+            about: 'GLOW AND SCANLINES OF AN OLD TV',
             get: () => ctx.crtEnabled,
             set: (on) => {
               ctx.setCrt(on);
@@ -1238,6 +1244,7 @@ async function bootstrap(): Promise<void> {
           {
             id: 'arcadePixels',
             label: 'ARCADE PIXELS',
+            about: 'BIG SQUARE PIXELS, AS IN 1986',
             get: () => ctx.arcadePixels,
             set: (on) => {
               ctx.setArcadePixels(on);
@@ -1248,6 +1255,7 @@ async function bootstrap(): Promise<void> {
           {
             id: 'timerMode',
             label: 'CHECKPOINT TIMER',
+            about: 'RACE THE CLOCK, OR JUST DRIVE',
             onLabel: 'ARCADE',
             offLabel: 'FREE RUN',
             get: () => state.timerMode === 'arcade',
@@ -1259,6 +1267,7 @@ async function bootstrap(): Promise<void> {
           {
             id: 'performanceMode',
             label: 'PERFORMANCE MODE',
+            about: 'LESS DETAIL IF THE GAME GETS SLOW',
             get: () => performanceMode,
             set: (on) => {
               performanceMode = on;
@@ -1276,6 +1285,7 @@ async function bootstrap(): Promise<void> {
           {
             id: 'devServer',
             label: 'LOAD GAME FROM',
+            about: 'FOR TESTING: THE MAC OR THIS PHONE',
             onLabel: 'MAC',
             offLabel: 'PHONE',
             get: () => devSwitch?.isOn() ?? false,

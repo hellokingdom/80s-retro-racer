@@ -1,6 +1,5 @@
 import { SCREEN_WIDTH } from '../engine/constants';
-import { ART_PX } from '../pixelUi';
-import { runLoadingScene } from './loadingScene';
+import { runLoadingScene, type LoadingOptions } from './loadingScene';
 import type { LoadingMessage, LoadingReply } from './loadingWorker';
 
 /** Fade from the loading screen to the game */
@@ -23,7 +22,13 @@ export function startLoadingScreen(parent: HTMLElement): {
   const canvas = document.createElement('canvas');
   canvas.className = 'loading-screen';
   parent.appendChild(canvas);
-  const width = (): number => Math.ceil(SCREEN_WIDTH / ART_PX);
+  const rows = (): number => Math.round((canvas.clientHeight || parent.clientHeight) * (window.devicePixelRatio || 1));
+  const options: LoadingOptions = {
+    width: SCREEN_WIDTH,
+    rows: rows(),
+    car: localStorage.getItem('beatRacer.car') === 'roadster' ? 'roadster' : 'beat',
+    paint: localStorage.getItem('beatRacer.carPaint') ?? '',
+  };
 
   let full: () => void = () => {};
   const isFull = new Promise<void>((resolve) => {
@@ -35,7 +40,7 @@ export function startLoadingScreen(parent: HTMLElement): {
     setTimeout(resolve, READY_MS);
   });
   let setProgress: (p: number) => void;
-  let setWidth: (w: number) => void;
+  let setSize: (width: number, rows: number) => void;
   let stop: () => void;
   if ('transferControlToOffscreen' in canvas && typeof Worker !== 'undefined') {
     const worker = new Worker(new URL('./loadingWorker.ts', import.meta.url), { type: 'module' });
@@ -52,19 +57,19 @@ export function startLoadingScreen(parent: HTMLElement): {
     };
     worker.onerror = giveUp;
     const offscreen = canvas.transferControlToOffscreen();
-    send({ type: 'start', canvas: offscreen, width: width() }, [offscreen]);
+    send({ type: 'start', canvas: offscreen, options }, [offscreen]);
     setProgress = (progress) => send({ type: 'target', progress });
-    setWidth = (w) => send({ type: 'width', width: w });
+    setSize = (w, r) => send({ type: 'size', width: w, rows: r });
     stop = () => worker.terminate();
   } else {
-    const loop = runLoadingScene(canvas, width(), full);
+    const loop = runLoadingScene(canvas, options, full);
     ready();
     if (!loop) full();
     setProgress = (progress) => loop?.setTarget(progress);
-    setWidth = (w) => loop?.setWidth(w);
+    setSize = (w, r) => loop?.setSize(w, r);
     stop = () => loop?.stop();
   }
-  const onResize = (): void => setWidth(width());
+  const onResize = (): void => setSize(SCREEN_WIDTH, rows());
   window.addEventListener('resize', onResize);
 
   return {
