@@ -87,7 +87,7 @@ export function installTunnels(route: Route, stages: readonly (readonly [from: n
 /** Does going from one distance along the road to another (world units) take you through a waterfall? */
 export function throughFalls(route: Route, before: number, after: number): boolean {
   if (after <= before || after - before > 20 * SEGMENT_LENGTH) return false;
-  return (tunnels.get(route) ?? []).some((t) => [t.from, t.to].some((i) => before < i * SEGMENT_LENGTH && after >= i * SEGMENT_LENGTH));
+  return (tunnels.get(route) ?? []).some((t) => [t.from, t.to].some((i) => before + MEETS < i * SEGMENT_LENGTH && after + MEETS >= i * SEGMENT_LENGTH));
 }
 
 const corners = [0, 0, 0, 0, 0, 0, 0, 0];
@@ -260,6 +260,7 @@ export function drawCurtain(ctx: DrawContext, seg: RoadSegment, art: SpriteAtlas
   const w = p.screen.w;
   if (!gpu.imageQuad || w < 2) return;
   const s = 0.5 - ((time * FALL) % 1) * 0.5;
+  const near = 0.4 + 0.6 * clamp((p.camera.z - MEETS) / (FADES - MEETS), 0, 1);
   const sheet = (half0: number, half1: number, h0: number, h1: number, alpha: number): void => {
     corners[0] = xOf(p, -half0); corners[1] = yOf(p, h0, seg.clip); corners[2] = xOf(p, -half1); corners[3] = yOf(p, h1, seg.clip);
     corners[4] = xOf(p, half1); corners[5] = corners[3]; corners[6] = xOf(p, half0); corners[7] = corners[1];
@@ -267,7 +268,7 @@ export function drawCurtain(ctx: DrawContext, seg: RoadSegment, art: SpriteAtlas
     const cut = (h1 - h0) / SHEET;
     uvs[0] = uvs[2] = 0.02; uvs[4] = uvs[6] = 0.98;
     uvs[3] = uvs[5] = s; uvs[1] = uvs[7] = s + 0.5 * Math.min(1, cut);
-    ctx.globalAlpha = alpha;
+    ctx.globalAlpha = alpha * near;
     gpu.imageQuad!(art.falls, corners, uvs, 1, 1, 1);
   };
   if (outside) {
@@ -281,19 +282,18 @@ export function drawCurtain(ctx: DrawContext, seg: RoadSegment, art: SpriteAtlas
     const size = w * (0.5 + 0.75 * t);
     const x = xOf(p, -1.45 + (2.9 * k) / 8) + w * 0.12 * Math.sin(time * 2 + k * 2.1);
     const y = Math.min(seg.clip, p.screen.y) - size * (0.3 + 0.35 * t);
-    ctx.globalAlpha = 0.6 * (1 - t);
+    ctx.globalAlpha = 0.6 * (1 - t) * near;
     ctx.drawImage(art.spray, x - size / 2, y - size / 2, size, size);
   }
   ctx.globalAlpha = 1;
 }
-/** The tunnel between the car and the camera: the wall beside you, and a mouth's water as you go through it */
-export function drawNearTunnel(ctx: DrawContext, seg: RoadSegment, art: SpriteAtlas['sides'], time: number, beat: number): void {
+/** The tunnel between the car and the camera: the wall beside you */
+export function drawNearTunnel(ctx: DrawContext, seg: RoadSegment, art: SpriteAtlas['sides'], beat: number): void {
   const place = places.get(seg);
   const gpu = ctx as Partial<GpuContext>;
   if (!place || !gpu.imageQuad || !gpu.fillQuad || !gpu.fillRGBA) return;
   const { tunnel, at, road } = place;
   if (at < LENGTH) drawLining(ctx, gpu as GpuContext, road, tunnel, at, at + 1, art, beat);
-  if (at === 0 || at === LENGTH) drawCurtain(ctx, seg, art, time, false);
 }
 
 // ---------------------------------------------------------------------------- the windscreen
@@ -311,14 +311,18 @@ interface Drop {
   vy: number;
 }
 const DROPS = 64;
-/** How long the sheet of water takes to clear (seconds) */
-const WASH = 0.34;
+/** How long the sheet of water takes to clear, and the time under water: all of it, then easing out by the end (seconds) */
+const WASH = 0.13;
+const UNDER = [0.07, 0.46] as const;
+/** The water's this far ahead of the camera (world units) when the car meets it, and has thinned in front of you by then */
+const MEETS = 840;
+const FADES = 3200;
 const drops: Drop[] = [];
 let washed = Infinity;
 let lastTime = 0;
 let lastPosition = 0;
 
-/** Water thrown over the windscreen as you come through a fall: a sheet of it, then drops that run off in the wind */
+/** Going through a fall: a flash of falling water, a moment under it, then drops on the windscreen that run off in the wind */
 export function drawWindscreen(ctx: DrawContext, route: Route, position: number, speed: number, time: number, art: SpriteAtlas['sides']): void {
   const dt = clamp(time - lastTime, 0, 0.1);
   lastTime = time;
@@ -328,7 +332,7 @@ export function drawWindscreen(ctx: DrawContext, route: Route, position: number,
       const big = Math.random() ** 2.2;
       drops.push({
         x: Math.random() * SCREEN_WIDTH, y: Math.random() * SCREEN_HEIGHT, size: 9 + 46 * big, kind: Math.floor(Math.random() * 4),
-        age: -Math.random() * 0.22, life: 1 + Math.random() * 1.7, hold: 0.25 + Math.random() * 0.9, vx: 0, vy: 0,
+        age: -0.14 - Math.random() * 0.3, life: 1 + Math.random() * 1.7, hold: 0.25 + Math.random() * 0.9, vx: 0, vy: 0,
       });
     }
   }
@@ -346,10 +350,14 @@ export function drawWindscreen(ctx: DrawContext, route: Route, position: number,
     corners[0] = 0; corners[1] = SCREEN_HEIGHT; corners[2] = 0; corners[3] = 0;
     corners[4] = SCREEN_WIDTH; corners[5] = 0; corners[6] = SCREEN_WIDTH; corners[7] = SCREEN_HEIGHT;
     uvs[0] = uvs[2] = 0.06; uvs[4] = uvs[6] = 0.94; uvs[3] = uvs[5] = 0.5 - s; uvs[1] = uvs[7] = 1 - s;
-    ctx.globalAlpha = 0.66 * (1 - t) ** 1.5;
+    ctx.globalAlpha = 0.5 * (1 - t);
     gpu.imageQuad(art.falls, corners, uvs, 1, 1, 1);
-    washed += dt;
   }
+  if (washed < UNDER[1]) {
+    const out = clamp((UNDER[1] - washed) / (UNDER[1] - UNDER[0]), 0, 1);
+    gpu.setUnderwater?.(out * out * (3 - 2 * out), washed);
+  }
+  washed += dt;
   const wind = clamp(speed / 30000, 0, 1.3);
   for (let i = drops.length - 1; i >= 0; i--) {
     const d = drops[i];

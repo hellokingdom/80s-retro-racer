@@ -91,6 +91,8 @@ export interface GpuContext extends DrawContext {
    */
   setScreenFx(shimmer: number, horizonY: number, time: number, boostWarp?: number): void;
   setShockwave(x: number, y: number, radius: number, strength: number, r: number, g: number, b: number): void;
+  /** Sways, blurs and tints the whole picture as if seen from under water, for this frame only: how much (0..1), and for how long it has (seconds) */
+  setUnderwater(amount: number, age: number): void;
   /**
    * Bends the picture behind a chequered pane of light this frame, like looking through glass
    * blocks. The pane is `cols` x `rows` squares between two corners (screen units); nothing
@@ -351,6 +353,7 @@ uniform vec4 uPane;
 uniform vec4 uPaneGrid;
 uniform vec4 uShock;
 uniform vec3 uShockTint;
+uniform vec2 uWater;
 out vec4 finalColor;
 
 // Sharp bilinear: game pixels stay crisp squares, only their edges blend (over about one
@@ -384,6 +387,17 @@ void main(void) {
     float band = smoothstep(-0.03, 0.01, below) * (1.0 - smoothstep(0.02, 0.22, below));
     float wobble = sin(uv.y * 340.0 - uTime * 9.0) * 0.6 + sin(uv.y * 130.0 + uTime * 5.0) * 0.4;
     uv.x += wobble * band * uShimmer * 2.2 / uSrcSize.x;
+  }
+
+  // Under water (going through a waterfall): the whole picture swells and sways
+  vec2 sway = vec2(0.0);
+  if (uWater.x > 0.001) {
+    float t = uWater.y;
+    vec2 w = vec2(uv.x * size16.x, uv.y);
+    sway = vec2(sin(w.y * 9.0 + t * 15.0) + 0.35 * sin(w.y * 19.0 - t * 21.0 + w.x * 7.0),
+                cos(w.x * 8.0 - t * 13.0) + 0.35 * cos(w.x * 16.0 + t * 19.0 + w.y * 9.0)) * uWater.x;
+    // (Drawn a little closer, so the edges don't show)
+    uv = clamp(0.5 + (uv - 0.5) * (1.0 - 0.09 * uWater.x) + sway * vec2(0.014, 0.02), 0.001, 0.999);
   }
 
   // Perfect Boost momentary outer-edge distortion & focus corridor (keeps centre & road 1:1 sharp)
@@ -439,8 +453,20 @@ void main(void) {
   }
 
   // Colour fringing, stronger towards the edges (crisp outer-edge RGB speed split on Perfect Boost)
-  vec2 fringe = (uv - 0.5) * uFringe / uSrcSize.x + boostDir * (boostEdge * 0.004) + paneFringe;
+  vec2 fringe = (uv - 0.5) * uFringe / uSrcSize.x + boostDir * (boostEdge * 0.004) + paneFringe + sway * 0.0012;
   vec3 col = vec3(scene(uv + fringe).r, scene(uv).g, scene(uv - fringe).b);
+  if (uWater.x > 0.001) {
+    // Out of focus, teal, and with light playing over it in a net of bright lines
+    vec2 blur = vec2(0.0016, 0.0028) * uWater.x;
+    vec3 soft = (scene(uv + blur) + scene(uv - blur) + scene(uv + blur * vec2(1.0, -1.0)) + scene(uv - blur * vec2(1.0, -1.0))) * 0.25;
+    soft = soft * 0.5 + (scene(uv + vec2(blur.x * 2.2, 0.0)) + scene(uv - vec2(blur.x * 2.2, 0.0)) + scene(uv + vec2(0.0, blur.y * 2.2)) + scene(uv - vec2(0.0, blur.y * 2.2))) * 0.125;
+    col = mix(col, soft, 0.8 * uWater.x);
+    float lit = dot(col, vec3(0.299, 0.587, 0.114));
+    col = mix(col, vec3(0.02, 0.13, 0.19) + lit * vec3(0.42, 0.9, 1.0), 0.45 * uWater.x);
+    vec2 w = vec2(uv.x * size16.x, uv.y);
+    float net = abs(sin(w.x * 15.0 + sway.y * 1.6 + uWater.y * 9.0) + sin(w.y * 19.0 + w.x * 6.0 + sway.x * 1.6 - uWater.y * 11.0));
+    col += vec3(0.5, 0.85, 0.9) * pow(max(0.0, 1.0 - net * 1.1), 2.0) * 0.16 * uWater.x;
+  }
 
   if (uVignette > 0.0) {
     // From here the light is added up as light (squared), not as screen values, so bright
@@ -666,6 +692,7 @@ class CrtPass {
     uPaneGrid: { value: new Float32Array(4), type: 'vec4<f32>' },
     uShock: { value: new Float32Array(4), type: 'vec4<f32>' },
     uShockTint: { value: new Float32Array(3), type: 'vec3<f32>' },
+    uWater: { value: new Float32Array(2), type: 'vec2<f32>' },
   });
   private readonly shader: Shader;
 
@@ -702,6 +729,7 @@ class CrtPass {
     u.uPaneGrid.set(pane.grid);
     u.uShock.set(fx.shock);
     u.uShockTint.set(fx.shockTint);
+    u.uWater.set(fx.water);
     u.uShimmer = fx.shimmer;
     u.uHorizon = fx.horizon;
     u.uTime = fx.time % 1000;
@@ -740,9 +768,11 @@ interface ScreenFx {
   /** Shockwave: centre (0..1 of the screen), radius (screen heights), strength; and its colour */
   shock: Float32Array;
   shockTint: Float32Array;
+  /** Under water: how much (0..1), and for how long (seconds) */
+  water: Float32Array;
 }
 
-const noFx = (): ScreenFx => ({ shimmer: 0, horizon: 0.5, time: 0, boostWarp: 0, shock: new Float32Array(4), shockTint: new Float32Array(3) });
+const noFx = (): ScreenFx => ({ shimmer: 0, horizon: 0.5, time: 0, boostWarp: 0, shock: new Float32Array(4), shockTint: new Float32Array(3), water: new Float32Array(2) });
 /** Screen effects all off */
 const NO_FX = noFx();
 
@@ -1381,6 +1411,10 @@ export class PixiContext implements GpuContext {
   setShockwave(x: number, y: number, radius: number, strength: number, r: number, g: number, b: number): void {
     this.screenFx.shock.set([x / SCREEN_WIDTH, y / SCREEN_HEIGHT, radius / SCREEN_HEIGHT, strength]);
     this.screenFx.shockTint.set([r / 255, g / 255, b / 255]);
+  }
+
+  setUnderwater(amount: number, age: number): void {
+    this.screenFx.water.set([Math.min(1, Math.max(0, amount)), age]);
   }
 
   private readonly screenFx = noFx();
@@ -2217,7 +2251,7 @@ export class PixiContext implements GpuContext {
   }
 
   private get hasScreenFx(): boolean {
-    return this.screenFx.shimmer > 0 || this.screenFx.boostWarp > 0.001 || this.screenFx.shock[3] > 0.001 || this.pane.grid[3] > 0;
+    return this.screenFx.shimmer > 0 || this.screenFx.boostWarp > 0.001 || this.screenFx.shock[3] > 0.001 || this.screenFx.water[0] > 0.001 || this.pane.grid[3] > 0;
   }
 
   // --- Frames ----------------------------------------------------------------------------
@@ -2313,6 +2347,7 @@ export class PixiContext implements GpuContext {
     }
     this.pane.grid[3] = 0;
     this.screenFx.shock[3] = 0;
+    this.screenFx.water[0] = 0;
     this.graphicsUsed = 0;
     this.batchesUsed = 0;
     this.batchesSent = 0;

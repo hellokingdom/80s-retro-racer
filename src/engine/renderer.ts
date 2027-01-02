@@ -628,7 +628,7 @@ export function renderFrame(
     if (seg.bridgeStep !== undefined) renderBridgeCables(ctx, seg, seg.bridgeStep)
     if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state, coastalPass ? n : -1, atmosphere, n)
     drawBarrier(ctx, seg, sprites.sides, 1)
-    drawNearTunnel(ctx, seg, sprites.sides, state.time, Math.min(1, state.beatPulse))
+    drawNearTunnel(ctx, seg, sprites.sides, Math.min(1, state.beatPulse))
     if (seg.divider) renderForkDivider(ctx, seg, seg.divider, sprites, state)
     if (seg.checkpoint) renderCheckpointGate(ctx, seg, state, !isAlt, isAlt ? gateColour(altId) : gateColour(kids ? kids[state.forkChoice] : null))
     if (seg.pickups.length > 0) renderSegmentPickups(ctx, seg, sprites, state)
