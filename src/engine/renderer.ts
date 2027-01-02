@@ -8,7 +8,7 @@ import {
 } from './arcadeHud'
 import { drawFarTrack, FAR_DISTANCE } from './farView'
 import { drawSea, SEA_DEEP, setSeaFrame } from './sea'
-import { drawBarrier, drawDropFace, drawLedge, drawRim, drawValley, hasValley, slopeDepth } from './valley'
+import { drawBarrier, drawDropFace, drawLedge, drawRim, drawValley, hasValley, CLIFF_HAZE, PEAKS_TURN, slopeDepth, tintMist } from './valley'
 import { drawSides, setViewEnd, sidePropY } from './sideTerrain'
 import { drawCoastSprite, coastInView, coastPropY, drawCoastGround, recordCoastHorizon } from './coastTerrain'
 import { BRIDGE_LENGTH, BRIDGE_SCALE, GATE_KINDS, LANDMARK_KINDS } from './routeLandmarks'
@@ -199,6 +199,10 @@ export function renderFrame(
   hazeNear = lerp(lerp(HAZE_NEAR, RAIN_HAZE_NEAR, weather.wet), SNOW_HAZE_NEAR, weather.snow)
   for (let i = 0; i < 3; i++) {
     hazeRgb[i] = lerp(lerp(hazeRgb[i], OVERCAST_LOW[i], weather.wet), SNOW_HAZE_RGB[i], weather.snow)
+  }
+  if (hasValley(baseSegment)) {
+    hazeMax = CLIFF_HAZE
+    tintMist(hazeRgb)
   }
   const gpu = ctx as Partial<GpuContext>
   const perfectWarp =
@@ -398,7 +402,7 @@ export function renderFrame(
     )
     if (valley) {
       drawValley(ctx, sprites.sides, {
-        camY, depth: liveCameraDepth, pitch: effectivePitch, turned: state.mountainOffset,
+        camY, depth: liveCameraDepth, pitch: effectivePitch, turned: state.mountainOffset * PEAKS_TURN,
         position: state.position, across: camX, horizon: SCREEN_HEIGHT * 0.5 + horizonShift, haze: hazeRgb,
       })
     }
@@ -4468,7 +4472,7 @@ function renderBackdrop(
   const drawMountains = (set: BackdropSet): void => {
     const water = SEA_VISTAS[set.id]
     const below = water ? water * mtnFx.stretch : 8
-    drawWrappedLayer(ctx, set.mountains, state.mountainOffset, horizonY + below, mtnFx)
+    drawWrappedLayer(ctx, set.mountains, state.mountainOffset * (set.id === 'cliffs' ? PEAKS_TURN : 1), horizonY + below, mtnFx)
   }
   const drawHills = (set: BackdropSet): void => {
     if (!SEA_VISTAS[set.id]) drawWrappedLayer(ctx, set.hills, state.hillOffset, horizonY + 12, hillFx)

@@ -105,6 +105,13 @@ export function slopeDepth(seg: RoadSegment, offset: number): number {
   return ((away - ledge.near[offset < 0 ? 0 : 1]) * FACE_DOWN[1]) / FACE_OUT[1] + 150;
 }
 
+/** Turns the haze colour (in place) into the valley's blue mist */
+export function tintMist(rgb: [number, number, number]): void {
+  for (let i = 0; i < 3; i++) rgb[i] *= lerp(1, HAZE_BLUE[i] / 255, 0.55);
+}
+/** How thick haze gets on the far road and walls of a cliff road: as much as the valley they stand over */
+export const CLIFF_HAZE = 0.78;
+
 export const hasValley = (seg: RoadSegment): boolean => ledges.has(seg);
 /** Is there a barrier on this side (-1 left, 1 right) of the road here? */
 export const barrierAt = (seg: RoadSegment, side: number): boolean => (ledges.get(seg)?.near[side < 0 ? 0 : 1] ?? Infinity) < BARRIER_EDGE;
@@ -115,22 +122,22 @@ export const barrierAt = (seg: RoadSegment, side: number): boolean => (ledges.ge
 const TILE = 160000;
 const FLOOR = -24000;
 const RELIEF = 7000;
-/** Its hills stand taller the further off they are (between these distances), so they roll up over the horizon */
-const ROLL = 84000;
-const ROLL_FROM = [130000, 500000] as const;
 /** The ground's split into squares this big, and split again (up to three times) nearer to you */
 const CELL = TILE / 4;
 const SPLIT = [240000, 95000, 36000] as const;
-const REACH = 560000;
-/** How quickly haze builds up over the valley, and how thick it gets */
-const HAZE = 420000;
-const HAZE_MOST = 0.62;
-/** The haze is the sky's colour at the horizon, this far towards blue */
+const REACH = 400000;
+/** Haze over the valley: how thick it is right below you and far off (0..1), and how quickly it builds up between */
+const HAZE_LEAST = 0.28;
+const HAZE_MOST = 1;
+const HAZE = 85000;
+/** A bank of mist lies along the horizon, this far above it and below (pixels), hiding the feet of the peaks */
+const MIST = [52, 46] as const;
+/** The haze is the sky's colour at the horizon, tinted towards this blue */
 const HAZE_BLUE = [120, 176, 214] as const;
 /** Towns: where they are in the picture (see paint.py), and how wide (world units) */
 const TOWNS = [205 / 1024, 545 / 1024, 845 / 1024] as const;
 const TOWN_WIDE = 21000;
-const TOWN_REACH = 420000;
+const TOWN_REACH = 260000;
 const TAU = Math.PI * 2;
 const river = (v: number): number => 0.5 + 0.12 * Math.sin(TAU * v) + 0.045 * Math.sin(2 * TAU * v + 1);
 
@@ -147,6 +154,12 @@ for (let j = 0; j < GRID; j++) {
     heights[j * GRID + i] = clamp(0.62 * rise + (0.06 + 0.34 * rise) * (0.5 + 0.5 * Math.sin(TAU * (3 * u + v)) * Math.sin(TAU * (2 * v - u) + 1)), 0, 1);
   }
 }
+
+/**
+ * How much the peaks over the valley swing round in bends, as a share of other backdrops' mountains:
+ * with nothing in front of them but the valley, which turns with them, the full amount is dizzying
+ */
+export const PEAKS_TURN = 0.35;
 
 export interface ValleyView {
   /** Camera: height, and how much the picture tips (see projectPoint) */
@@ -191,8 +204,8 @@ export function drawValley(ctx: DrawContext, art: SpriteAtlas['sides'], view: Va
   const midY = SCREEN_HEIGHT / 2;
   const fx = (view.depth * midY * 16) / 9;
   const fy = view.depth * midY;
-  const [r, g, b] = view.haze.map((c, i) => c * lerp(1, HAZE_BLUE[i] / 255, 0.55));
-  const haze = (z: number): void => gpu.setFog!(r, g, b, HAZE_MOST * (1 - Math.exp(-z / HAZE)));
+  const [r, g, b] = view.haze;
+  const haze = (z: number): void => gpu.setFog!(r, g, b, lerp(HAZE_MOST, HAZE_LEAST, Math.exp(-z / HAZE)));
 
   // Under it all, the haze the far side fades into
   haze(REACH);
@@ -200,14 +213,10 @@ export function drawValley(ctx: DrawContext, art: SpriteAtlas['sides'], view: Va
   ctx.fillStyle = '#6f9a5c';
   ctx.fillRect(0, Math.floor(view.horizon), SCREEN_WIDTH, SCREEN_HEIGHT - Math.floor(view.horizon));
 
-  const rolled = (z: number): number => {
-    const t = clamp((z - ROLL_FROM[0]) / (ROLL_FROM[1] - ROLL_FROM[0]), 0, 1);
-    return t * t;
-  };
   /** Distance ahead of a point on the ground */
   const ahead = (x: number, z: number): number => (x - camX) * sin + (z - camZ) * cos;
   const sideways = (x: number, z: number): number => (x - camX) * cos - (z - camZ) * sin;
-  const rowAt = (z: number, h: number): number => midY - (fy / z) * (FLOOR + h * (RELIEF + ROLL * rolled(z)) - view.camY - z * view.pitch);
+  const rowAt = (z: number, h: number): number => midY - (fy / z) * (FLOOR + h * RELIEF - view.camY - z * view.pitch);
   // Squares are drawn far to near along both axes
   const cell = (x: number, z: number, size: number, level: number): void => {
     const half = size / 2;
@@ -284,6 +293,18 @@ export function drawValley(ctx: DrawContext, art: SpriteAtlas['sides'], view: Va
     ctx.drawImage(art.village, kind * 256, 0, 256, 160, sx - w / 2, sy - (w * 160) / 256, w, (w * 160) / 256);
   }
   ctx.globalAlpha = 1;
+
+  gpu.setFog(0, 0, 0, 0);
+  const top = view.horizon - MIST[0];
+  const tall = MIST[0] + MIST[1];
+  const mist = ctx.createLinearGradient(0, top, 0, top + tall);
+  const colour = `${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}`;
+  mist.addColorStop(0, `rgba(${colour}, 0)`);
+  mist.addColorStop((MIST[0] - 14) / tall, `rgba(${colour}, 0.7)`);
+  mist.addColorStop(MIST[0] / tall, `rgba(${colour}, 1)`);
+  mist.addColorStop(1, `rgba(${colour}, 0)`);
+  ctx.fillStyle = mist;
+  ctx.fillRect(0, top, SCREEN_WIDTH, tall);
   return true;
 }
 
