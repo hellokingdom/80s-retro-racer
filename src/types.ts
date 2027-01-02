@@ -576,6 +576,14 @@ export interface GameState {
   /** The frame before that, and when it changed (state.time) */
   carFrameLast: number;
   carFrameAt: number;
+  /** How far the player's rear and front wheels have turned (radians) */
+  wheelTurn: [rear: number, front: number];
+  /** How fast they're turning (radians a second) */
+  wheelRate: [rear: number, front: number];
+  /** How long they've been braked hard (seconds) */
+  wheelBrakeTime: number;
+  /** Time between drawn frames, smoothed (seconds) */
+  frameTime: number;
   /** Drift charge (0..1) that grants an exit boost when released */
   driftCharge: number;
   /** Remaining post-drift mini-turbo boost duration in seconds */

@@ -1,3 +1,4 @@
+import type { CarWheels } from './carWheels';
 export interface CarAnchors {
   /** Relative to the car sprite's top-left corner */
   leftTire: { x: number; y: number };
@@ -29,6 +30,8 @@ export interface CarSpriteSet {
   anchors: CarAnchors[];
   /** Lets the player's car glide between frames (see playerCarPose) */
   turn?: CarTurn;
+  /** Lets the player's car's wheels roll smoothly (without them, the two wheel frames swap) */
+  wheels?: CarWheels;
   /** Traffic only: pre-baked pixel-exact feathered contact shadow per yaw frame */
   shadows?: HTMLCanvasElement[];
   /** Player only: per-yaw glass and fender masks, pink and cyan stacked vertically. */

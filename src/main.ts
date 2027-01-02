@@ -150,6 +150,7 @@ import { FrameStats } from './engine/frameStats';
 import { InputController } from './engine/input';
 import { clamp } from './engine/projection';
 import { playerCarPose } from './engine/carPose';
+import { updateWheels, wheelsBiting } from './engine/wheels';
 import { updateCameraFov } from './engine/cameraFov';
 import { FramePacer } from './engine/framePacer';
 import { renderFrame } from './engine/renderer';
@@ -444,6 +445,10 @@ async function bootstrap(): Promise<void> {
     carFrame: 0,
     carFrameLast: 0,
     carFrameAt: -1,
+    wheelTurn: [0, 0],
+    wheelRate: [0, 0],
+    wheelBrakeTime: 0,
+    frameTime: FIXED_DT,
     driftCharge: 0,
     boostTimer: 0,
     boostDuration: 0,
@@ -1669,6 +1674,7 @@ async function bootstrap(): Promise<void> {
     const rawDt = Math.min(0.1, (now - lastTimestamp) / 1000);
     lastTimestamp = now;
     accumulator += pacer.steady(rawDt);
+    state.frameTime += (Math.min(0.05, rawDt) - state.frameTime) * 0.1;
 
     fpsFrameCount += 1;
     const fpsElapsed = now - fpsLastSample;
@@ -3102,7 +3108,7 @@ function stepSimulation(
   updateScore(state, dt);
 
   // --- 8. Update Drift Smoke, Sparks, Off-Road Dust & Skid Marks ---
-  updateDriftEffects(state, sprites, dt, offRoad, activeSpeedFactor, currentSegment.curve);
+  updateDriftEffects(state, sprites, dt, offRoad, activeSpeedFactor, currentSegment.curve, throttle);
 }
 
 /** Sparks and smoke where the car hit: a big burst for a crash, a few sparks for a bump. */
@@ -3289,11 +3295,13 @@ function updateDriftEffects(
   offRoad: boolean,
   speedRatio: number,
   roadCurve: number,
+  throttle: number,
 ): void {
   const { anchors } = playerCarPose(state, sprites.car);
   const basePlace = playerCarPlacement(state.visualYaw, state.driftDepth, CAR_CANVAS_WIDTH, CAR_CANVAS_HEIGHT);
   const gridHold = Boolean(state.startScreen) || (state.titleCard !== null && state.titleCard.age < TITLE_CARD_REVEAL_AT);
   const burnout = introBurnoutPose(state.phase, state.phaseTime, gridHold);
+  updateWheels(state, throttle, burnout.active, dt);
   const scaleX = basePlace.scaleX * burnout.scaleMult;
   const scaleY = basePlace.scaleY * burnout.scaleMult;
   const placeW = CAR_CANVAS_WIDTH * scaleX;
@@ -3428,6 +3436,26 @@ function updateDriftEffects(
           front: true,
         });
       }
+    }
+  }
+
+  // Hard braking: a puff and a short dark streak as the tyres bite
+  if (!offRoad && wheelsBiting(state)) {
+    state.skidMarks.push({ x1: leftWheelX, y1: leftWheelY, x2: rightWheelX, y2: rightWheelY, alpha: 0.4 });
+    for (const [wx, wy] of [[leftWheelX, leftWheelY], [rightWheelX, rightWheelY]]) {
+      if (Math.random() > 0.45) continue;
+      state.particles.push({
+        x: wx + (Math.random() - 0.5) * 14,
+        y: wy + 2,
+        vx: (Math.random() - 0.5) * 40,
+        vy: 14 + Math.random() * 22,
+        size: 8 + Math.random() * 6,
+        life: 0,
+        maxLife: 0.3 + Math.random() * 0.2,
+        kind: 'smoke',
+        color: '#dcd8e8',
+        front: true,
+      });
     }
   }
 

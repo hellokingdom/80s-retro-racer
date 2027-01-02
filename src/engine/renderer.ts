@@ -40,6 +40,8 @@ import {
 } from '../pixelUi'
 import { backdropForZoneName, SEA_VISTAS, type BackdropId, type BackdropSet } from '../assets/backdrops'
 import { CAR_CANVAS_HEIGHT, CAR_CANVAS_WIDTH, PLAYER_MAX_YAW_RAD, carFrameForYaw } from '../assets/carSprite'
+import { TREAD_HEIGHT, TREAD_STEPS, type CarWheels } from '../assets/carWheels'
+import { wheelBlur } from './wheels'
 import { playerCarPose, type CarPiece } from './carPose'
 import { sampleCrashFrames } from '../assets/heroCarCrashSprite'
 import type {
@@ -5303,6 +5305,41 @@ function drawCarLayer(ctx: DrawContext, pieces: CarPiece[], img: HTMLCanvasEleme
   }
 }
 
+/** The rims and rear tread of the player's car, rolling: the spokes smear with speed, and a glint goes on turning */
+function drawCarWheels(ctx: DrawContext, pieces: CarPiece[], wheels: CarWheels, frame: number, state: GameState): void {
+  const turn = state.wheelTurn
+  const solid = ctx.globalAlpha
+  const { strips, top } = wheels.treads[frame]
+  // (0.33: under half a block a frame, so they never seem to roll back. See MAX_STEP in wheels.ts)
+  const step = Math.floor((turn[0] * 0.33 % 1) * TREAD_STEPS)
+  for (const { x0, x1, y0, move } of pieces) {
+    if (y0 > top || y0 === 0 && pieces.length > 1) continue
+    ctx.save()
+    ctx.transform(...move)
+    ctx.globalAlpha = solid * (1 - 0.4 * wheelBlur(state, 0))
+    ctx.drawImage(strips, x0, step * TREAD_HEIGHT, x1 - x0, TREAD_HEIGHT, x0, top, x1 - x0, TREAD_HEIGHT)
+    ctx.restore()
+  }
+  wheels.rims[frame]?.forEach(([x, y, ux, uy, vx, vy], i) => {
+    const piece = pieces.find((p) => x >= p.x0 && x < p.x1 && y >= p.y0 && y < p.y1)
+    if (!piece) return
+    const blur = wheelBlur(state, i as 0 | 1)
+    const layer = (img: HTMLCanvasElement, alpha: number, angle: number): void => {
+      if (alpha < 0.01) return
+      ctx.save()
+      ctx.globalAlpha = solid * alpha
+      ctx.transform(...piece.move)
+      ctx.transform(ux, uy, vx, vy, x, y)
+      ctx.rotate(angle)
+      ctx.drawImage(img, -1, -1, 2, 2)
+      ctx.restore()
+    }
+    layer(wheels.blurred, 1, 0)
+    layer(wheels.disc, 1 - blur, turn[i])
+    layer(wheels.glint, blur, turn[i])
+  })
+}
+
 // Each sign sweeps a narrow strip from the rear glass towards its side of the car.
 // Work in sprite coordinates: body roll, bob and drift perspective apply to both passes.
 function renderSceneryGlints(
@@ -5400,7 +5437,10 @@ function renderPlayerCar(
 ): void {
   const burnout = introBurnoutPose(state.phase, state.phaseTime, Boolean(state.startScreen) || isTitleCardHolding(state))
   const { frame: frameIdx, anchors, pieces, last } = playerCarPose(state, sprites.car)
-  const wheelFrame: 0 | 1 = burnout.active
+  const { wheels } = sprites.car
+  const wheelFrame: 0 | 1 = wheels
+    ? 0
+    : burnout.active
     ? Math.floor(state.time * 28) % 2 === 0
       ? 0
       : 1
@@ -5609,10 +5649,15 @@ function renderPlayerCar(
     const solid = ctx.globalAlpha
     ctx.globalAlpha = solid * Math.min(1, 2 - 2 * last.gone)
     drawCarLayer(ctx, last.pieces, sprites.car.frames[last.frame][wheelFrame], 0)
+    if (wheels) drawCarWheels(ctx, last.pieces, wheels, last.frame, state)
     ctx.globalAlpha = solid * Math.min(1, 2 * last.gone)
     drawCarLayer(ctx, pieces, car, 0)
+    if (wheels) drawCarWheels(ctx, pieces, wheels, frameIdx, state)
     ctx.globalAlpha = solid
-  } else drawCarLayer(ctx, pieces, car, 0)
+  } else {
+    drawCarLayer(ctx, pieces, car, 0)
+    if (wheels) drawCarWheels(ctx, pieces, wheels, frameIdx, state)
+  }
   const mask = sprites.car.reflectionMasks?.[frameIdx]
   if (mask) {
     const { leftLight, rightLight } = sprites.car.anchors[frameIdx]
