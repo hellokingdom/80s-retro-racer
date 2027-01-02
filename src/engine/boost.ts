@@ -17,9 +17,10 @@ export function beatOffset(state: GameState, ago = 0): number | null {
   return (beats - Math.round(beats)) * state.beatPeriod;
 }
 
-export function rateBeat(offset: number | null): BeatRating {
+/** `widen` is how much wider than usual the timing is */
+export function rateBeat(offset: number | null, widen = 1): BeatRating {
   if (offset === null) return 'off';
-  const off = Math.abs(offset);
+  const off = Math.abs(offset) / widen;
   return off <= BEAT_PERFECT_WINDOW ? 'perfect' : off <= BEAT_GOOD_WINDOW ? 'good' : 'off';
 }
 

@@ -8,7 +8,7 @@ import { CORNER, STAGE_SECONDS, coursePicture, courseStill, courseTurn } from '.
 import { menuView } from './menuArt';
 import { PANEL, type Rect, barButtons, drawCardArrows, drawLeftPanel, drawMenuBar, drawMenuHeader, drawRightPanel, drawStars, fact, menuMargins } from './menuParts';
 import { bake } from './bake';
-import { drawCourseThumb } from './courseThumbs';
+import { courseThumbsReady, drawCourseThumb } from './courseThumbs';
 import { drawGlass, drawGlint, drawSoftShadow } from './menuScene';
 import { neonText, neonWidth } from './neonType';
 
@@ -285,31 +285,33 @@ export function renderCourseSelect(ctx: GpuContext, state: GameState): void {
     drawGlass(ctx, chosen ? 'courseOn' : 'courseCard', r.x, r.y, r.w, r.h, [cut, 0, r.w, 0, r.w, r.h - cut, r.w - cut, r.h, 0, r.h, 0, cut], {
       line: [tint, tint], round: 2, thick: chosen ? 3 : 2, glow: chosen ? 12 : 4,
     });
-    const poster = bake(`course${one.id}${chosen}|${r.w}`, r.w, r.h, (g) => {
-      g.beginPath();
-      for (const [x, y] of [[cut, 0], [r.w, 0], [r.w, r.h - cut], [r.w - cut, r.h], [0, r.h], [0, cut]]) g.lineTo(x, y);
-      g.closePath();
-      g.clip();
-      drawCourseThumb(g, one.id, r.w, r.h);
-      if (!chosen) {
-        g.fillStyle = 'rgba(14, 8, 44, 0.16)';
+    if (courseThumbsReady()) {
+      const poster = bake(`course${one.id}${chosen}|${r.w}`, r.w, r.h, (g) => {
+        g.beginPath();
+        for (const [x, y] of [[cut, 0], [r.w, 0], [r.w, r.h - cut], [r.w - cut, r.h], [0, r.h], [0, cut]]) g.lineTo(x, y);
+        g.closePath();
+        g.clip();
+        drawCourseThumb(g, one.id, r.w, r.h);
+        if (!chosen) {
+          g.fillStyle = 'rgba(14, 8, 44, 0.16)';
+          g.fillRect(0, 0, r.w, r.h);
+          // (Dark under its number)
+          const corner = g.createRadialGradient(8, r.h - 8, 2, 8, r.h - 8, 20);
+          corner.addColorStop(0, 'rgba(10, 6, 34, 0.9)');
+          corner.addColorStop(0.5, 'rgba(10, 6, 34, 0.6)');
+          corner.addColorStop(1, 'rgba(10, 6, 34, 0)');
+          g.fillStyle = corner;
+          g.fillRect(0, r.h - 28, 28, 28);
+          return;
+        }
+        const shade = g.createLinearGradient(0, r.h * 0.55, 0, r.h);
+        shade.addColorStop(0, 'rgba(10, 6, 34, 0)');
+        shade.addColorStop(0.55, 'rgba(10, 6, 34, 0.85)');
+        g.fillStyle = shade;
         g.fillRect(0, 0, r.w, r.h);
-        // (Dark under its number)
-        const corner = g.createRadialGradient(8, r.h - 8, 2, 8, r.h - 8, 20);
-        corner.addColorStop(0, 'rgba(10, 6, 34, 0.9)');
-        corner.addColorStop(0.5, 'rgba(10, 6, 34, 0.6)');
-        corner.addColorStop(1, 'rgba(10, 6, 34, 0)');
-        g.fillStyle = corner;
-        g.fillRect(0, r.h - 28, 28, 28);
-        return;
-      }
-      const shade = g.createLinearGradient(0, r.h * 0.55, 0, r.h);
-      shade.addColorStop(0, 'rgba(10, 6, 34, 0)');
-      shade.addColorStop(0.55, 'rgba(10, 6, 34, 0.85)');
-      g.fillStyle = shade;
-      g.fillRect(0, 0, r.w, r.h);
-    });
-    ctx.drawImage(poster, r.x, r.y, r.w, r.h);
+      });
+      ctx.drawImage(poster, r.x, r.y, r.w, r.h);
+    }
     // (Fetched ahead, so changing to it has a picture to show until its film starts)
     courseStill(one.id);
     if (chosen) {

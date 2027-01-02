@@ -5,12 +5,25 @@ import georgeUrl from '../assets/menu/driverGeorge.webp';
 
 export type DriverId = 'dan' | 'ella' | 'george';
 
+/** What makes racing as them different. The par driver never has one, so medals ask the same of everyone */
+export interface Perk {
+  name: string;
+  does: string;
+  /** How much wider the beat's timing is */
+  beat?: number;
+  /** How much more boost a close call gives */
+  closeCall?: number;
+  /** How much harder the car pulls */
+  pull?: number;
+}
+
 export interface Driver {
   id: DriverId;
   name: string;
   /** What CHARACTER SELECT says about them */
   facts: ReadonlyArray<readonly [string, string]>;
   profile: readonly string[];
+  perk: Perk;
   /** Their colour, for their nameplate */
   colour: string;
 }
@@ -20,22 +33,25 @@ export const DRIVERS: readonly Driver[] = [
   {
     id: 'dan',
     name: 'DISCO DAN',
-    facts: [['STYLE', 'SMOOTH AND LOUD'], ['HOME', 'NORFOLK'], ['WEARS', 'LASER SHADES'], ['MOVE', 'THE BIG POINT']],
+    facts: [['STYLE', 'SMOOTH AND LOUD'], ['HOME', 'NORFOLK'], ['WEARS', 'LASER SHADES']],
     profile: ['NEVER SKIPS A BEAT.', 'THE SHADES STAY ON,', 'EVEN IN THE TUNNELS.'],
+    perk: { name: 'IN THE POCKET', does: 'MORE TIME TO HIT THE BEAT', beat: 1.4 },
     colour: '#54e6ff',
   },
   {
     id: 'ella',
     name: 'ELECTRIC ELLA',
-    facts: [['STYLE', 'FAST AND FEARLESS'], ['HOME', 'MAYFAIR'], ['WEARS', 'GOLD SHADES'], ['MOVE', 'THE LAST GAP']],
+    facts: [['STYLE', 'FAST AND FEARLESS'], ['HOME', 'MAYFAIR'], ['WEARS', 'GOLD SHADES']],
     profile: ['RUNS ON SUNSHINE', 'AND SYNTHS. BLINK AND', 'YOU MISS THE OVERTAKE.'],
+    perk: { name: 'THREAD THE NEEDLE', does: 'CLOSE CALLS BOOST FOR LONGER', closeCall: 1.6 },
     colour: '#ff6fc0',
   },
   {
     id: 'george',
     name: 'GROOVY GEORGE',
-    facts: [['STYLE', 'ALL GAME, ALL GROOVE'], ['HOME', 'LEEDS'], ['WEARS', 'THE HOME SHIRT'], ['MOVE', 'THE KICK OFF']],
+    facts: [['STYLE', 'ALL GAME, ALL GROOVE'], ['HOME', 'LEEDS'], ['WEARS', 'THE HOME SHIRT']],
     profile: ['SPORT ALL DAY, BEATS', 'ALL NIGHT. EVERY RACE', 'IS A CUP FINAL.'],
+    perk: { name: 'KICK OFF', does: 'QUICKER TO GET UP TO SPEED', pull: 1.35 },
     colour: '#ffb02e',
   },
 ];

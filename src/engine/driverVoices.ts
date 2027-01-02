@@ -46,3 +46,8 @@ export function driverChosen(id: DriverId): void {
 export function driverSetsOff(id: DriverId): void {
   playVocalCallout([`${id}_start_1`, `${id}_start_2`], 'priority');
 }
+
+/** On the results: pleased with how it went, or gutted */
+export function driverReacts(id: DriverId, pleased: boolean): void {
+  playVocalCallout([pleased ? `${id}_win` : `${id}_lose`], 'force');
+}

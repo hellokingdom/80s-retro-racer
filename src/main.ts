@@ -15,9 +15,10 @@ import { startLoadingScreen } from './assets/loadingScreen';
 import { loadMenuArt, menuView } from './menu/menuArt';
 import { createCarSelectScreen, type CarSelectScreen } from './carSelectScreen';
 import { createCharacterSelectScreen, type CharacterSelectScreen } from './characterSelectScreen';
-import { DRIVERS, driverView, loadDrivers } from './menu/drivers';
+import { loadCourseThumbs } from './menu/courseThumbs';
+import { DRIVERS, type Perk, driverById, driverView, loadDrivers } from './menu/drivers';
 import { readyDriverCam } from './engine/driverCam';
-import { announceDrivers, driverChosen, driverSetsOff, introduceDriver } from './engine/driverVoices';
+import { announceDrivers, driverChosen, driverReacts, driverSetsOff, introduceDriver } from './engine/driverVoices';
 import { createCourseSelectScreen, type CourseSelectScreen } from './courseSelectScreen';
 import {
   arcadeCourseKm,
@@ -115,7 +116,7 @@ import {
   kmToGo,
 } from './engine/par';
 import {
-  cancelQueuedRouteCallout,
+  clearQueuedVocals,
   playApexClipSfx,
   playBeatLineSfx,
   playCheckpointExtend,
@@ -135,6 +136,7 @@ import {
   isVocalPlaying,
   holdAudio,
   preloadVocals,
+  readyRaceVocals,
   silenceCarAudio,
   updateCarAudio,
 } from './engine/sfx';
@@ -406,8 +408,9 @@ async function bootstrap(): Promise<void> {
   menuView.rear = (car) => getPlayerCarSprites(car, activePaint);
   driverView.id = DRIVERS.find((d) => d.id === localStorage.getItem('beatRacer.driver'))?.id ?? DRIVERS[0].id;
   await menuArtReady;
-  // (Nothing waits for these: they're first seen on CHARACTER SELECT or setting off)
+  // (Nothing waits for these: they're first seen on CHARACTER SELECT or COURSE SELECT, or setting off)
   void loadDrivers().then(readyDriverCam);
+  void loadCourseThumbs();
 
   // Most sprites onto a few shared GPU pages so they draw in long batches (backdrop layers
   // stay separate: they're also copied into offscreen canvases for beat RGB split/glitch)
@@ -871,7 +874,12 @@ async function bootstrap(): Promise<void> {
     if (medal && cue(c.medal + 0.1)) {
       if (medal === 'gold') playTierUpSfx(true);
       else playPerfectBoostSfx();
-      playVocalCallout([medal === 'gold' ? 'awesome' : 'oh_yeah'], 'priority');
+    }
+    // Your driver has the last word (the announcer, if it was only so-so)
+    if (cue(c.medal + 0.15)) {
+      if (!made) driverReacts(driverView.id, false);
+      else if (medal === 'gold' || medal === 'silver' || state.newBestRecord) driverReacts(driverView.id, true);
+      else if (medal) playVocalCallout(['oh_yeah'], 'priority');
     }
   };
 
@@ -1896,7 +1904,7 @@ async function bootstrap(): Promise<void> {
       const prevTimeRemaining = state.timeRemaining;
       const prevTimeoutStopped = state.timeoutStopped;
       const prevRescueEarned = state.stageRescueEarned;
-      const prevCheckpointBanner = state.checkpointBanner;
+      const prevCheckpointIdx = state.nextCheckpointIdx;
       let pace = 1;
       if (state.phase === 'finished') pace = finishPace(state.finishAge);
       hurrying &&= raceOver(state) && state.finishAge < RESULTS_AT + RESULTS_IN;
@@ -1919,7 +1927,7 @@ async function bootstrap(): Promise<void> {
         launchCalloutDone = false;
         forkWarnedRoute = null;
         lowTimeSpoken = false;
-        cancelQueuedRouteCallout();
+        clearQueuedVocals();
       } else if (state.timeRemaining > 12) {
         lowTimeSpoken = false;
       }
@@ -1929,6 +1937,7 @@ async function bootstrap(): Promise<void> {
           const digit = Math.ceil(COUNTDOWN_SECONDS - state.phaseTime);
           if (digit >= 1 && digit <= 3 && digit !== lastCountdownSpoken) {
             lastCountdownSpoken = digit;
+            readyRaceVocals();
             state.driftBackfireAge = 0;
             playVocalCallout(
               [digit === 3 ? 'count_3' : digit === 2 ? 'count_2' : 'count_1'],
@@ -1972,7 +1981,7 @@ async function bootstrap(): Promise<void> {
         if (state.stageRescueEarned > prevRescueEarned + 0.01) {
           playTimeRescue(rescuedOnBeat);
           if (rescuedOnBeat) {
-            playVocalCallout(['extra_time']);
+            playVocalCallout(['extra_time'], 'highlight');
           }
         }
         // Your driver has something to say as you pull away off the line
@@ -2001,26 +2010,21 @@ async function bootstrap(): Promise<void> {
             playVocalCallout(['fork_ahead'], 'priority');
           }
         }
-        // Checkpoint fanfare + vocal ("Checkpoint!" / "Just in time!"), then staggered route shoutout
-        const hitCheckpoint = Boolean(state.checkpointBanner && state.checkpointBanner !== prevCheckpointBanner);
-        if (hitCheckpoint && state.checkpointBanner) {
+        // Every checkpoint is called, whether or not there's a clock to extend, then the road you've taken
+        const newRoad = state.routeId !== prevRouteId;
+        if (state.phase === 'racing' && prevPhase !== 'countdown' && (newRoad || state.nextCheckpointIdx > prevCheckpointIdx)) {
+          const miracle = prevPhase === 'timeout';
           lowTimeSpoken = false;
-          playCheckpointExtend(state.checkpointBanner.miracle);
-          playVocalCallout(
-            [state.checkpointBanner.miracle ? 'miracle_save' : 'checkpoint'],
-            'force',
-          );
-          if (state.phase === 'racing' && state.routeId !== prevRouteId) {
-            playRouteCallout(state.routeId, state.checkpointBanner.miracle ? 2950 : 1150);
-          }
-        } else if (state.phase === 'racing' && state.routeId !== prevRouteId) {
-          playRouteCallout(state.routeId);
+          playCheckpointExtend(miracle);
+          playVocalCallout(['checkpoint'], 'force');
+          if (miracle) playVocalCallout(['miracle_save'], 'priority');
+          if (newRoad) playRouteCallout(state.routeId);
         }
         if (state.pickupCount > prevPickups) {
           playPickupSfx(state.lastPickupKind, state.pickupCount);
           // A word from the announcer for a long streak of notes, or finishing one on a vinyl
           const streak = state.pickupStreak;
-          if (streak >= 15 ? streak % 5 === 0 : state.lastPickupKind === 'vinyl' && streak >= 3) {
+          if (streak >= 10 ? streak % 5 === 0 : state.lastPickupKind === 'vinyl' && streak >= 3) {
             playVocalCallout(['party_time', 'feel_the_beat', 'oh_yeah', 'awesome']);
           }
         }
@@ -2069,6 +2073,7 @@ async function bootstrap(): Promise<void> {
         // Big drift exit turbo (SUPER / ULTRA drift levels)
         if (state.phase === 'racing' && state.boostTimer > prevBoostTimer + 0.1 && state.perfectBoostAge > 0.05 && state.nearMissAge > 0) {
           if (state.boostDuration >= 1.5) playVocalCallout(['turbo_boost', 'sick_drift']);
+          else if (state.boostDuration >= 0.95) playVocalCallout(['sick_drift', 'oh_yeah', 'awesome']);
         }
       }
       accumulator -= FIXED_DT;
@@ -2508,6 +2513,7 @@ function stepSimulation(
   /** The par driver: physics only, no traffic, effects or scoring against par */
   headless = false,
 ): void {
+  const perk: Partial<Perk> = headless ? {} : driverById(driverView.id).perk;
   state.time += dt;
   state.parSplitAge += dt;
   // Title card: shuts over the menu -> swap cleanly to 3D grid -> reveal burnout!
@@ -2783,7 +2789,7 @@ function stepSimulation(
               : 0;
           const timed = state.phase === 'racing' && !state.autopilot;
           const offset = timed ? beatOffset(state, actedAgo) : null;
-          const rating = rateBeat(offset);
+          const rating = rateBeat(offset, perk.beat);
           const perfectBeat = rating === 'perfect';
           if (perfectBeat) state.perfectStreak += 1;
           else if (rating === 'off') state.perfectStreak = 0;
@@ -2946,7 +2952,7 @@ function stepSimulation(
   } else if (boosting) {
     state.speed += BOOST_ACCEL * dt;
   } else if (wantsGas) {
-    state.speed += ACCEL * (1 + 0.45 * state.slipstream) * dt;
+    state.speed += ACCEL * (perk.pull ?? 1) * (1 + 0.45 * state.slipstream) * dt;
   } else {
     state.speed += DECEL * dt;
   }
@@ -3231,7 +3237,7 @@ function stepSimulation(
   if (nearMissSide !== 0) {
     state.weaveChain = state.nearMissAge < WEAVE_CHAIN_WINDOW ? state.weaveChain + 1 : 1;
     const links = Math.min(WEAVE_CHAIN_MAX, state.weaveChain) - 1;
-    extendBoost(state, NEAR_MISS_BOOST + NEAR_MISS_BOOST_PER_LINK * links);
+    extendBoost(state, (NEAR_MISS_BOOST + NEAR_MISS_BOOST_PER_LINK * links) * (perk.closeCall ?? 1));
     state.nearMissAge = 0;
     if (state.phase === 'racing') state.raceLog.closeCalls += 1;
     state.nearMissSide = nearMissSide;

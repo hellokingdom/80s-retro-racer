@@ -8,7 +8,7 @@ import { CELL, DRIVERS, POSE, type Driver, type Pose, drawDriver, driverSheet, d
 import { carFront, menuView } from './menuArt';
 import { PANEL, type Rect, barButtons, drawCardArrows, drawLeftPanel, drawMenuBar, drawMenuHeader, drawRightPanel, fact, menuMargins } from './menuParts';
 import { drawBigSun, drawGlass, drawSoftShadow } from './menuScene';
-import { neonText } from './neonType';
+import { neonFit, neonText } from './neonType';
 
 const CARD = { w: 156, h: 84, gap: 46, y: 408 };
 const PROFILE_W = 176;
@@ -88,7 +88,9 @@ export function renderCharacterSelect(ctx: GpuContext, state: GameState): void {
   // Who they are
   drawLeftPanel(ctx, 252);
   fact(ctx, left, PANEL.y + 31, 'DRIVER', driver.name, 210, 'gold');
-  driver.facts.forEach(([label, value], i) => fact(ctx, left, PANEL.y + 63 + i * 32, label, value, 210));
+  driver.facts.forEach(([label, value], i) => fact(ctx, left, PANEL.y + 57 + i * 26, label, value, 210));
+  fact(ctx, left, PANEL.y + 141, 'PERK', driver.perk.name, 196, 'gold');
+  neonText(ctx, driver.perk.does, left, PANEL.y + 161, neonFit(driver.perk.does, 10, 8, 190).size, 'white');
 
   const inner = right - PROFILE_W;
   drawRightPanel(ctx, inner);

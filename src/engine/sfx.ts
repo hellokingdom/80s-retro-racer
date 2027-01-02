@@ -55,18 +55,24 @@ import danGo1Url from '../assets/voices/dan_go_1.mp3';
 import danGo2Url from '../assets/voices/dan_go_2.mp3';
 import danStart1Url from '../assets/voices/dan_start_1.mp3';
 import danStart2Url from '../assets/voices/dan_start_2.mp3';
+import danWinUrl from '../assets/voices/dan_win.mp3';
+import danLoseUrl from '../assets/voices/dan_lose.mp3';
 import ellaPick1Url from '../assets/voices/ella_pick_1.mp3';
 import ellaPick2Url from '../assets/voices/ella_pick_2.mp3';
 import ellaGo1Url from '../assets/voices/ella_go_1.mp3';
 import ellaGo2Url from '../assets/voices/ella_go_2.mp3';
 import ellaStart1Url from '../assets/voices/ella_start_1.mp3';
 import ellaStart2Url from '../assets/voices/ella_start_2.mp3';
+import ellaWinUrl from '../assets/voices/ella_win.mp3';
+import ellaLoseUrl from '../assets/voices/ella_lose.mp3';
 import georgePick1Url from '../assets/voices/george_pick_1.mp3';
 import georgePick2Url from '../assets/voices/george_pick_2.mp3';
 import georgeGo1Url from '../assets/voices/george_go_1.mp3';
 import georgeGo2Url from '../assets/voices/george_go_2.mp3';
 import georgeStart1Url from '../assets/voices/george_start_1.mp3';
 import georgeStart2Url from '../assets/voices/george_start_2.mp3';
+import georgeWinUrl from '../assets/voices/george_win.mp3';
+import georgeLoseUrl from '../assets/voices/george_lose.mp3';
 import engineIdleUrl from '../assets/sfx/engine_idle.mp3';
 import engineMidUrl from '../assets/sfx/engine_mid.mp3';
 import engineHighUrl from '../assets/sfx/engine_high.mp3';
@@ -1280,8 +1286,8 @@ export function playPerfectBoostSfx(): void {
 
 // --- Arcade Announcer Vocals (ElevenLabs) ---
 
-/** What the drivers say themselves: picked on CHARACTER SELECT, chosen, and setting off */
-export type DriverLine = `${DriverId}_${'pick' | 'go' | 'start'}_${1 | 2}`;
+/** What the drivers say themselves: picked on CHARACTER SELECT, chosen, setting off, and how it went */
+export type DriverLine = `${DriverId}_${'pick' | 'go' | 'start'}_${1 | 2}` | `${DriverId}_${'win' | 'lose'}`;
 
 export type VocalCallout =
   | DriverLine
@@ -1389,18 +1395,24 @@ const VOCAL_URLS: Record<VocalCallout, string> = {
   dan_go_2: danGo2Url,
   dan_start_1: danStart1Url,
   dan_start_2: danStart2Url,
+  dan_win: danWinUrl,
+  dan_lose: danLoseUrl,
   ella_pick_1: ellaPick1Url,
   ella_pick_2: ellaPick2Url,
   ella_go_1: ellaGo1Url,
   ella_go_2: ellaGo2Url,
   ella_start_1: ellaStart1Url,
   ella_start_2: ellaStart2Url,
+  ella_win: ellaWinUrl,
+  ella_lose: ellaLoseUrl,
   george_pick_1: georgePick1Url,
   george_pick_2: georgePick2Url,
   george_go_1: georgeGo1Url,
   george_go_2: georgeGo2Url,
   george_start_1: georgeStart1Url,
   george_start_2: georgeStart2Url,
+  george_win: georgeWinUrl,
+  george_lose: georgeLoseUrl,
 };
 
 const ROUTE_VOCALS: Partial<Record<RouteId, VocalCallout>> = {
@@ -1422,9 +1434,10 @@ const ROUTE_VOCALS: Partial<Record<RouteId, VocalCallout>> = {
 
 const vocalRawCache = new Map<VocalCallout, Promise<ArrayBuffer | null>>();
 const vocalBufferCache = new Map<VocalCallout, AudioBuffer>();
-const vocalDecoding = new Set<VocalCallout>();
+const vocalDecoding = new Map<VocalCallout, Promise<AudioBuffer | null>>();
+/** News waiting for other news to end */
+let vocalQueue: VocalCallout[] = [];
 
-let lastVocalAt = -Infinity;
 let lastVocalKey: VocalCallout | null = null;
 let activeVocalSrc: AudioBufferSourceNode | null = null;
 let activeVocalUntil = 0;
@@ -1434,17 +1447,17 @@ let lastHypeAt = -Infinity;
 
 /**
  * How much a line matters:
- * - `normal`: praise for good driving. Every move has its own sound, so this is an occasional treat.
+ * - `normal`: praise for good driving.
  * - `highlight`: something bigger, like SUPER mode or a crash. Can come sooner than praise.
- * - `priority`: news you need, like a fork ahead. Cuts off praise, but not a `force` line.
- * - `force`: always said, and never cut off (3-2-1-GO, checkpoints, routes, the finish).
+ * - `priority`: news you need, like a fork ahead. Always said: it cuts off praise, and waits for other news to end.
+ * - `force`: always said, right now, whatever else is being said (3-2-1-GO, checkpoints, the finish).
  */
 type VocalMode = 'normal' | 'highlight' | 'priority' | 'force';
 
 /** Seconds since his last praise or highlight, and seconds of quiet, before he'll say another */
 const HYPE_GAPS = {
-  normal: { hype: 25, quiet: 6 },
-  highlight: { hype: 12, quiet: 3 },
+  normal: { hype: 5, quiet: 1.5 },
+  highlight: { hype: 2.5, quiet: 0.3 },
 } as const;
 
 /** Whether the announcer or a driver is talking right now */
@@ -1455,10 +1468,32 @@ function fetchVocalBytes(key: VocalCallout): Promise<ArrayBuffer | null> {
   if (!req) {
     req = fetch(VOCAL_URLS[key])
       .then((res) => (res.ok ? res.arrayBuffer() : null))
-      .catch(() => null);
+      .catch(() => null)
+      .then((bytes) => {
+        // (Tried again next time it's wanted)
+        if (!bytes) vocalRawCache.delete(key);
+        return bytes;
+      });
     vocalRawCache.set(key, req);
   }
   return req;
+}
+
+/** A line ready to play (null if it couldn't be fetched) */
+function vocalBuffer(ac: AudioContext, key: VocalCallout): Promise<AudioBuffer | null> {
+  let decoding = vocalDecoding.get(key);
+  if (!decoding) {
+    decoding = fetchVocalBytes(key)
+      .then((bytes) => (bytes ? ac.decodeAudioData(bytes.slice(0)) : null))
+      .catch(() => null)
+      .then((buf) => {
+        vocalDecoding.delete(key);
+        if (buf) vocalBufferCache.set(key, buf);
+        return buf;
+      });
+    vocalDecoding.set(key, decoding);
+  }
+  return decoding;
 }
 
 /** Eagerly fetches core vocal clips + engine loops so audio fires with zero latency. */
@@ -1469,67 +1504,41 @@ export function preloadVocals(): void {
   }
 }
 
-/** Prefetches (and decodes if audio is running) the vocal callout clips for upcoming fork branches. */
+const RACE_NEWS: readonly VocalCallout[] = ['checkpoint', 'miracle_save', 'time_low', 'time_up', 'time_over', 'fork_ahead', 'finish_drive', 'checkered_flag'];
+
+/** Gets a race's news ready to play the moment it's needed */
+export function readyRaceVocals(): void {
+  readyVocals(RACE_NEWS);
+}
+
+function readyVocals(keys: readonly VocalCallout[]): void {
+  for (const key of keys) {
+    if (ctx?.state === 'running' && !vocalBufferCache.has(key)) void vocalBuffer(ctx, key);
+    else void fetchVocalBytes(key);
+  }
+}
+
+/** Gets the callouts for the roads after a fork ready */
 export function preloadRouteVocals(routes: readonly RouteId[]): void {
-  const ac = ctx && ctx.state === 'running' ? ctx : null;
-  for (const id of routes) {
-    const key = ROUTE_VOCALS[id];
-    if (!key) continue;
-    const req = fetchVocalBytes(key);
-    if (ac && !vocalBufferCache.has(key) && !vocalDecoding.has(key)) {
-      vocalDecoding.add(key);
-      void req
-        .then((bytes) => (bytes ? ac.decodeAudioData(bytes.slice(0)) : null))
-        .then((buf) => {
-          vocalDecoding.delete(key);
-          if (buf) vocalBufferCache.set(key, buf);
-        })
-        .catch(() => {
-          vocalDecoding.delete(key);
-        });
-    }
-  }
+  readyVocals(routes.flatMap((id) => ROUTE_VOCALS[id] ?? []));
 }
 
-let queuedRouteTimer: ReturnType<typeof setTimeout> | null = null;
-
-/** Cancels any staggered route announcement (e.g. on race restart or finish) */
-export function cancelQueuedRouteCallout(): void {
-  if (queuedRouteTimer !== null) {
-    clearTimeout(queuedRouteTimer);
-    queuedRouteTimer = null;
-  }
+/** Forgets any news still waiting to be said (e.g. once the race is over) */
+export function clearQueuedVocals(): void {
+  vocalQueue = [];
 }
 
-/**
- * Announces entering a chosen fork branch destination (e.g. "Neon City! Light up the night!").
- * Uses `force` so other chatter can never block or cut off a route announcement.
- * Optional `delayMs` staggers cleanly after a checkpoint vocal so voices never overlap.
- */
-export function playRouteCallout(routeId: RouteId, delayMs = 0): void {
-  cancelQueuedRouteCallout();
+/** Announces the road you've taken at a fork (e.g. "Neon City! Light up the night!"), once any "Checkpoint!" is over */
+export function playRouteCallout(routeId: RouteId): void {
   const key = ROUTE_VOCALS[routeId];
-  if (!key) return;
-  if (delayMs > 0) {
-    queuedRouteTimer = setTimeout(() => {
-      queuedRouteTimer = null;
-      playVocalCallout([key], 'force');
-    }, delayMs);
-    return;
-  }
-  playVocalCallout([key], 'force');
+  if (key) playVocalCallout([key], 'priority');
 }
 
-function playDecodedVocal(
-  ac: AudioContext,
-  buf: AudioBuffer,
-  mode: VocalMode,
-): void {
+const isNews = (mode: VocalMode): boolean => mode === 'priority' || mode === 'force';
+
+function playDecodedVocal(ac: AudioContext, buf: AudioBuffer, mode: VocalMode): void {
   const now = ac.currentTime;
-  if (activeVocalSrc && now < activeVocalUntil) {
-    // Praise never interrupts; priority never interrupts a protected route/countdown/finish callout
-    if (mode === 'normal' || mode === 'highlight') return;
-    if (mode === 'priority' && activeVocalProtected) return;
+  if (activeVocalSrc) {
     try {
       activeVocalSrc.stop();
     } catch {
@@ -1542,15 +1551,47 @@ function playDecodedVocal(
   gain.gain.value = 0.65;
   src.connect(gain).connect(ac.destination);
   src.onended = () => {
-    if (activeVocalSrc === src) {
-      activeVocalSrc = null;
-      activeVocalProtected = false;
-    }
+    if (activeVocalSrc !== src) return;
+    activeVocalSrc = null;
+    activeVocalProtected = false;
+    sayQueued();
   };
   activeVocalSrc = src;
   activeVocalUntil = now + buf.duration;
-  activeVocalProtected = mode === 'force';
+  activeVocalProtected = isNews(mode);
   src.start(now);
+}
+
+function sayQueued(): void {
+  const next = vocalQueue.shift();
+  if (next) sayVocal(next, 'priority');
+}
+
+/** Says a line now, or as soon as it's loaded */
+function sayVocal(key: VocalCallout, mode: VocalMode): void {
+  const ac = ctx;
+  if (!ac) return;
+  const cached = vocalBufferCache.get(key);
+  if (cached) {
+    playDecodedVocal(ac, cached, mode);
+    return;
+  }
+  void vocalBuffer(ac, key).then((buf) => {
+    if (!buf) {
+      if (!isVocalPlaying()) sayQueued();
+      return;
+    }
+    if (ac.state !== 'running' || document.hidden) return;
+    // Something else may have started while it loaded: praise gives way to it, and news waits for other news
+    if (isVocalPlaying()) {
+      if (!isNews(mode)) return;
+      if (activeVocalProtected && mode !== 'force') {
+        vocalQueue.push(key);
+        return;
+      }
+    }
+    playDecodedVocal(ac, buf, mode);
+  });
 }
 
 /** Says one of `choices`, if the announcer isn't talking too much already (see VocalMode) */
@@ -1562,45 +1603,24 @@ export function playVocalCallout(
   const ac = audio(true);
   if (!ac || ac.state !== 'running') return;
 
-  // Never interrupt an active protected announcement (route branch, countdown, finish) with lesser chatter
-  if (mode !== 'force' && activeVocalSrc && ac.currentTime < activeVocalUntil && activeVocalProtected) {
-    return;
-  }
-
-  const nowMs = performance.now();
-  if (mode === 'normal' || mode === 'highlight') {
-    const { hype, quiet } = HYPE_GAPS[mode];
+  if (!isNews(mode)) {
+    const { hype, quiet } = HYPE_GAPS[mode as keyof typeof HYPE_GAPS];
+    const nowMs = performance.now();
+    if (isVocalPlaying() || vocalQueue.length > 0) return;
     if (nowMs - lastHypeAt < hype * 1000 || ac.currentTime - activeVocalUntil < quiet) return;
     lastHypeAt = nowMs;
-  } else if (mode === 'priority' && nowMs - lastVocalAt < 1000) return;
+  }
 
   const pool = choices.length > 1 ? choices.filter((c) => c !== lastVocalKey) : choices;
   const pick = pool[Math.floor(Math.random() * pool.length)] ?? choices[0];
-
-  lastVocalAt = nowMs;
   lastVocalKey = pick;
 
-  const cached = vocalBufferCache.get(pick);
-  if (cached) {
-    playDecodedVocal(ac, cached, mode);
+  if (mode === 'force') vocalQueue = [];
+  else if (mode === 'priority' && isVocalPlaying() && activeVocalProtected) {
+    vocalQueue.push(pick);
     return;
   }
-
-  if (vocalDecoding.has(pick)) return;
-  vocalDecoding.add(pick);
-  void fetchVocalBytes(pick)
-    .then((bytes) => (bytes ? ac.decodeAudioData(bytes.slice(0)) : null))
-    .then((buf) => {
-      vocalDecoding.delete(pick);
-      if (!buf) return;
-      vocalBufferCache.set(pick, buf);
-      if (ac.state === 'running' && !document.hidden) {
-        playDecodedVocal(ac, buf, mode);
-      }
-    })
-    .catch(() => {
-      vocalDecoding.delete(pick);
-    });
+  sayVocal(pick, mode);
 }
 
 /**
