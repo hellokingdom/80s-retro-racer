@@ -327,5 +327,5 @@ export function renderCourseSelect(ctx: GpuContext, state: GameState): void {
     }
   });
 
-  drawMenuBar(ctx, state.touchControls, { arrows: 'CHANGE COURSE', tip: 'TAP OR SWIPE TO CHANGE', go: 'RACE' });
+  drawMenuBar(ctx, state.pad, { arrows: 'CHANGE COURSE', tip: 'TAP OR SWIPE TO CHANGE', go: 'RACE' });
 }

@@ -402,7 +402,7 @@ export function renderResults(ctx: GpuContext, state: GameState, track: Track): 
     ctx.lineTo(mid - 301, SCREEN_HEIGHT);
     ctx.closePath();
     ctx.fill();
-    drawMenuBar(ctx, state.touchControls, { tip: !made ? 'ONE MORE GO?' : course ? 'BEAT YOUR TIME?' : 'WHERE NEXT?', go: !log.again ? 'NEW SONG' : made ? 'AGAIN' : 'RETRY', back: course ? 'COURSES' : 'MENU' });
+    drawMenuBar(ctx, state.pad, { tip: !made ? 'ONE MORE GO?' : course ? 'BEAT YOUR TIME?' : 'WHERE NEXT?', go: !log.again ? 'NEW SONG' : made ? 'AGAIN' : 'RETRY', back: course ? 'COURSES' : 'MENU' });
     ctx.restore();
   }
   const fps = state.frameReport;

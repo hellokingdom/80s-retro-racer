@@ -7,6 +7,7 @@ import { bake, glassPicture } from './bake';
 import { PANEL, type Rect, barButtons, drawLeftPanel, drawMenuBar, drawMenuHeader, drawRightPanel, menuMargins } from './menuParts';
 import { boxPoints, drawArrow, drawGlass, drawGlint } from './menuScene';
 import { type NeonInk, type NeonStyle, neonFit, neonText } from './neonType';
+import { drawPadButton } from './padButtons';
 
 /** Covers are 38 pixels across: each is drawn at a whole number of times that, so its pixels stay even */
 const COVER = { size: 228, y: 146 };
@@ -20,6 +21,8 @@ const SPOTS = [
 const SIDE = 166;
 const LISTS = { top: 50, pitch: 29, most: 5 };
 const DIAL = { y: 449, w: 420, h: 26 };
+/** How wide the dial is with a message on it */
+const SAY_W = 620;
 
 /** Which lists are on show: a few either side of the one chosen */
 export function listsShown(view: SelectView): number[] {
@@ -29,7 +32,7 @@ export function listsShown(view: SelectView): number[] {
 }
 
 /** Where everything you can press is, for the screen's width now */
-export function musicSelectLayout(): { covers: Rect; lists: Rect[]; play: Rect; back: Rect } {
+export function musicSelectLayout(): { covers: Rect; lists: Rect[]; play: Rect; back: Rect; say: Rect } {
   const inner = menuMargins().right - SIDE;
   const reach = SPOTS[1].x + SPOTS[1].size / 2;
   return {
@@ -37,6 +40,7 @@ export function musicSelectLayout(): { covers: Rect; lists: Rect[]; play: Rect; 
     lists: Array.from({ length: LISTS.most }, (_, i) => ({ x: inner - 12, y: PANEL.y + LISTS.top + i * LISTS.pitch - 8, w: SIDE + 20, h: LISTS.pitch - 2 })),
     play: barButtons().go,
     back: barButtons().back,
+    say: { x: SCREEN_WIDTH / 2 - SAY_W / 2, y: DIAL.y, w: SAY_W, h: DIAL.h },
   };
 }
 
@@ -194,13 +198,14 @@ export function renderMusicSelect(ctx: GpuContext, view: SelectView, state: Game
   if (chosen) fitted(ctx, chosen.artist, mid, 421, 14, 10, wide, 'white', 'plain', 'center');
 
   // The dial; or what's happening, if there's something to say
-  const say = view.message;
-  const w = say ? 620 : DIAL.w;
+  const say = view.signIn && !state.pad ? `TAP TO ${view.message}` : view.message;
+  const w = say ? SAY_W : DIAL.w;
   const x = mid - w / 2;
   const tint = say ? '#ffd14a' : '#5fc4dd';
   drawGlass(ctx, say ? 'dialSay' : 'dial', x, DIAL.y, w, DIAL.h, [10, 0, w, 0, w - 10, DIAL.h, 0, DIAL.h], { line: [tint, tint], fill: 'rgba(17, 12, 48, 0.86)', thick: 1.5, round: 3, glow: 6 });
   if (say) {
     fitted(ctx, say, mid, DIAL.y + 7, 12, 9, w - 40, view.busy ? 'ice' : 'gold', 'plain', 'center');
+    if (view.signIn && state.pad) drawPadButton(ctx, x + 28, DIAL.y + DIAL.h / 2, 20, state.pad, 'left');
   } else {
     const ticks = bake('dialTicks', w, DIAL.h, (g) => {
       for (let i = 0; i <= 40; i++) {
@@ -216,5 +221,5 @@ export function renderMusicSelect(ctx: GpuContext, view: SelectView, state: Game
     drawGlint(ctx, nx, DIAL.y + DIAL.h / 2, 34, 0.55 + 0.45 * pulse);
   }
 
-  drawMenuBar(ctx, state.touchControls, { arrows: 'SONG', upDown: view.sourceNames.length > 1 ? 'LIST' : undefined, tip: 'SWIPE FOR SONGS', go: 'PLAY' });
+  drawMenuBar(ctx, state.pad, { arrows: 'SONG', upDown: view.sourceNames.length > 1 ? 'LIST' : undefined, tip: 'SWIPE FOR SONGS', go: 'PLAY' });
 }

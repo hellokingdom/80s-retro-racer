@@ -47,7 +47,7 @@ body {
     0 24px 60px rgba(0, 0, 0, 0.75);
 }
 
-/* Room for the keyboard hints under the game (phones have buttons over it instead) */
+/* Room for the switches under the game (phones have buttons over it instead) */
 @media not all and (pointer: coarse) {
   .arcade-shell[data-controls-visible] .crt-bezel {
     width: min(94vw, calc(82vh * 16 / 9));
@@ -76,6 +76,8 @@ body {
 
 .controls-bar {
   display: none;
+  /* (Above the game's shadow) */
+  position: relative;
   flex-wrap: wrap;
   justify-content: center;
   gap: 0.75rem 1.25rem;
@@ -90,27 +92,19 @@ body {
   }
 }
 
-.controls-bar kbd {
-  display: inline-block;
-  padding: 0.12rem 0.4rem;
+.footer-button {
+  padding: 0.12rem 0.5rem;
   border: 1px solid rgba(44, 246, 255, 0.5);
   border-radius: 4px;
   background: rgba(44, 246, 255, 0.1);
-  color: var(--neon-cyan);
-  font-size: 0.8rem;
-}
-
-.footer-button {
-  text-decoration: none;
+  color: inherit;
   font: inherit;
   letter-spacing: inherit;
-  color: inherit;
-  background: none;
-  border: 0;
+  text-decoration: none;
   cursor: pointer;
 }
 
-.footer-button:hover kbd {
+.footer-button:hover {
   background: rgba(44, 246, 255, 0.25);
 }
 
@@ -185,8 +179,8 @@ body {
   border-top: 1px solid rgba(243, 234, 255, 0.25);
 }
 
-/* Switches in the footer: the key box fills while the option is on */
-.controls-bar .on kbd {
+/* Switches in the footer fill while the option is on */
+.controls-bar .on {
   background: var(--neon-cyan);
   border-color: var(--neon-cyan);
   color: var(--bg);
@@ -247,7 +241,7 @@ body {
     -webkit-tap-highlight-color: transparent;
   }
 
-  /* Full screen: no keyboard hints, the game fills the viewport (dvh skips the URL bar) */
+  /* Full screen: no switches, the game fills the viewport (dvh skips the URL bar) */
   .controls-bar,
   /* Edge to edge: upright phone keeps 16:9 full width above touch controls; landscape fills 100% of glass via Hor+! */
   .arcade-shell {
@@ -425,7 +419,7 @@ body {
     display: none;
   }
 
-  /* Switch buttons (auto drive) fill while on, like the footer keys */
+  /* Switch buttons (auto drive) fill while on, like the footer's */
   .touch-small.on {
     color: var(--bg);
     background: var(--neon-cyan);

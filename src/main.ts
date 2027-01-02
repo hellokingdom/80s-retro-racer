@@ -581,6 +581,7 @@ async function bootstrap(): Promise<void> {
     micGate: 0,
     autopilot: true,
     touchControls: false,
+    pad: null,
   };
   const coarsePointer = matchMedia('(pointer: coarse)');
 
@@ -886,6 +887,9 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  /** From MUSIC SELECT's message about it */
+  const signInAgain = (): void => connectSpotify((text) => musicSelect.say(text));
+
   // Direct PixiJS canvas pointer interaction for the dashboard Main Menu (hover + click/tap)
   canvas.addEventListener('pointermove', (event) => {
     if (state.phase !== 'menu') {
@@ -981,7 +985,7 @@ async function bootstrap(): Promise<void> {
     else showRoutePreview();
   };
   const musicScreen = bezel
-    ? createMusicSelectScreen(bezel, musicSelect, { onPlay: () => void confirmMusic(), onBack: leaveMusicSelect, isSfxEnabled: () => sfxEnabled })
+    ? createMusicSelectScreen(bezel, musicSelect, { onPlay: () => void confirmMusic(), onBack: leaveMusicSelect, onSignIn: signInAgain, isSfxEnabled: () => sfxEnabled })
     : null;
   const resultsScreen = bezel ? createResultsScreen(bezel, { onHurry: () => void hurryFinish(), onGo: goFromResults, onBack: backFromResults }) : null;
   const routeScreen = bezel ? createRouteScreen(bezel, { onGo: leaveRouteMap, onBack: () => openMainMenu() }) : null;
@@ -1355,6 +1359,14 @@ async function bootstrap(): Promise<void> {
     if (!footerKeys.has(key)) footerKeys.set(key, { els: [], on: false });
     footerKeys.get(key)!.els.push(el);
   });
+  // Its switches press the key they stand for
+  document.querySelector('.controls-bar')?.addEventListener('click', (e) => {
+    const button = (e.target as Element).closest<HTMLElement>('[data-code]');
+    if (!button) return;
+    input.press(button.dataset.code!);
+    input.release(button.dataset.code!);
+    button.blur();
+  });
   const syncFooterKeys = (): void => {
     const now: Record<string, boolean> = {
       autopilot: state.autopilot,
@@ -1465,7 +1477,7 @@ async function bootstrap(): Promise<void> {
         return;
       }
       clock.tap(performance.now() / 1000);
-      if (!clock.period) showHint('KEEP TAPPING T ON THE BEAT');
+      if (!clock.period) showHint('KEEP TAPPING ON THE BEAT');
     },
     onSpotify: (shift) => {
       if (IS_APP) return;
@@ -1567,8 +1579,10 @@ async function bootstrap(): Promise<void> {
       else if (state.phase === 'courseSelect') courseSelectScreen?.confirm();
       else if (state.phase === 'options') optionsScreen?.toggleSelected();
       else if (state.phase === 'carSelect') carSelectScreen?.confirm();
-      else if (state.phase === 'select') void confirmMusic();
-      else if (state.startScreen) leaveRouteMap();
+      else if (state.phase === 'select') {
+        if (musicSelect.view().signIn) signInAgain();
+        else void confirmMusic();
+      } else if (state.startScreen) leaveRouteMap();
     },
     onBack: () => {
       if (state.titleCard) return;
@@ -1594,6 +1608,7 @@ async function bootstrap(): Promise<void> {
   let touchDriving = false;
   const syncTouchControls = (): void => {
     state.touchControls = coarsePointer.matches && !input.hasGamepad;
+    state.pad = input.padKind;
     const moving = state.phase === 'racing' || (state.phase === 'timeout' && !state.timeoutStopped);
     const onRoad = moving || (state.phase === 'countdown' && !state.startScreen && !isTitleCardHolding());
     let mode: TouchMode = '';
@@ -1608,12 +1623,14 @@ async function bootstrap(): Promise<void> {
     if (touchDriving) touchControls?.setCharge(state.driftCharge, driftLevel(state.driftCharge) > 0);
   };
 
-  // Paused on a touch screen: there's no Y to press, so a tap anywhere carries on
+  // Paused: a tap (or a click on the game) anywhere carries on
   window.addEventListener(
     'pointerdown',
     (event) => {
-      if (!state.paused || event.pointerType === 'mouse') return;
-      if ((event.target as Element | null)?.closest('.touch-controls button')) return;
+      if (!state.paused) return;
+      const target = event.target as Element | null;
+      if (target?.closest('.touch-controls button, .guide')) return;
+      if (event.pointerType === 'mouse' && (event.button !== 0 || !target?.closest('.crt-bezel'))) return;
       event.preventDefault();
       event.stopPropagation();
       setPaused(false);
@@ -1645,8 +1662,8 @@ async function bootstrap(): Promise<void> {
   const AUTO_RETRY_AFTER = 20000;
   const QUALITY_STEPS = [
     { aa: true, resolution: 'high', hint: '' },
-    { aa: false, resolution: 'high', hint: 'ANTIALIASING OFF FOR SMOOTHER FRAMES (X TO CHANGE)' },
-    { aa: false, resolution: 'low', hint: 'LOW RESOLUTION FOR SMOOTHER FRAMES (R TO CHANGE)' },
+    { aa: false, resolution: 'high', hint: 'ANTIALIASING OFF FOR SMOOTHER FRAMES' },
+    { aa: false, resolution: 'low', hint: 'LOW RESOLUTION FOR SMOOTHER FRAMES' },
   ] as const;
   const autoQuality = { manual: false, step: 0, best: 0, slowSince: 0, fastSince: 0, raisedAt: -Infinity };
   const setQualityStep = (step: number): void => {

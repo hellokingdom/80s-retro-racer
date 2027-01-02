@@ -12,13 +12,13 @@ export interface MusicSelectScreen {
 
 /**
  * MUSIC SELECT's controls. The screen itself is drawn by menu/musicSelect.ts; over it go
- * invisible buttons for the lists, PLAY and BACK. Swiping the covers changes song, pressing the
+ * invisible buttons for the lists, PLAY and BACK (and a message about signing in again). Swiping the covers changes song, pressing the
  * chosen one plays it and pressing either side of it moves that way.
  */
 export function createMusicSelectScreen(
   parent: Element,
   music: MusicSelect,
-  actions: { onPlay: () => void; onBack: () => void; isSfxEnabled: () => boolean },
+  actions: { onPlay: () => void; onBack: () => void; onSignIn: () => void; isSfxEnabled: () => boolean },
 ): MusicSelectScreen {
   const ui = createMenuButtons(parent, 'Select music', (place) => {
     const at = musicSelectLayout();
@@ -26,6 +26,7 @@ export function createMusicSelectScreen(
     lists.forEach((btn, i) => place(btn, at.lists[i], 1));
     place(playBtn, at.play);
     place(backBtn, at.back);
+    place(signInBtn, at.say, 4);
   });
   const move = (delta: -1 | 1): void => {
     if (actions.isSfxEnabled()) menuTone(500, 660, 0.055, 0.055);
@@ -59,6 +60,9 @@ export function createMusicSelectScreen(
     actions.onBack();
   });
 
+  const signInBtn = ui.button('Sign in to Spotify again', actions.onSignIn);
+  signInBtn.hidden = true;
+
   let shown = '';
   return {
     sync: (open) => {
@@ -68,6 +72,7 @@ export function createMusicSelectScreen(
       }
       if (!ui.isOpen()) ui.show();
       const view = music.view();
+      if (signInBtn.hidden === view.signIn) signInBtn.hidden = !view.signIn;
       const key = `${view.sourceIndex}/${view.sourceNames.length}/${SCREEN_WIDTH}`;
       if (key === shown) return;
       shown = key;

@@ -7,6 +7,7 @@ import { renderConnect } from '../menu/connect'
 import { renderRouteScreen } from '../menu/routeScreen'
 import { renderResults, resultsShut } from '../menu/results'
 import { renderTitleCard } from '../menu/titleCard'
+import { PAD_TRIGGERS, drawPadButton } from '../menu/padButtons'
 import { drawMenuRoad } from '../menu/menuScene'
 import {
   drawArcadeText,
@@ -768,12 +769,16 @@ function renderPaused(ctx: GpuContext, state: GameState, track: Track, zone: str
   ctx.globalAlpha = 1
   ctx.fillStyle = 'rgba(10, 4, 28, 0.85)'
   ctx.fillRect(0, SCREEN_HEIGHT - 30, SCREEN_WIDTH, 30)
-  if (IS_APP) {
-    drawArcadeText(ctx, 'PAUSED - TAP TO CARRY ON', SCREEN_WIDTH / 2, SCREEN_HEIGHT - 26, 'gold', 1, 'center')
-    return
+  const words = state.pad ? 'TO CARRY ON' : 'PAUSED - TAP TO CARRY ON'
+  const before = state.pad ? measureArcadeText('PAUSED - ', 1) + 30 : 0
+  const left = IS_APP ? (SCREEN_WIDTH - before - measureArcadeText(words, 1)) / 2 : 16
+  if (state.pad) {
+    drawArcadeText(ctx, 'PAUSED - ', left, SCREEN_HEIGHT - 26, 'gold', 1)
+    drawPadButton(ctx, left + before - 17, SCREEN_HEIGHT - 15, 22, state.pad, 'top')
   }
+  drawArcadeText(ctx, words, left + before, SCREEN_HEIGHT - 26, 'gold', 1)
+  if (IS_APP) return
   const where = `${(track.arcadeCourse?.id ?? 'song').toUpperCase()} / ${state.routeId.toUpperCase()} / ${zone} / ${segment} / X ${state.playerX.toFixed(2)}`
-  drawArcadeText(ctx, state.touchControls ? 'PAUSED - TAP TO CARRY ON' : 'PAUSED - Y TO CARRY ON', 16, SCREEN_HEIGHT - 26, 'gold', 1, 'left')
   drawArcadeText(ctx, where, SCREEN_WIDTH - 16, SCREEN_HEIGHT - 26, 'cyan', 1, 'right')
 }
 
@@ -5877,7 +5882,7 @@ const MUSIC_CARD_TRANSITION = 0.65
 /**
  * Spotify now-playing card (bottom-left): hidden on menus, slides in expanded when the race
  * starts (and briefly if the song changes), then collapses smoothly down to just the framed
- * pixel-art album cover. Also shows short hints after N.
+ * pixel-art album cover. Also shows short hints.
  */
 function renderMusicCard(
   ctx: DrawContext,
@@ -6156,9 +6161,9 @@ function renderBeatBadge(
   state: GameState,
 ): void {
   const labels: Record<GameState['micStatus'], [string, HudPalette]> = {
-    off: ['♪ OFF [V]', 'dim'],
+    off: ['♪ OFF', 'dim'],
     requesting: ['♪ MIC…', 'gold'],
-    on: ['♪ BEAT [V]', state.beatPulse > 0.4 ? 'pink' : 'cyan'],
+    on: ['♪ BEAT', state.beatPulse > 0.4 ? 'pink' : 'cyan'],
     denied: ['♪ NO MIC', 'red'],
     unsupported: ['♪ NO MIC', 'red'],
   }
@@ -6735,14 +6740,17 @@ function renderHud(
   // Bottom-right: compact next-2-splits card (press B to expand into full route detail)
   renderNextSplitsHud(ctx, state, track)
 
-  // Prompt when stopped in manual mode
-  if (!state.autopilot && state.phase === 'racing' && state.speed < 200) {
+  // How to get going, when stopped in manual mode
+  const how = state.pad
+    ? `HOLD ${PAD_TRIGGERS[state.pad].gas} GAS · HOLD ${PAD_TRIGGERS[state.pad].drift} TO DRIFT`
+    : state.touchControls
+      ? 'LEFT THUMB STEERS · HOLD RIGHT TO DRIFT'
+      : ''
+  if (how && !state.autopilot && state.phase === 'racing' && state.raceTime >= 1 && state.speed < 200) {
     if (Math.floor(state.time * 2.5) % 2 === 0) {
       drawArcadeText(
         ctx,
-        state.touchControls
-          ? 'LEFT THUMB STEERS · HOLD RIGHT TO DRIFT'
-          : 'HOLD ↑ GAS · TAP ↓ + STEER TO DRIFT',
+        how,
         SCREEN_WIDTH / 2,
         SCREEN_HEIGHT / 2 - 26,
         'gold',
@@ -6877,7 +6885,10 @@ function renderNextSplitsHud(ctx: DrawContext, state: GameState, track: Track): 
           : 'FINAL SPLIT'
     drawArcadeText(ctx, title, x + 8, y + 6, 'cyan', 0.5, 'left')
   }
-  drawArcadeText(ctx, '[A] HIDE', x + w - 8, y + 6, 'dim', 0.48, 'right')
+  if (state.pad) {
+    drawArcadeText(ctx, 'HIDE', x + w - 8, y + 6, 'dim', 0.48, 'right')
+    drawPadButton(ctx, x + w - 18 - measureArcadeText('HIDE', 0.48), y + 11, 14, state.pad, 'bottom')
+  }
 
   const bx = x + 10
   const by = y + headerH + 6

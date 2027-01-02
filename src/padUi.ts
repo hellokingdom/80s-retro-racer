@@ -4,7 +4,7 @@ export type PadUiAction = 'toggle' | 'left' | 'right' | 'up' | 'down' | 'select'
 
 /**
  * Elements the controller cursor can land on: buttons and links on screen, plus anything
- * with a key code (the footer's key hints and the touch buttons), except the driving pads.
+ * with a key code (the footer's switches and the touch buttons), except the driving pads.
  */
 const TARGETS = 'button:not([disabled]), a[href], [data-code]';
 

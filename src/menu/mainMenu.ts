@@ -5,7 +5,8 @@ import type { GameState } from '../types';
 import { LOGO } from './bake';
 import { carFront, menuArt, menuView } from './menuArt';
 import { boxPoints, drawArrow, drawBigSun, drawGlass, drawGlint, drawSoftShadow } from './menuScene';
-import { neonText } from './neonType';
+import { neonText, neonWidth } from './neonType';
+import { drawPadButton } from './padButtons';
 
 const CAR_W = 336;
 
@@ -89,8 +90,11 @@ export function renderMainMenu(ctx: GpuContext, state: GameState): void {
   });
 
   if (Math.sin(t * 4) > -0.5) {
-    const word = state.touchControls ? 'TAP TO CHOOSE' : 'PRESS ENTER';
-    neonText(ctx, word, cx, 484, 14, 'white', 'label', 'center');
+    if (state.pad) {
+      const half = (neonWidth('TO CHOOSE', 14, 'label') + 28) / 2;
+      drawPadButton(ctx, cx - half + 11, 491, 22, state.pad, 'bottom');
+      neonText(ctx, 'TO CHOOSE', cx - half + 28, 484, 14, 'white', 'label');
+    } else neonText(ctx, 'TAP TO CHOOSE', cx, 484, 14, 'white', 'label', 'center');
   }
   neonText(ctx, '© 1986 BEAT RACER', cx, 515, 9.5, 'ice', 'plain', 'center');
 }

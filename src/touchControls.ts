@@ -121,7 +121,7 @@ export interface ControlsToggleApi {
 /**
  * The ON SCREEN CONTROLS option, remembered between visits:
  * - On phones/tablets (on to begin with): the driving controls, while racing without a controller.
- * - On desktop (off to begin with): the bottom `.controls-bar` keyboard hints.
+ * - On desktop (off to begin with): the switches under the game (`.controls-bar`).
  */
 export function setUpControlsToggle(isTouch: boolean, onChange?: () => void): ControlsToggleApi {
   const shell = document.querySelector<HTMLElement>('.arcade-shell');

@@ -52,5 +52,5 @@ export function renderConnect(ctx: GpuContext, state: GameState): void {
     const fit = neonFit(note, 12, 9, NOTE.w - 40);
     neonText(ctx, fit.text, mid, NOTE.y + 9, fit.size, 'gold', 'plain', 'center');
   }
-  drawMenuBar(ctx, state.touchControls, { tip: 'YOU CAN CHANGE THIS IN OPTIONS', go: 'CONNECT', back: 'IN-GAME' });
+  drawMenuBar(ctx, state.pad, { tip: 'YOU CAN CHANGE THIS IN OPTIONS', go: 'CONNECT', back: 'IN-GAME' });
 }

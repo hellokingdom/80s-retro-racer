@@ -223,5 +223,5 @@ export function renderCarSelect(ctx: GpuContext, state: GameState): void {
     if (chosen) drawCardArrows(ctx, r, t, 20);
   });
 
-  drawMenuBar(ctx, state.touchControls, { arrows: 'CAR', upDown: 'COLOUR', tip: 'TAP A CAR OR A COLOUR', go: 'DRIVE' });
+  drawMenuBar(ctx, state.pad, { arrows: 'CAR', upDown: 'COLOUR', tip: 'TAP A CAR OR A COLOUR', go: 'DRIVE' });
 }

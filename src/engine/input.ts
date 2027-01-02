@@ -1,4 +1,5 @@
-import type { InputState } from '../types';
+import type { InputState, PadKind } from '../types';
+import { padKind } from '../menu/padButtons';
 
 export interface InputCallbacks {
   onToggleAutopilot?: () => void;
@@ -60,6 +61,9 @@ export class InputController {
   private autoGas = false;
   /** A controller is connected (browsers only say so once one of its buttons is pressed) */
   hasGamepad = false;
+  /** Whose buttons it has */
+  padKind: PadKind | null = null;
+  private padId = '';
   /** Controller buttons and stick directions held last poll, to spot new presses */
   private padWas: boolean[] = [];
 
@@ -218,6 +222,11 @@ export class InputController {
       }
     }
     this.hasGamepad = gp !== null;
+    if (!gp) this.padKind = null;
+    else if (!this.padKind || gp.id !== this.padId) {
+      this.padId = gp.id;
+      this.padKind = padKind(gp.id);
+    }
     const pad = this.pad;
     if (!gp) {
       if (

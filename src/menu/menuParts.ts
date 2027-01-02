@@ -1,8 +1,10 @@
 import { HUD_SAFE_LEFT, HUD_SAFE_RIGHT, SCREEN_WIDTH } from '../engine/constants';
 import type { GpuContext } from '../engine/pixiContext';
+import type { PadKind } from '../types';
 import { bake } from './bake';
 import { boxPoints, drawArrow, drawGlass, drawGlint } from './menuScene';
 import { neonFit, neonText, neonWidth } from './neonType';
+import { drawPadButton, drawPadCross } from './padButtons';
 
 /** What the select screens share: title, corner tags, side panels and the bar of keys */
 
@@ -72,21 +74,13 @@ export function fact(ctx: GpuContext, x: number, y: number, label: string, value
   neonText(ctx, value, x + w + 7, y + down, size, ink);
 }
 
-/** A key's name in a little frame, then what it does */
-function drawHint(ctx: GpuContext, x: number, y: number, key: string, does: string, ink: 'white' | 'gold' = 'white'): void {
-  const w = neonWidth(key, 8) + 10;
-  drawGlass(ctx, `key${key}`, x, y - 3, w, 16, boxPoints(w, 16), { line: ['#8fe9ff', '#8fe9ff'], fill: 'rgba(40, 60, 120, 0.7)', thick: 1, round: 3, glow: 2 });
-  neonText(ctx, key, x + w / 2, y + 1, 8, 'white', 'plain', 'center');
-  neonText(ctx, does, x + w + 7, y, 10, ink);
-}
-
-/** The bar along the bottom: what the keys do (or the tip, if there's nothing to change), or on a touch screen a tip and two proper buttons */
-export function drawMenuBar(ctx: GpuContext, touch: boolean, words: { arrows?: string; upDown?: string; tip: string; go: string; back?: string }): void {
+/** The bar along the bottom: a tip and two buttons to tap, or with a controller (`pad`) what its buttons do */
+export function drawMenuBar(ctx: GpuContext, pad: PadKind | null, words: { arrows?: string; upDown?: string; tip: string; go: string; back?: string }): void {
   const cx = SCREEN_WIDTH / 2;
   const x = cx - BAR.w / 2;
   const { go, back } = barButtons();
-  drawGlass(ctx, touch ? 'barT' : 'bar', x, touch ? BAR.y - 15 : BAR.y, BAR.w, 60, [18, 0, BAR.w - 18, 0, BAR.w, 60, 0, 60], { line: CYAN, thick: 1.5, round: 3, glow: 5 });
-  if (touch) {
+  drawGlass(ctx, pad ? 'bar' : 'barT', x, pad ? BAR.y : BAR.y - 15, BAR.w, 60, [18, 0, BAR.w - 18, 0, BAR.w, 60, 0, 60], { line: CYAN, thick: 1.5, round: 3, glow: 5 });
+  if (!pad) {
     neonText(ctx, words.tip, x + 34, BAR.y + 5, 10, 'white');
     for (const [r, word, ink, line] of [[go, words.go, 'gold', '#ffd14a'], [back, words.back ?? 'BACK', 'ice', '#5fc4dd']] as const) {
       drawGlass(ctx, `press${ink}`, r.x, r.y + 3, r.w, r.h - 6, boxPoints(r.w, r.h - 6), { line: [line, line], fill: ink === 'gold' ? 'rgba(168, 100, 22, 0.62)' : 'rgba(30, 60, 110, 0.7)', thick: 1.5, round: 5, glow: 5 });
@@ -94,15 +88,19 @@ export function drawMenuBar(ctx: GpuContext, touch: boolean, words: { arrows?: s
     }
     return;
   }
-  const y = BAR.y + 12;
+  const y = BAR.y + 17;
   if (words.arrows) {
-    drawArrow(ctx, cx - 276, y + 5, 8, -1);
-    drawArrow(ctx, cx - 258, y + 5, 8, 1);
-    neonText(ctx, words.arrows, cx - 250, y, 10, 'white');
-  } else neonText(ctx, words.tip, x + 34, y, 10, 'white');
-  if (words.upDown) drawHint(ctx, cx - 192, y, 'UP/DOWN', words.upDown);
-  drawHint(ctx, go.x + 12, y, 'ENTER', words.go, 'gold');
-  drawHint(ctx, back.x + 6, y, 'ESC', words.back ?? 'BACK');
+    drawPadCross(ctx, cx - 264, y, 20, 'across');
+    neonText(ctx, words.arrows, cx - 249, y - 5, 10, 'white');
+  } else neonText(ctx, words.tip, x + 34, y - 5, 10, 'white');
+  if (words.upDown) {
+    drawPadCross(ctx, cx - 164, y, 20, 'upDown');
+    neonText(ctx, words.upDown, cx - 149, y - 5, 10, 'white');
+  }
+  drawPadButton(ctx, go.x + 18, y, 20, pad, 'bottom');
+  neonText(ctx, words.go, go.x + 34, y - 6, 12, 'gold');
+  drawPadButton(ctx, back.x + 14, y, 20, pad, 'right');
+  neonText(ctx, words.back ?? 'BACK', back.x + 30, y - 6, 12, 'ice');
 }
 
 /** Arrowheads either side of the chosen card, nudging outwards */

@@ -77,5 +77,5 @@ export function renderOptions(ctx: GpuContext, state: GameState): void {
     ctx.globalAlpha = 1;
   });
 
-  drawMenuBar(ctx, !!state.touchControls, { arrows: 'CHANGE', upDown: 'CHOOSE', tip: 'TAP TO CHANGE', go: 'DONE' });
+  drawMenuBar(ctx, state.pad, { arrows: 'CHANGE', upDown: 'CHOOSE', tip: 'TAP TO CHANGE', go: 'DONE' });
 }

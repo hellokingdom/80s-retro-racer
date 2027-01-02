@@ -56,7 +56,7 @@ function roadNode(route: RouteId, level = 1): HTMLElement {
   return box;
 }
 
-/** Overlay on the game screen listing every biome and fork. Built once, shown with G or the footer button. */
+/** Overlay on the game screen listing every biome and fork. Built once, shown with the footer button. */
 export function createGuide(parent: Element): { toggle: () => void; hide: () => void; isOpen: () => boolean } {
   const panel = el('div', 'guide');
   panel.hidden = true;
@@ -65,7 +65,10 @@ export function createGuide(parent: Element): { toggle: () => void; hide: () => 
   panel.appendChild(el('h2', 'guide-title', 'BIOMES & FORKS'));
   panel.appendChild(el('div', 'guide-start', 'START'));
   panel.appendChild(roadNode('trunk'));
-  panel.appendChild(el('div', 'guide-hint', 'G or ESC to close'));
+  panel.appendChild(el('div', 'guide-hint', 'Tap to close'));
+  panel.addEventListener('click', () => {
+    panel.hidden = true;
+  });
   parent.appendChild(panel);
   return {
     toggle: () => {

@@ -94,7 +94,11 @@ export async function fetchPlaylistTracks(playlistId: string): Promise<LibraryTr
   return compact(page.items.map((entry) => toTrack(entry.item ?? entry.track)));
 }
 
-/** Why playback couldn't start, in words for the screen */
+/** Signing in to Spotify again would put it right */
+export const needsSignIn = (error: unknown): boolean =>
+  error instanceof SpotifyApiError && (error.status === 401 || (error.status === 403 && /scope/i.test(error.message)));
+
+/** Why playback couldn't start, in words for the screen (after "tap to", if `needsSignIn`) */
 export function playbackProblem(error: unknown): string {
   if (error instanceof SpotifyApiError) {
     if (error.reason === 'NO_ACTIVE_DEVICE' || error.status === 404) {
@@ -102,10 +106,10 @@ export function playbackProblem(error: unknown): string {
     }
     if (error.reason === 'PREMIUM_REQUIRED') return 'PLAYBACK NEEDS SPOTIFY PREMIUM';
     if (error.status === 403) {
-      if (/scope/i.test(error.message)) return 'PRESS N TO RECONNECT SPOTIFY PERMISSIONS';
+      if (/scope/i.test(error.message)) return 'RECONNECT SPOTIFY PERMISSIONS';
       return 'SPOTIFY REFUSED PLAYBACK (NEEDS PREMIUM / ACTIVE APP)';
     }
-    if (error.status === 401) return 'PRESS N TO SIGN IN TO SPOTIFY AGAIN';
+    if (error.status === 401) return 'SIGN IN TO SPOTIFY AGAIN';
     if (error.status === 429) return 'SPOTIFY IS BUSY, TRY AGAIN IN A MOMENT';
   }
   return 'COULD NOT START THE SONG';

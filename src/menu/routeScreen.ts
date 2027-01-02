@@ -113,5 +113,5 @@ export function renderRouteScreen(ctx: GpuContext, state: GameState, track: Trac
     neonText(ctx, fit.text, left, INFO.y + 28 + i * 36, fit.size, i === 0 ? 'gold' : 'white', 'label');
   });
 
-  drawMenuBar(ctx, state.touchControls, { tip: 'LEFT IS EASIER, RIGHT IS HARDER', go: 'MUSIC', back: 'MENU' });
+  drawMenuBar(ctx, state.pad, { tip: 'LEFT IS EASIER, RIGHT IS HARDER', go: 'MUSIC', back: 'MENU' });
 }

@@ -6,6 +6,7 @@ import {
   fetchPlaylists,
   fetchTopTracks,
   playTrack,
+  needsSignIn,
   playbackProblem,
 } from './library';
 import type { LibraryTrack, MusicSource } from './library';
@@ -33,6 +34,8 @@ export class MusicSelect {
   private readonly bpm = new Map<string, number | null>();
   private loading = false;
   private message = '';
+  /** The message is something signing in to Spotify again would put right */
+  private signIn = false;
   private busy = false;
   private playlistsLoaded = false;
 
@@ -44,6 +47,12 @@ export class MusicSelect {
       this.covers.set(s.id, s.cover);
       this.bpm.set(s.id, s.bpm);
     }
+  }
+
+  /** Shows a message in place of the dial. With `signIn` it's a button too, and reads on from "tap to" */
+  say(text: string, signIn = false): void {
+    this.message = text;
+    this.signIn = signIn;
   }
 
   private get source(): MusicSource {
@@ -75,14 +84,14 @@ export class MusicSelect {
     this.setSources(withSpotify ? [OST, TOP, ...this.playlists] : [OST]);
     if (first) this.sourceIndex = 1;
     if (!withSpotify) {
-      this.message = '';
+      this.say('');
       return;
     }
     if (!hasAllScopes()) {
-      this.message = 'PRESS N TO GIVE THE GAME MUSIC PERMISSIONS';
+      this.say('GIVE THE GAME MUSIC PERMISSIONS', true);
       return;
     }
-    this.message = '';
+    this.say('');
     void this.loadCurrent();
     if (!this.playlistsLoaded) {
       this.playlistsLoaded = true;
@@ -101,14 +110,14 @@ export class MusicSelect {
     const n = this.tracks.length;
     if (!n) return;
     this.selectedBySource.set(this.key, (this.selected + step + n) % n);
-    this.message = '';
+    this.say('');
     this.loadVisibleCovers();
   }
 
   switchSource(step: number): void {
     const n = this.sources.length;
     this.sourceIndex = (((this.sourceIndex + step) % n) + n) % n;
-    this.message = '';
+    this.say('');
     void this.loadCurrent();
   }
 
@@ -121,13 +130,13 @@ export class MusicSelect {
     const track = list[idx];
     if (!track) return false;
     this.busy = true;
-    this.message = 'STARTING SONG…';
+    this.say('STARTING SONG…');
     try {
       await playTrack(src, list, idx);
-      this.message = '';
+      this.say('');
       return true;
     } catch (error) {
-      this.message = playbackProblem(error);
+      this.say(playbackProblem(error), needsSignIn(error));
       return false;
     } finally {
       this.busy = false;
@@ -168,7 +177,7 @@ export class MusicSelect {
     try {
       const tracks = source.kind === 'top' ? await fetchTopTracks() : await fetchPlaylistTracks(source.id ?? '');
       this.tracksBySource.set(key, tracks);
-      if (!tracks.length && this.key === key) this.message = 'NO SONGS HERE, TRY ANOTHER LIST';
+      if (!tracks.length && this.key === key) this.say('NO SONGS HERE, TRY ANOTHER LIST');
       this.loadVisibleCovers();
       // BPMs for the whole list in one go
       const missing = tracks.map((t) => t.id).filter((id) => !this.bpm.has(id));
@@ -182,7 +191,7 @@ export class MusicSelect {
           });
       }
     } catch {
-      if (this.key === key) this.message = 'COULD NOT LOAD SONGS FROM SPOTIFY';
+      if (this.key === key) this.say('COULD NOT LOAD SONGS FROM SPOTIFY');
     } finally {
       this.loading = false;
     }
@@ -231,6 +240,7 @@ export class MusicSelect {
       loading: this.loading,
       busy: this.busy,
       message: this.message,
+      signIn: this.signIn,
     };
   }
 }

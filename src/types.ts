@@ -467,6 +467,8 @@ export interface SelectView {
   /** Waiting for Spotify to start the song */
   busy: boolean;
   message: string;
+  /** The message is about signing in to Spotify again: it's a button to do so */
+  signIn: boolean;
 }
 
 /** What the HUD needs to show the now-playing card (filled from Spotify each frame) */
@@ -504,6 +506,11 @@ export interface RaceLog {
   /** What was playing as the race ended */
   song: { title: string; artist: string; cover: HTMLCanvasElement | null } | null;
 }
+
+/** Whose buttons a controller has */
+export type PadKind = 'xbox' | 'playstation' | 'nintendo';
+/** A controller's four main buttons, by where they are (the letters move about between makers) */
+export type PadButton = 'bottom' | 'right' | 'left' | 'top';
 
 export interface GameState {
   /** Route the player is currently on */
@@ -683,8 +690,10 @@ export interface GameState {
   nextCheckpointIdx: number;
   /** True when the just-finished course run beat the saved best time */
   newBestRecord: boolean;
-  /** Playing with the on-screen touch controls: on-screen hints name those, not keys */
+  /** Playing with the on-screen touch controls */
   touchControls: boolean;
+  /** The controller that's connected, if any: hints show its buttons. Without one they say to tap (never keys) */
+  pad: PadKind | null;
   /** Seconds spent in the current phase */
   phaseTime: number;
   /** Real seconds since the line (time itself slows down there, see engine/finish.ts), or since stopping out of time */
