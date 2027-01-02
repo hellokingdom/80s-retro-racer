@@ -105,6 +105,7 @@ import {
   parResult,
   stageTime,
   type TrackPar,
+  goldFor,
 } from './engine/par';
 import {
   cancelQueuedRouteCallout,
@@ -885,7 +886,7 @@ async function bootstrap(): Promise<void> {
   window.addEventListener('pointerdown', (event) => {
     if (
       (event.target as Element | null)?.closest(
-        'button, a, input, .options-overlay, .car-select-overlay, .course-select-overlay, .guide',
+        'button, a, input, .options-overlay, .menu-overlay, .guide',
       )
     )
       return;
@@ -1126,8 +1127,12 @@ async function bootstrap(): Promise<void> {
   });
 
   courseSelectScreen = bezel
-    ? createCourseSelectScreen(bezel, savedCourseId, {
-        getBackdrop: (id) => sprites.backdrops[id],
+    ? createCourseSelectScreen(bezel, {
+        now: () => state.time,
+        details: (course) => {
+          const road = getArcadeCourseTrack(course);
+          return { track: road, gold: goldFor(road, state) };
+        },
         onConfirm: (course) => launchArcadeCourse(course),
         onBack: () => openMainMenu(),
         isSfxEnabled: () => sfxEnabled,

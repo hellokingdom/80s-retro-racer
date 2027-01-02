@@ -1,4 +1,3 @@
-import type { BackdropId } from '../assets/backdrops';
 import type { RouteId } from '../types';
 import type { SectionStep } from './course';
 import type { Medal } from './par';
@@ -31,14 +30,8 @@ export interface ArcadeCourseDef {
   difficultyLabel: 'NOVICE' | 'EASY' | 'MEDIUM' | 'HARD' | 'EXPERT' | 'MASTER';
   /** Normalized difficulty in [-0.7, +1.0] driving hairpin sharpness, traffic pace & timer slack */
   difficulty: number;
-  /** Hero backdrop shown on the Course Select postcard */
-  backdrop: BackdropId;
   /** Accent hex colour for course badges, card frames & results */
   accent: string;
-  /** Sky palette swatch [top, mid, horizon] for the Course Select animated preview */
-  previewSky: readonly [string, string, string];
-  /** Ground verge swatch [light, dark] for the Course Select animated preview road */
-  previewGround: readonly [string, string];
   /** Lighting arc [start, end] across the full course (0 = day, 0.5 = sunset, 1 = midnight) */
   lightingArc: readonly [number, number];
   /** Traffic vehicle flavour profile from BIOME_VEHICLE_WEIGHTS */
@@ -73,10 +66,7 @@ export const ARCADE_COURSES: readonly ArcadeCourseDef[] = [
     stars: 1,
     difficultyLabel: 'NOVICE',
     difficulty: -0.65,
-    backdrop: 'miami',
     accent: '#2cf6ff',
-    previewSky: ['#2685e6', '#69c2ff', '#ffd6a8'],
-    previewGround: ['#26757a', '#f5d996'],
     lightingArc: [0.0, 0.16],
     trafficProfile: 'beach',
     acts: [
@@ -125,10 +115,7 @@ export const ARCADE_COURSES: readonly ArcadeCourseDef[] = [
     stars: 2,
     difficultyLabel: 'EASY',
     difficulty: -0.25,
-    backdrop: 'volcanic',
     accent: '#ff8a3a',
-    previewSky: ['#2b6cc4', '#ff9468', '#ffe08a'],
-    previewGround: ['#85ad55', '#b39472'],
     lightingArc: [0.08, 0.44],
     trafficProfile: 'surf',
     acts: [
@@ -177,10 +164,7 @@ export const ARCADE_COURSES: readonly ArcadeCourseDef[] = [
     stars: 2,
     difficultyLabel: 'MEDIUM',
     difficulty: 0.05,
-    backdrop: 'amalfi',
     accent: '#9fe870',
-    previewSky: ['#2d7ee6', '#82d2ff', '#ffe8be'],
-    previewGround: ['#91ad5e', '#1d634f'],
     lightingArc: [0.1, 0.38],
     trafficProfile: 'canyon',
     acts: [
@@ -229,10 +213,7 @@ export const ARCADE_COURSES: readonly ArcadeCourseDef[] = [
     stars: 3,
     difficultyLabel: 'MEDIUM',
     difficulty: 0.2,
-    backdrop: 'autumn',
     accent: '#ffb347',
-    previewSky: ['#4b5499', '#e88b5a', '#ffd27d'],
-    previewGround: ['#247a52', '#7c552a'],
     lightingArc: [0.14, 0.48],
     trafficProfile: 'autumn',
     acts: [
@@ -281,10 +262,7 @@ export const ARCADE_COURSES: readonly ArcadeCourseDef[] = [
     stars: 3,
     difficultyLabel: 'HARD',
     difficulty: 0.4,
-    backdrop: 'egypt',
     accent: '#ffe27a',
-    previewSky: ['#5d3c85', '#e6784e', '#ffcf70'],
-    previewGround: ['#6e7d40', '#edb464'],
     lightingArc: [0.22, 0.62],
     trafficProfile: 'temple',
     acts: [
@@ -333,10 +311,7 @@ export const ARCADE_COURSES: readonly ArcadeCourseDef[] = [
     stars: 4,
     difficultyLabel: 'HARD',
     difficulty: 0.6,
-    backdrop: 'alpine',
     accent: '#9be7ff',
-    previewSky: ['#2d5699', '#7db6eb', '#ffd0d8'],
-    previewGround: ['#4a8040', '#e8f3fc'],
     lightingArc: [0.18, 0.5],
     trafficProfile: 'mist',
     acts: [
@@ -385,10 +360,7 @@ export const ARCADE_COURSES: readonly ArcadeCourseDef[] = [
     stars: 4,
     difficultyLabel: 'EXPERT',
     difficulty: 0.78,
-    backdrop: 'mojave',
     accent: '#ff5fb0',
-    previewSky: ['#261447', '#a63675', '#ff9955'],
-    previewGround: ['#e69f52', '#7a4d66'],
     lightingArc: [0.24, 0.88],
     trafficProfile: 'desert',
     acts: [
@@ -437,10 +409,7 @@ export const ARCADE_COURSES: readonly ArcadeCourseDef[] = [
     stars: 5,
     difficultyLabel: 'MASTER',
     difficulty: 1.0,
-    backdrop: 'expressway',
     accent: '#ff2a85',
-    previewSky: ['#0b0820', '#2b1354', '#ff2a85'],
-    previewGround: ['#231b45', '#1c4f69'],
     lightingArc: [0.72, 1.0],
     trafficProfile: 'downtown',
     acts: [
@@ -489,10 +458,7 @@ export const ARCADE_COURSES: readonly ArcadeCourseDef[] = [
     stars: 4,
     difficultyLabel: 'HARD',
     difficulty: 0.55,
-    backdrop: 'cliffs',
     accent: '#ffd27a',
-    previewSky: ['#1f55c4', '#7cc6f4', '#fff0cf'],
-    previewGround: ['#6f9a4e', '#587f42'],
     lightingArc: [0.06, 0.46],
     trafficProfile: 'mist',
     acts: [

@@ -1,5 +1,6 @@
 import { renderCarSelect } from '../menu/carSelect'
 import { renderMainMenu } from '../menu/mainMenu'
+import { renderCourseSelect } from '../menu/courseSelect'
 import { drawMenuRoad } from '../menu/menuScene'
 import {
   drawArcadeText,
@@ -141,6 +142,8 @@ export function renderFrame(
       renderMainMenu(ctx, state)
     } else if (state.phase === 'carSelect') {
       renderCarSelect(ctx, state)
+    } else if (state.phase === 'courseSelect') {
+      renderCourseSelect(ctx, state)
     } else if (state.phase === 'select' && state.select) {
       renderMusicSelect(ctx, state.select, state)
     }

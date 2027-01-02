@@ -4,8 +4,8 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import type { Plugin, ResolvedConfig } from 'vite';
 
-/** Built files the installed game doesn't need (or must always fetch fresh from network) */
-const SKIP = [/^gallery\.html$/, /^assets\/gallery-/, /\.map$/, /^sw\.js$/, /^version\.json$/];
+/** Built files the installed game doesn't need (or must always fetch fresh from network). Course select's films: offline, their stills show */
+const SKIP = [/\.mp4$/, /^gallery\.html$/, /^assets\/gallery-/, /\.map$/, /^sw\.js$/, /^version\.json$/];
 
 function listFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

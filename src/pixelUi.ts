@@ -273,11 +273,6 @@ export function tinyText(
   }
 }
 
-/** Width in art pixels of `pixelText` */
-export function pixelTextWidth(text: string, size: 1 | 2 = 1): number {
-  return measureArcadeText(text, size * 0.5);
-}
-
 // --- The BEAT RACER logo ----------------------------------------------------------------
 
 let logoCanvas: HTMLCanvasElement | null = null;

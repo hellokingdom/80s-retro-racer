@@ -1,30 +1,20 @@
 import { PLAYER_CAR_PAINTS, carFrameForYaw } from '../assets/carSprite';
 import { PLAYER_CARS, type PlayerCarId } from '../assets/playerCars';
-import { BOOST_MAX_SPEED, HUD_SAFE_LEFT, HUD_SAFE_RIGHT, MAX_SPEED, SCREEN_WIDTH } from '../engine/constants';
+import { BOOST_MAX_SPEED, MAX_SPEED, SCREEN_WIDTH } from '../engine/constants';
 import type { GpuContext } from '../engine/pixiContext';
 import type { GameState } from '../types';
 import { carFront, menuView } from './menuArt';
-import { bake, boxPoints, drawArrow, drawBigSun, drawGlass, drawGlint, drawSoftShadow } from './menuScene';
-import { neonText, neonWidth } from './neonType';
-
-export interface Rect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
+import { PANEL, type Rect, barButtons, drawCardArrows, drawLeftPanel, drawMenuBar, drawMenuHeader, drawRightPanel, fact, menuMargins } from './menuParts';
+import { bake, drawBigSun, drawGlass, drawGlint, drawSoftShadow } from './menuScene';
+import { neonText } from './neonType';
 
 const CARD = { w: 156, h: 84, gap: 46, y: 408 };
 const SWATCH = { size: 27, across: 4, gapX: 42, gapY: 34, y: 213 };
-const PANEL = { y: 168, h: 206 };
-const BAR = { y: 509, w: 620 };
 
 /** Where everything you can press is, for the screen's width now */
 export function carSelectLayout(): { stage: Rect; cards: Rect[]; swatches: Rect[]; drive: Rect; back: Rect; left: number; right: number } {
   const mid = SCREEN_WIDTH / 2;
-  // The side panels reach the screen's edges, their words clear of a phone's camera
-  const left = Math.max(28, HUD_SAFE_LEFT + 12);
-  const right = SCREEN_WIDTH - Math.max(24, HUD_SAFE_RIGHT + 12);
+  const { left, right } = menuMargins();
   const n = PLAYER_CARS.length;
   const across = n * CARD.w + (n - 1) * CARD.gap;
   const swatchLeft = right - (SWATCH.across - 1) * SWATCH.gapX - SWATCH.size - 6;
@@ -37,8 +27,8 @@ export function carSelectLayout(): { stage: Rect; cards: Rect[]; swatches: Rect[
       w: SWATCH.size,
       h: SWATCH.size,
     })),
-    drive: { x: mid + 14, y: BAR.y - 9, w: 136, h: 38 },
-    back: { x: mid + 160, y: BAR.y - 9, w: 122, h: 38 },
+    drive: barButtons().go,
+    back: barButtons().back,
     left,
     right,
   };
@@ -108,20 +98,6 @@ function drawTurntable(ctx: GpuContext, cx: number, time: number): void {
   }
 }
 
-/** A labelled line in a panel */
-function fact(ctx: GpuContext, x: number, y: number, label: string, value: string): void {
-  const w = neonText(ctx, `${label}:`, x, y, 11, 'cyan');
-  neonText(ctx, value, x + w + 7, y, 11, 'white');
-}
-
-/** A key's name in a little frame, then what it does */
-function drawHint(ctx: GpuContext, x: number, y: number, key: string, does: string, ink: 'white' | 'gold' = 'white'): void {
-  const w = neonWidth(key, 8) + 10;
-  drawGlass(ctx, `key${key}`, x, y - 3, w, 16, boxPoints(w, 16), { line: ['#8fe9ff', '#8fe9ff'], fill: 'rgba(40, 60, 120, 0.7)', thick: 1, round: 3, glow: 2 });
-  neonText(ctx, key, x + w / 2, y + 1, 8, 'white', 'plain', 'center');
-  neonText(ctx, does, x + w + 7, y, 10, ink);
-}
-
 /** CAR SELECT: the chosen car on a turntable in front of the sunset, with its facts, its colours and every car to pick from */
 export function renderCarSelect(ctx: GpuContext, state: GameState): void {
   const t = state.time;
@@ -136,20 +112,7 @@ export function renderCarSelect(ctx: GpuContext, state: GameState): void {
   ctx.fillRect(0, 0, SCREEN_WIDTH, 540);
   drawBigSun(ctx, cx, 232, 92, t);
 
-  neonText(ctx, 'CAR SELECT', cx, 30, 58, 'chrome', 'title', 'center');
-  const titleHalf = neonWidth('CAR SELECT', 58, 'title') / 2;
-  drawGlint(ctx, cx - titleHalf + 4, 37, 60, Math.max(0, Math.sin(t * 1.25)) ** 3);
-  drawGlint(ctx, cx + titleHalf + 8, 37, 60, Math.max(0, Math.sin(t * 1.25 + 2)) ** 3);
-  drawGlass(ctx, 'plaque', cx - 148, 108, 296, 29, [0, 0, 296, 0, 280, 29, 16, 29], { line: ['#4fd8ee', '#4fd8ee'], thick: 1.5, round: 2, glow: 5 });
-  neonText(ctx, 'CHOOSE YOUR CAR', cx, 115, 15, 'ice', 'label', 'center');
-
-  // Corner tags
-  const tagL = at.left + 138;
-  drawGlass(ctx, 'tagL', -20, 20, tagL + 20, 32, [0, 0, tagL + 20, 0, tagL + 6, 32, 0, 32], { line: ['#4fd8ee', '#4fd8ee'], thick: 1.5, round: 2, glow: 5 });
-  neonText(ctx, 'FREE PLAY', at.left, 28, 16, 'gold', 'label');
-  const tagR = SCREEN_WIDTH - at.right + 92;
-  drawGlass(ctx, 'tagR', SCREEN_WIDTH - tagR, 20, tagR + 20, 32, [0, 0, tagR + 20, 0, tagR + 20, 32, 14, 32], { line: ['#4fd8ee', '#4fd8ee'], thick: 1.5, round: 2, glow: 5 });
-  neonText(ctx, `0${index + 1}/0${PLAYER_CARS.length}`, at.right, 28, 16, 'gold', 'label', 'right');
+  drawMenuHeader(ctx, t, 'CAR SELECT', 'CHOOSE YOUR CAR', `0${index + 1}/0${PLAYER_CARS.length}`);
 
   // The car on its turntable, rolling in when it changes
   drawTurntable(ctx, cx, t);
@@ -179,8 +142,7 @@ export function renderCarSelect(ctx: GpuContext, state: GameState): void {
   }
 
   // Facts, on the left
-  const lw = at.left + 252;
-  drawGlass(ctx, 'facts', -20, PANEL.y, lw + 20, PANEL.h, [0, 0, lw + 20, 0, lw - 20, PANEL.h, 0, PANEL.h], { line: ['#7fe9d0', '#ffcb4d'], round: 10, inner: 'rgba(110, 220, 255, 0.45)' });
+  drawLeftPanel(ctx, 252);
   const facts: Array<[string, string]> = [
     ['MODEL', car.name],
     ['BODY', ABOUT[car.id].body],
@@ -193,9 +155,7 @@ export function renderCarSelect(ctx: GpuContext, state: GameState): void {
 
   // Colours, on the right, and how it'll look from behind
   const inner = at.swatches[0].x - 4;
-  const rx = inner - 36;
-  const rw = SCREEN_WIDTH - rx + 20;
-  drawGlass(ctx, 'paints', rx, PANEL.y, rw, PANEL.h, [0, 0, rw, 0, rw, PANEL.h, 22, PANEL.h], { line: ['#9fb4ff', '#f264e6'], round: 10, inner: 'rgba(110, 220, 255, 0.45)' });
+  drawRightPanel(ctx, inner);
   neonText(ctx, 'COLOUR SELECT:', inner, PANEL.y + 23, 11, 'cyan');
   at.swatches.forEach((r, i) => {
     const p = PLAYER_CAR_PAINTS[i];
@@ -259,31 +219,8 @@ export function renderCarSelect(ctx: GpuContext, state: GameState): void {
       ctx.globalAlpha = 1;
     }
     neonText(ctx, c.name, r.x + r.w / 2, r.y + r.h - 16, 10, chosen ? 'gold' : 'white', 'plain', 'center');
-    if (chosen) {
-      const nudge = Math.max(0, Math.sin(t * 6)) * 3;
-      drawArrow(ctx, r.x - 20 - nudge, r.y + r.h / 2, 11, -1);
-      drawArrow(ctx, r.x + r.w + 20 + nudge, r.y + r.h / 2, 11, 1);
-    }
+    if (chosen) drawCardArrows(ctx, r, t, 20);
   });
 
-  // What the keys do
-  const bx = cx - BAR.w / 2;
-  const touch = state.touchControls;
-  const top = touch ? BAR.y - 15 : BAR.y;
-  drawGlass(ctx, touch ? 'barT' : 'bar', bx, top, BAR.w, 60, [18, 0, BAR.w - 18, 0, BAR.w, 60, 0, 60], { line: ['#4fd8ee', '#4fd8ee'], thick: 1.5, round: 3, glow: 5 });
-  if (touch) {
-    neonText(ctx, 'TAP A CAR OR A COLOUR', bx + 34, BAR.y + 5, 10, 'white');
-    for (const [r, word, ink, line] of [[at.drive, 'DRIVE', 'gold', '#ffd14a'], [at.back, 'BACK', 'ice', '#5fc4dd']] as const) {
-      drawGlass(ctx, word, r.x, r.y + 3, r.w, r.h - 6, boxPoints(r.w, r.h - 6), { line: [line, line], fill: ink === 'gold' ? 'rgba(168, 100, 22, 0.62)' : 'rgba(30, 60, 110, 0.7)', thick: 1.5, round: 5, glow: 5 });
-      neonText(ctx, word, r.x + r.w / 2, r.y + r.h / 2 - 7, 14, ink, 'label', 'center');
-    }
-    return;
-  }
-  const hy = BAR.y + 12;
-  drawArrow(ctx, cx - 276, hy + 5, 8, -1);
-  drawArrow(ctx, cx - 258, hy + 5, 8, 1);
-  neonText(ctx, 'CAR', cx - 250, hy, 10, 'white');
-  drawHint(ctx, cx - 192, hy, 'UP/DOWN', 'COLOUR');
-  drawHint(ctx, at.drive.x + 12, hy, 'ENTER', 'DRIVE', 'gold');
-  drawHint(ctx, at.back.x + 6, hy, 'ESC', 'BACK');
+  drawMenuBar(ctx, state.touchControls, { arrows: 'CAR', upDown: 'COLOUR', tip: 'TAP A CAR OR A COLOUR', go: 'DRIVE' });
 }
