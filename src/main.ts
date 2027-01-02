@@ -1972,7 +1972,7 @@ async function bootstrap(): Promise<void> {
         if (state.stageRescueEarned > prevRescueEarned + 0.01) {
           playTimeRescue(rescuedOnBeat);
           if (rescuedOnBeat) {
-            playVocalCallout(['extra_time'], 'priority');
+            playVocalCallout(['extra_time']);
           }
         }
         // Your driver has something to say as you pull away off the line
@@ -1987,7 +1987,7 @@ async function bootstrap(): Promise<void> {
         }
         // Crash callout
         if (!prevCrash && state.crash && state.phase === 'racing') {
-          playVocalCallout(['watch_the_paint'], 'priority');
+          playVocalCallout(['watch_the_paint'], 'highlight');
         }
         // Heads-up approaching a fork in the road (also prefetches both destination callouts)
         if (state.phase === 'racing' && track.children[state.routeId] && forkWarnedRoute !== state.routeId) {
@@ -2018,29 +2018,21 @@ async function bootstrap(): Promise<void> {
         }
         if (state.pickupCount > prevPickups) {
           playPickupSfx(state.lastPickupKind, state.pickupCount);
-          // Arcade announcer callouts on note streaks & vinyl finishers
+          // A word from the announcer for a long streak of notes, or finishing one on a vinyl
           const streak = state.pickupStreak;
-          if (state.lastPickupKind === 'vinyl' && streak >= 3) {
-            playVocalCallout(['party_time', 'feel_the_beat', 'oh_yeah']);
-          } else if (streak >= 5 && streak % 5 === 0) {
-            if (streak >= 15) {
-              playVocalCallout(['party_time', 'feel_the_beat', 'awesome']);
-            } else if (streak >= 10) {
-              playVocalCallout(['awesome', 'feel_the_beat', 'oh_yeah']);
-            } else {
-              playVocalCallout(['oh_yeah', 'awesome']);
-            }
+          if (streak >= 15 ? streak % 5 === 0 : state.lastPickupKind === 'vinyl' && streak >= 3) {
+            playVocalCallout(['party_time', 'feel_the_beat', 'oh_yeah', 'awesome']);
           }
         }
         if (state.boostTier > prevTier) {
           const isHyperTier = state.boostTier >= HYPER_TIER;
           playTierUpSfx(isHyperTier);
           if (isHyperTier) {
-            playVocalCallout(['hyper_mode'], 'priority');
+            playVocalCallout(['hyper_mode'], 'highlight');
           } else if (state.boostTier === 2) {
-            playVocalCallout(['ultra_groove'], 'priority');
+            playVocalCallout(['ultra_groove'], 'highlight');
           } else {
-            playVocalCallout(['super_mode'], 'priority');
+            playVocalCallout(['super_mode'], 'highlight');
           }
         }
         if (state.stripeBumpAge === 0) {
@@ -2051,7 +2043,7 @@ async function bootstrap(): Promise<void> {
         if (state.driftBackfireAge === 0) {
           playSkidSwapBackfire(state.driftChain);
           if (state.driftChain >= 3) {
-            playVocalCallout(['triple_chain', 'chain_drift'], 'priority');
+            playVocalCallout(['triple_chain', 'chain_drift'], 'highlight');
           } else if (state.driftChain === 2) {
             playVocalCallout(['double_drift', 'chain_drift']);
           }
@@ -2071,19 +2063,12 @@ async function bootstrap(): Promise<void> {
         if (state.perfectBoostAge === 0) {
           playPerfectBoostSfx();
           if (!rescuedOnBeat) {
-            playVocalCallout(
-              state.perfectStreak >= 3 ? ['feel_the_beat', 'party_time'] : ['perfect_boost', 'on_beat_turbo'],
-              'priority',
-            );
+            playVocalCallout(state.perfectStreak >= 3 ? ['feel_the_beat', 'party_time'] : ['perfect_boost', 'on_beat_turbo']);
           }
         }
         // Big drift exit turbo (SUPER / ULTRA drift levels)
         if (state.phase === 'racing' && state.boostTimer > prevBoostTimer + 0.1 && state.perfectBoostAge > 0.05 && state.nearMissAge > 0) {
-          if (state.boostDuration >= 1.5) {
-            playVocalCallout(['turbo_boost', 'sick_drift']);
-          } else if (state.boostDuration >= 0.95) {
-            playVocalCallout(['sick_drift', 'oh_yeah', 'awesome']);
-          }
+          if (state.boostDuration >= 1.5) playVocalCallout(['turbo_boost', 'sick_drift']);
         }
       }
       accumulator -= FIXED_DT;

@@ -1415,6 +1415,23 @@ let lastVocalKey: VocalCallout | null = null;
 let activeVocalSrc: AudioBufferSourceNode | null = null;
 let activeVocalUntil = 0;
 let activeVocalProtected = false;
+/** When the announcer last praised some driving, or called a highlight (ms) */
+let lastHypeAt = -Infinity;
+
+/**
+ * How much a line matters:
+ * - `normal`: praise for good driving. Every move has its own sound, so this is an occasional treat.
+ * - `highlight`: something bigger, like SUPER mode or a crash. Can come sooner than praise.
+ * - `priority`: news you need, like a fork ahead. Cuts off praise, but not a `force` line.
+ * - `force`: always said, and never cut off (3-2-1-GO, checkpoints, routes, the finish).
+ */
+type VocalMode = 'normal' | 'highlight' | 'priority' | 'force';
+
+/** Seconds since his last praise or highlight, and seconds of quiet, before he'll say another */
+const HYPE_GAPS = {
+  normal: { hype: 25, quiet: 6 },
+  highlight: { hype: 12, quiet: 3 },
+} as const;
 
 /** Whether the announcer or a driver is talking right now */
 export const isVocalPlaying = (): boolean => activeVocalSrc !== null && ctx !== null && ctx.currentTime < activeVocalUntil;
@@ -1492,12 +1509,12 @@ export function playRouteCallout(routeId: RouteId, delayMs = 0): void {
 function playDecodedVocal(
   ac: AudioContext,
   buf: AudioBuffer,
-  mode: 'normal' | 'priority' | 'force',
+  mode: VocalMode,
 ): void {
   const now = ac.currentTime;
   if (activeVocalSrc && now < activeVocalUntil) {
-    // Normal chatter never interrupts; priority never interrupts a protected route/countdown/finish callout
-    if (mode === 'normal') return;
+    // Praise never interrupts; priority never interrupts a protected route/countdown/finish callout
+    if (mode === 'normal' || mode === 'highlight') return;
     if (mode === 'priority' && activeVocalProtected) return;
     try {
       activeVocalSrc.stop();
@@ -1522,15 +1539,10 @@ function playDecodedVocal(
   src.start(now);
 }
 
-/**
- * Shouts an 80s arcade announcer vocal callout.
- * - `mode = 'normal'`: throttled (3.2s cooldown), never interrupts an active vocal.
- * - `mode = 'priority'`: shorter cooldown (1.0s), can interrupt normal chatter but never cuts off a route/finish callout.
- * - `mode = 'force'`: zero cooldown, always fires immediately and is protected from interruption (route branches, 3-2-1-GO, finish).
- */
+/** Says one of `choices`, if the announcer isn't talking too much already (see VocalMode) */
 export function playVocalCallout(
   choices: readonly VocalCallout[],
-  mode: 'normal' | 'priority' | 'force' = 'normal',
+  mode: VocalMode = 'normal',
 ): void {
   if (choices.length === 0 || document.hidden) return;
   const ac = audio(true);
@@ -1542,8 +1554,11 @@ export function playVocalCallout(
   }
 
   const nowMs = performance.now();
-  const minCooldownMs = mode === 'force' ? 0 : mode === 'priority' ? 1000 : 3200;
-  if (nowMs - lastVocalAt < minCooldownMs) return;
+  if (mode === 'normal' || mode === 'highlight') {
+    const { hype, quiet } = HYPE_GAPS[mode];
+    if (nowMs - lastHypeAt < hype * 1000 || ac.currentTime - activeVocalUntil < quiet) return;
+    lastHypeAt = nowMs;
+  } else if (mode === 'priority' && nowMs - lastVocalAt < 1000) return;
 
   const pool = choices.length > 1 ? choices.filter((c) => c !== lastVocalKey) : choices;
   const pick = pool[Math.floor(Math.random() * pool.length)] ?? choices[0];
