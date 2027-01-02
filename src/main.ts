@@ -168,7 +168,6 @@ import { routeMapFor } from './engine/routeMap';
 import { railLimit, throughFalls } from './engine/tunnel';
 import { RESULTS_AT, RESULTS_IN, RESULTS_OUT, RESULT_CUES, LAUNCH_AT, finishPace, raceOver } from './engine/finish';
 import { TWINKLE_AFTER } from './engine/finishFx';
-import { CAN_REPLAY, createReplayControls, jumpToEnd } from './devReplay';
 import { menuTone } from './menu/menuButtons';
 import { resultsShut } from './menu/results';
 import { createResultsScreen } from './resultsScreen';
@@ -786,23 +785,6 @@ async function bootstrap(): Promise<void> {
     state.phaseTime = -INTRO_BURNOUT_SECONDS;
     if (localMusic.active) localMusic.start();
   };
-
-  /** For testing: plays the end of the race again, from anywhere in one or its results (see devReplay.ts) */
-  const replayEnd = (outOfTime: boolean): void => {
-    const inRace = state.phase === 'racing' || state.phase === 'timeout' || state.phase === 'finished' || (state.phase === 'countdown' && !state.startScreen);
-    if (!inRace || state.titleCard) return;
-    setPaused(false);
-    // The finish you reached, or the one the road you're on leads to
-    let goal = state.routeId;
-    for (let next = track.children[goal]; next; next = track.children[goal]) goal = next[state.forkChoice];
-    afterResults = null;
-    resetToGrid(state);
-    jumpToEnd(state, track, goal, outOfTime);
-    spawnTraffic(state, track);
-    if (outOfTime && state.timerMode !== 'arcade') state.phase = 'timeout';
-    if (localMusic.active && !localMusic.isPlaying) localMusic.start();
-  };
-  const syncReplay = CAN_REPLAY ? createReplayControls(replayEnd) : null;
 
   /** What to do once the results have cleared */
   let afterResults: (() => void) | null = null;
@@ -1620,7 +1602,6 @@ async function bootstrap(): Promise<void> {
       else if (onRoad) mode = controlsToggle.isShown() ? 'drive' : '';
     }
     touchDriving = mode === 'drive';
-    syncReplay?.(state.touchControls && !state.titleCard && (state.paused || raceOver(state)));
     if (touchRoot && touchRoot.dataset.phase !== state.phase) touchRoot.dataset.phase = state.phase;
     touchControls?.setMode(mode);
     input.setAutoGas(touchDriving && state.phase === 'racing');
@@ -1632,7 +1613,7 @@ async function bootstrap(): Promise<void> {
     'pointerdown',
     (event) => {
       if (!state.paused || event.pointerType === 'mouse') return;
-      if ((event.target as Element | null)?.closest('.touch-controls button, .replay-buttons')) return;
+      if ((event.target as Element | null)?.closest('.touch-controls button')) return;
       event.preventDefault();
       event.stopPropagation();
       setPaused(false);
@@ -2205,7 +2186,7 @@ async function bootstrap(): Promise<void> {
   requestAnimationFrame(frame);
 }
 
-const newRaceLog = (): RaceLog => ({ splits: [], topSpeed: 0, perfects: 0, closeCalls: 0, best: null, kmToGo: null, practice: false, again: false, song: null });
+const newRaceLog = (): RaceLog => ({ splits: [], topSpeed: 0, perfects: 0, closeCalls: 0, best: null, kmToGo: null, again: false, song: null });
 
 /** Notes down a stage that's just been finished, for the results */
 function logStage(state: GameState, name: string, delta: number | null): void {
@@ -3021,7 +3002,7 @@ function stepSimulation(
       logStage(state, track.arcadeCourse ? (stage ?? 'FINAL STAGE') : ROUTE_NAMES[state.routeId], state.parResult?.delta ?? null);
       if (track.arcadeCourse) state.raceLog.best = loadCourseRecords()[track.arcadeCourse.id as ArcadeCourseId]?.bestTime ?? null;
     }
-    if (!headless && !state.autopilot && !state.raceLog.practice && track.arcadeCourse) {
+    if (!headless && !state.autopilot && track.arcadeCourse) {
       state.newBestRecord = saveCourseRecord(
         track.arcadeCourse.id as ArcadeCourseId,
         state.raceTime,
