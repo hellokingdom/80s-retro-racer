@@ -33,6 +33,7 @@ import { createOptionsScreen, type OptionItem, type OptionsScreen } from './opti
 import {
   BASE_HORIZON_SHIFT,
   BASE_SCREEN_WIDTH,
+  MAX_SCREEN_WIDTH,
   ACCEL,
   BAR_PULSE_DECAY,
   BEAT_PULSE_DECAY,
@@ -152,6 +153,8 @@ import { START_LINE_SEGMENT } from './engine/course';
 import { FrameStats } from './engine/frameStats';
 import { InputController } from './engine/input';
 import { clamp } from './engine/projection';
+import { updateCameraFov } from './engine/cameraFov';
+import { FramePacer } from './engine/framePacer';
 import { renderFrame } from './engine/renderer';
 import { PixiContext } from './engine/pixiContext';
 import { courseKm, generateCourse } from './engine/courseGen';
@@ -219,20 +222,59 @@ async function bootstrap(): Promise<void> {
     'padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);';
   document.body.appendChild(safeProbe);
 
+  ctx.setArcadePixels(localStorage.getItem('beatRacer.arcadePixels') === '1');
+
+  /**
+   * Arcade pixels: picks how many rows of them there are (about 270), so each covers a whole
+   * number of the screen's own pixels and they fill the height, and sizes the canvas to match.
+   * Returns the game's width, and the sliver left over at the canvas's left and top (CSS pixels).
+   */
+  const fitArcadePixels = (): { width: number; left: number; top: number } | null => {
+    const style = canvas.style;
+    if (!bezel || !ctx.arcadePixels) {
+      style.position = style.left = style.top = style.width = style.height = '';
+      return null;
+    }
+    const dpr = window.devicePixelRatio || 1;
+    const boxW = bezel.clientWidth * dpr;
+    const boxH = bezel.clientHeight * dpr;
+    const zoom = Math.max(1, Math.round(boxH / (SCREEN_HEIGHT / 2)));
+    const rows = Math.max(1, Math.floor(boxH / zoom + 0.01));
+    const scale = (rows * zoom) / SCREEN_HEIGHT; // screen pixels per game unit
+    const width = Math.max(BASE_SCREEN_WIDTH, Math.min(MAX_SCREEN_WIDTH, Math.floor(boxW / scale / 2 + 0.01) * 2));
+    const w = Math.round(width * scale);
+    const h = rows * zoom;
+    // Start on a whole screen pixel, wherever the bezel itself landed
+    const box = bezel.getBoundingClientRect();
+    const snap = (edge: number, gap: number): number => Math.round(edge * dpr + gap / 2) / dpr - edge;
+    const left = snap(box.left + bezel.clientLeft, boxW - w);
+    const top = snap(box.top + bezel.clientTop, boxH - h);
+    style.position = 'absolute';
+    style.left = `${left}px`;
+    style.top = `${top}px`;
+    style.width = `${w / dpr}px`;
+    style.height = `${h / dpr}px`;
+    ctx.setArcadeGrid(rows, zoom);
+    return { width, left, top };
+  };
+
   const syncDisplaySize = (): void => {
+    const fit = fitArcadePixels();
     const cssW = canvas.clientWidth || BASE_SCREEN_WIDTH;
     const cssH = canvas.clientHeight || SCREEN_HEIGHT;
     const aspect = cssW / Math.max(1, cssH);
     // Expand Hor+ logical width cleanly on ultrawide displays (>16:9), keeping height fixed at 540px
-    const targetW = aspect > 16 / 9 + 0.02
-      ? Math.round((SCREEN_HEIGHT * aspect) / 2) * 2
-      : BASE_SCREEN_WIDTH;
+    const targetW = fit
+      ? fit.width
+      : aspect > 16 / 9 + 0.02
+        ? Math.round((SCREEN_HEIGHT * aspect) / 2) * 2
+        : BASE_SCREEN_WIDTH;
     const cs = getComputedStyle(safeProbe);
     const toLogical = SCREEN_HEIGHT / Math.max(1, cssH);
-    const safeL = parseFloat(cs.paddingLeft || '0') * toLogical;
-    const safeR = parseFloat(cs.paddingRight || '0') * toLogical;
-    const safeT = parseFloat(cs.paddingTop || '0') * toLogical;
-    const safeB = parseFloat(cs.paddingBottom || '0') * toLogical;
+    const safeL = Math.max(0, parseFloat(cs.paddingLeft || '0') - (fit?.left ?? 0)) * toLogical;
+    const safeR = Math.max(0, parseFloat(cs.paddingRight || '0') - (fit?.left ?? 0)) * toLogical;
+    const safeT = Math.max(0, parseFloat(cs.paddingTop || '0') - (fit?.top ?? 0)) * toLogical;
+    const safeB = Math.max(0, parseFloat(cs.paddingBottom || '0') - (fit?.top ?? 0)) * toLogical;
     setViewportMetrics(targetW, safeL, safeR, safeT, safeB);
     ctx.setViewportWidth(SCREEN_WIDTH);
     ctx.setDisplaySize(cssW, window.devicePixelRatio || 1);
@@ -241,6 +283,7 @@ async function bootstrap(): Promise<void> {
   // (The probe's content box changes with the safe-area insets, which can arrive after the resize)
   const sizeObserver = new ResizeObserver(syncDisplaySize);
   sizeObserver.observe(canvas);
+  if (bezel) sizeObserver.observe(bezel);
   sizeObserver.observe(safeProbe);
   // Going in or out of full screen animates through several sizes: once it has settled, undo
   // any scroll it left behind, measure again and rebuild the drawing surface at the final size
@@ -411,6 +454,8 @@ async function bootstrap(): Promise<void> {
     driftBackfireAge: 99,
     cameraRoll: 0,
     cameraZoom: 1,
+    cameraFov: 0,
+    cameraFovSpeed: 0,
     nearMissAge: 99,
     weaveChain: 0,
     nearMissSide: 0,
@@ -1179,6 +1224,16 @@ async function bootstrap(): Promise<void> {
             },
           },
           {
+            id: 'arcadePixels',
+            label: 'ARCADE PIXELS',
+            get: () => ctx.arcadePixels,
+            set: (on) => {
+              ctx.setArcadePixels(on);
+              syncDisplaySize();
+              localStorage.setItem('beatRacer.arcadePixels', on ? '1' : '0');
+            },
+          },
+          {
             id: 'camera',
             label: 'CAMERA ANGLE',
             choices: ['LOW', 'MED', 'HIGH'],
@@ -1607,6 +1662,7 @@ async function bootstrap(): Promise<void> {
 
   let lastTimestamp = performance.now();
   let accumulator = 0;
+  const pacer = new FramePacer();
   let fpsFrameCount = 0;
   let fpsLastSample = lastTimestamp;
   const frameStats = new FrameStats();
@@ -1634,7 +1690,7 @@ async function bootstrap(): Promise<void> {
     recordFrame(now - lastTimestamp);
     const rawDt = Math.min(0.1, (now - lastTimestamp) / 1000);
     lastTimestamp = now;
-    accumulator += rawDt;
+    accumulator += pacer.steady(rawDt);
 
     fpsFrameCount += 1;
     const fpsElapsed = now - fpsLastSample;
@@ -1701,7 +1757,8 @@ async function bootstrap(): Promise<void> {
       state.timeRemaining = stageTime(track, 'trunk');
     }
 
-    while (accumulator >= FIXED_DT) {
+    // (A hair under a full step counts, or rounding could hold one back a frame)
+    while (accumulator >= FIXED_DT - 1e-6) {
       const prevPhase = state.phase;
       const prevRouteId = state.routeId;
       const prevPickups = state.pickupCount;
@@ -2198,6 +2255,8 @@ function resetToGrid(state: GameState, headless = false): void {
   state.driftBackfireAge = 99;
   state.cameraRoll = 0;
   state.cameraZoom = 1;
+  state.cameraFov = 0;
+  state.cameraFovSpeed = 0;
   state.nearMissAge = 99;
   state.weaveChain = 0;
   state.nearMissSide = 0;
@@ -2963,6 +3022,7 @@ function stepSimulation(
   // speed & boost rush comes from crisp 3D perspective FOV widening in renderer.ts).
   state.cameraRoll = 0;
   state.cameraZoom = 1;
+  updateCameraFov(state, dt);
 
   // --- 6. Parallax Scroll ---
   const curveScroll = currentSegment.curve * activeSpeedFactor * dt * 152;

@@ -1,6 +1,6 @@
 import { PAL, TRIM_PINK, ditherRect, drawKey, drawPanel, makeCanvas, pixelText } from './pixelUi';
 
-export type OptionId = 'fullscreen' | 'touchControls' | 'music' | 'sfx' | 'audioDelay' | 'crt' | 'camera' | 'timerMode' | 'performanceMode' | 'devServer';
+export type OptionId = 'fullscreen' | 'touchControls' | 'music' | 'sfx' | 'audioDelay' | 'crt' | 'arcadePixels' | 'camera' | 'timerMode' | 'performanceMode' | 'devServer';
 
 export interface OptionItem {
   id: OptionId;
@@ -103,6 +103,8 @@ export function createOptionsScreen(
 
   const dash = el('div', 'options-dash');
   dash.style.aspectRatio = `${W} / ${H}`;
+  // (Narrower when there are many rows, so it always fits the height)
+  dash.style.width = `calc(${Math.min(64, (54 * W) / H).toFixed(2)} * var(--u))`;
   const canvas = makeCanvas(W, H);
   canvas.className = 'pixel-window';
   const g = canvas.getContext('2d')!;

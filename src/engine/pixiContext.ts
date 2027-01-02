@@ -74,6 +74,8 @@ export interface GpuContext extends DrawContext {
   drawCopy(copy: ScreenCopy, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number): void;
   /** Solid fill from 0-255 channels and 0-1 alpha, without building a colour string */
   fillRGBA(r: number, g: number, b: number, a: number): void;
+  /** The 3D scene is all drawn; what follows is the HUD (see setArcadePixels) */
+  endWorld(): void;
   /**
    * Whether additive ('lighter') drawing from now on is a light source that blooms. On by
    * default; turn it off for additive drawing that's just colour mixing. A number (0..1)
@@ -328,6 +330,7 @@ const CRT_FRAGMENT = /* glsl */ `
 in vec2 vUV;
 uniform sampler2D uScene;
 uniform vec2 uSrcSize;
+uniform float uRows;
 uniform float uCurve;
 uniform float uScan;
 uniform float uMask;
@@ -423,7 +426,7 @@ void main(void) {
   col += halo * halo * uGlow;
 
   // Scanlines: dark between rows of game pixels; bright rows spread wider
-  float row = fract(uv.y * uSrcSize.y);
+  float row = fract(uv.y * uRows);
   float gap = 0.5 + 0.5 * cos(6.2831853 * row);
   float luma = dot(col, vec3(0.299, 0.587, 0.114));
   col *= 1.0 - uScan * gap * (1.0 - 0.45 * clamp(luma, 0.0, 1.0));
@@ -456,6 +459,32 @@ void main(void) {
   }
 
   finalColor = vec4(col * inside, 1.0);
+}`;
+
+/**
+ * Arcade pixels: the 3D scene on a coarse grid of about 270 rows, each pixel one flat colour out of
+ * the 32,768 that machines of the time could show. It's the average of the four game pixels
+ * under it: picking just one of them left outlines and small lettering speckled. Skies and
+ * fades are dithered.
+ */
+const ARCADE_FRAGMENT = /* glsl */ `
+in vec2 vUV;
+uniform sampler2D uScene;
+uniform vec2 uGrid;
+out vec4 finalColor;
+float bayer2(vec2 p) {
+  // 0 2 / 3 1
+  return p.x < 0.5 ? (p.y < 0.5 ? 0.0 : 3.0) : (p.y < 0.5 ? 2.0 : 1.0);
+}
+void main(void) {
+  vec2 cell = floor(vUV * uGrid);
+  vec3 col = (texture(uScene, (cell + vec2(0.25, 0.25)) / uGrid).rgb +
+              texture(uScene, (cell + vec2(0.75, 0.25)) / uGrid).rgb +
+              texture(uScene, (cell + vec2(0.25, 0.75)) / uGrid).rgb +
+              texture(uScene, (cell + vec2(0.75, 0.75)) / uGrid).rgb) * 0.25;
+  float order = bayer2(mod(cell, 2.0)) * 4.0 + bayer2(mod(floor(cell * 0.5), 2.0));
+  col = floor(col * 31.0 + (order + 0.5) / 16.0) / 31.0;
+  finalColor = vec4(col, 1.0);
 }`;
 
 /**
@@ -512,8 +541,9 @@ function screenQuad(): Geometry {
 class ScreenPass {
   readonly stage = new Container();
   readonly shader: Shader;
-  constructor(name: string, fragment: string, resources: Record<string, unknown>) {
-    this.shader = new Shader({ glProgram: new GlProgram({ vertex: CRT_VERTEX, fragment, name }), resources });
+  constructor(name: string, fragment: string, resources: Record<string, unknown>, precision?: 'highp') {
+    const glProgram = new GlProgram({ vertex: CRT_VERTEX, fragment, name, ...(precision && { preferredFragmentPrecision: precision }) });
+    this.shader = new Shader({ glProgram, resources });
     this.stage.addChild(new Mesh({ geometry: screenQuad(), shader: this.shader }));
   }
 }
@@ -584,6 +614,7 @@ class CrtPass {
   readonly stage = new Container();
   readonly uniforms = new UniformGroup({
     uSrcSize: { value: new Float32Array([SCREEN_WIDTH, SCREEN_HEIGHT]), type: 'vec2<f32>' },
+    uRows: { value: SCREEN_HEIGHT, type: 'f32' },
     uCurve: { value: 0.11, type: 'f32' },
     uScan: { value: 0.4, type: 'f32' },
     uMask: { value: 0.2, type: 'f32' },
@@ -627,6 +658,7 @@ class CrtPass {
     bloom: TextureSource | null,
     fx: { shimmer: number; horizon: number; time: number; boostWarp: number },
     pane: { rect: Float32Array; grid: Float32Array },
+    rows = scene.pixelHeight,
   ): void {
     const u = this.uniforms.uniforms;
     u.uPane.set(pane.rect);
@@ -637,7 +669,8 @@ class CrtPass {
     u.uBoostWarp = fx.boostWarp;
     u.uSrcSize[0] = scene.pixelWidth;
     u.uSrcSize[1] = scene.pixelHeight;
-    const pxPerRow = (SCREEN_HEIGHT * outScale) / scene.pixelHeight;
+    u.uRows = rows;
+    const pxPerRow = (SCREEN_HEIGHT * outScale) / rows;
     // CRT off (bloom only): flat glass, no scanlines, grille, fringing, halation or vignette
     u.uCurve = crt ? 0.11 : 0;
     u.uScan = crt ? 0.4 * smoothstep(1.6, 3.0, pxPerRow) : 0;
@@ -647,7 +680,7 @@ class CrtPass {
     u.uVignette = crt ? 1 : 0;
     u.uBloomStrength = bloom ? BLOOM_STRENGTH : 0;
     // Edge blend about one screen pixel wide (never softer than half a game pixel)
-    u.uSharp = Math.max(2, pxPerRow);
+    u.uSharp = Math.max(2, (SCREEN_HEIGHT * outScale) / scene.pixelHeight);
     this.uniforms.update();
     const res = this.shader.resources;
     if (res.uScene !== scene) res.uScene = scene;
@@ -655,6 +688,9 @@ class CrtPass {
     if (res.uBloom !== glow) res.uBloom = glow;
   }
 }
+
+/** Screen effects all off */
+const NO_FX = { shimmer: 0, horizon: 0.5, time: 0, boostWarp: 0 };
 
 /** How much of the blurred glow is added back */
 const BLOOM_STRENGTH = 0.7;
@@ -956,6 +992,8 @@ export class PixiContext implements GpuContext {
   });
   private readonly batchPool: QuadBatch[] = [];
   private batchesUsed = 0;
+  /** How many of them the GPU already has */
+  private batchesSent = 0;
   private batch: QuadBatch | null = null;
   private readonly graphicsPool: Graphics[] = [];
   private graphicsUsed = 0;
@@ -1022,6 +1060,18 @@ export class PixiContext implements GpuContext {
   /** Curved shapes graded with a flat tint instead of the map; untinted after the frame */
   private readonly gradedShapes: Graphics[] = [];
   private screenCopies: RenderTexture[] = [];
+  /** Off by default (see ARCADE_FRAGMENT) */
+  private arcadeOn = false;
+  /** Rows of arcade pixels, and how many screen pixels each one is across (see setArcadeGrid) */
+  private arcadeRows = SCREEN_HEIGHT / 2;
+  private arcadeZoom = 2;
+  /** The 3D scene on its own, the same after screen effects, and what turns it into arcade pixels */
+  private worldRT: RenderTexture | null = null;
+  private worldFxRT: RenderTexture | null = null;
+  private worldFx: CrtPass | null = null;
+  private arcade: ScreenPass | null = null;
+  /** This frame's scene is already in arcade pixels, screen effects included */
+  private worldDone = false;
   private copiesUsed = 0;
   /** Draw calls in the last frame (quad batches + shape runs), for profiling */
   drawCalls = 0;
@@ -1070,6 +1120,7 @@ export class PixiContext implements GpuContext {
   setCrt(on: boolean): void {
     if (on === this.crtOn) return;
     this.crtOn = on;
+    if (this.arcadeOn) this.dropTargets(); // (the frame's size depends on it)
     this.resizeOutput();
   }
 
@@ -1080,6 +1131,43 @@ export class PixiContext implements GpuContext {
 
   setBloom(on: boolean): void {
     this.bloomOn = on;
+  }
+
+  /** The 3D scene in big, flat-coloured pixels; the HUD stays sharp on top. No antialiasing or bloom */
+  get arcadePixels(): boolean {
+    return this.arcadeOn;
+  }
+
+  setArcadePixels(on: boolean): void {
+    if (on === this.arcadeOn) return;
+    this.arcadeOn = on;
+    this.dropTargets();
+    this.resizeOutput();
+  }
+
+  /** Arcade pixels fill the screen exactly: `rows` of them, each `zoom` of its real pixels across */
+  setArcadeGrid(rows: number, zoom: number): void {
+    if (rows === this.arcadeRows && zoom === this.arcadeZoom) return;
+    this.arcadeRows = rows;
+    this.arcadeZoom = zoom;
+    if (!this.arcadeOn) return;
+    this.dropTargets();
+    this.resizeOutput();
+  }
+
+  /** What the whole frame, HUD included, is drawn at */
+  private get frameRes(): number {
+    if (!this.arcadeOn) return this.gameRes;
+    // The screen's real pixels, so the HUD is sharp; phones make do with two to each arcade pixel
+    return (this.arcadeRows * (LEGACY_GFX && !this.crtOn ? 2 : this.arcadeZoom)) / SCREEN_HEIGHT;
+  }
+
+  private get useAA(): boolean {
+    return this.aaOn && !this.arcadeOn;
+  }
+
+  private get useBloom(): boolean {
+    return this.bloomOn && !this.arcadeOn;
   }
 
   get antialiasEnabled(): boolean {
@@ -1129,7 +1217,7 @@ export class PixiContext implements GpuContext {
   }
 
   private resizeOutput(force = false): void {
-    const res = this.crtOn ? this.outScale : this.gameRes;
+    const res = this.crtOn && !this.arcadeOn ? this.outScale : this.frameRes;
     if (force || Math.abs(this.renderer.resolution - res) > 1e-6 || this.renderer.width !== this.viewWidth) {
       this.renderer.resize(this.viewWidth, SCREEN_HEIGHT, res);
     }
@@ -1143,6 +1231,12 @@ export class PixiContext implements GpuContext {
     this.sceneRT = null;
     this.gradeRT?.destroy(true);
     this.gradeRT = null;
+    this.worldRT?.destroy(true);
+    this.worldRT = null;
+    this.worldFxRT?.destroy(true);
+    this.worldFxRT = null;
+    this.worldFx = null;
+    this.arcade = null;
     this.bloom?.destroy();
     this.bloom = null;
     this.crt = null;
@@ -1340,7 +1434,8 @@ export class PixiContext implements GpuContext {
       this.batchPool.push(next);
     }
     this.batchesUsed += 1;
-    next.reset(blend, this.aaOn);
+    // (Arcade pixels: only the HUD is smoothed to fit the screen)
+    next.reset(blend, this.aaOn && (!this.arcadeOn || this.worldDone));
     next.light = light;
     this.meshBatch.set(next.mesh, next);
     next.slot = source ? next.slotOf(source) : 0;
@@ -2017,6 +2112,47 @@ export class PixiContext implements GpuContext {
     return copy;
   }
 
+  endWorld(): void {
+    if (!this.arcadeOn) return;
+    this.beginFrame();
+    const perUnit = this.arcadeRows / SCREEN_HEIGHT;
+    // Two by two for each arcade pixel
+    const make = (): RenderTexture =>
+      RenderTexture.create({ width: SCREEN_WIDTH, height: SCREEN_HEIGHT, resolution: perUnit * 2, scaleMode: 'nearest' });
+    this.worldRT ??= make();
+    this.renderItems(this.worldRT);
+    let scene = this.worldRT.source;
+    const fresh = !this.worldFx;
+    // Heat shimmer, boost warp and the checkpoint's glass bend the scene before it's put on the grid
+    // (and once at the start, so the first boost doesn't wait for it to be set up)
+    if (this.hasScreenFx || fresh) {
+      this.worldFxRT ??= make();
+      this.worldFx ??= new CrtPass();
+      this.worldFx.prepare(scene, 1, false, null, this.screenFx, this.pane);
+      this.renderer.render({ container: this.worldFx.stage, target: this.worldFxRT, clear: true });
+      this.drawCalls += 1;
+      scene = this.worldFxRT.source;
+    }
+    this.arcade ??= new ScreenPass(
+      'arcade-pixels',
+      ARCADE_FRAGMENT,
+      {
+        uScene: scene,
+        arcade: new UniformGroup({
+          uGrid: { value: new Float32Array([SCREEN_WIDTH * perUnit, this.arcadeRows]), type: 'vec2<f32>' },
+        }),
+      },
+      'highp',
+    );
+    if (this.arcade.shader.resources.uScene !== scene) this.arcade.shader.resources.uScene = scene;
+    this.items.push(this.arcade.stage);
+    this.worldDone = true;
+  }
+
+  private get hasScreenFx(): boolean {
+    return this.screenFx.shimmer > 0 || this.screenFx.boostWarp > 0.001 || this.pane.grid[3] > 0;
+  }
+
   // --- Frames ----------------------------------------------------------------------------
 
   private beginFrame(): void {
@@ -2032,7 +2168,7 @@ export class PixiContext implements GpuContext {
         page.source.update();
       }
     }
-    for (let i = 0; i < this.batchesUsed; i++) this.batchPool[i].upload();
+    for (; this.batchesSent < this.batchesUsed; this.batchesSent++) this.batchPool[this.batchesSent].upload();
     if (this.gradeItems.length && this.gradeRT) {
       this.stage.addChild(...this.gradeItems);
       this.renderer.render({ container: this.stage, target: this.gradeRT, clear: true, clearColor: [0, 0, 0, 0] });
@@ -2083,23 +2219,26 @@ export class PixiContext implements GpuContext {
   private present(): void {
     this.presentQueued = false;
     this.drawCalls = 0;
-    if (this.crtOn || this.bloomOn || this.aaOn || this.screenFx.shimmer > 0 || this.screenFx.boostWarp > 0.001 || this.pane.grid[3] > 0) {
+    const bloomOn = this.useBloom;
+    const fx = this.worldDone ? NO_FX : this.screenFx;
+    if (this.worldDone) this.pane.grid[3] = 0;
+    if (this.crtOn || bloomOn || this.useAA || (this.hasScreenFx && !this.worldDone)) {
       // Draw the frame at game resolution (4x multisampled with antialiasing on), then
       // through the final pass (CRT and / or bloom) at screen resolution
       this.sceneRT ??= RenderTexture.create({
         width: SCREEN_WIDTH,
         height: SCREEN_HEIGHT,
-        resolution: this.gameRes,
+        resolution: this.frameRes,
         scaleMode: 'linear',
-        antialias: this.aaOn,
+        antialias: this.useAA,
       });
-      if (this.bloomOn) this.bloom ??= new BloomPass(this.gameRes);
-      this.renderItems(this.sceneRT, this.bloomOn ? this.bloom!.emissive : undefined);
-      const glow = this.bloomOn ? this.bloom!.run(this.renderer, this.sceneRT.source) : null;
+      if (bloomOn) this.bloom ??= new BloomPass(this.gameRes);
+      this.renderItems(this.sceneRT, bloomOn ? this.bloom!.emissive : undefined);
+      const glow = bloomOn ? this.bloom!.run(this.renderer, this.sceneRT.source) : null;
       this.crt ??= new CrtPass();
-      this.crt.prepare(this.sceneRT.source, this.crtOn ? this.outScale : this.gameRes, this.crtOn, glow, this.screenFx, this.pane);
+      this.crt.prepare(this.sceneRT.source, this.crtOn && !this.arcadeOn ? this.outScale : this.frameRes, this.crtOn, glow, fx, this.pane, this.worldDone ? this.arcadeRows : undefined);
       this.renderer.render({ container: this.crt.stage, clear: true });
-      this.drawCalls += this.bloomOn ? 6 : 1;
+      this.drawCalls += bloomOn ? 6 : 1;
       for (const rt of this.retired) rt.destroy(true);
       this.retired.length = 0;
     } else {
@@ -2108,6 +2247,8 @@ export class PixiContext implements GpuContext {
     this.pane.grid[3] = 0;
     this.graphicsUsed = 0;
     this.batchesUsed = 0;
+    this.batchesSent = 0;
+    this.worldDone = false;
     this.copiesUsed = 0;
     this.frameNo += 1;
     // Free gradient colours not used for a couple of seconds

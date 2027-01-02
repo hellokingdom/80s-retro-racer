@@ -232,12 +232,8 @@ export function renderFrame(
 
   // 3. Project & Render Road Using Horizontal Slices of the Road Sprite
   // Dynamic speed-driven FOV widening: stretches perspective tunnel-vision as speed climbs
-  // and snaps wider on drift-exit turbo boosts for an unmistakable OutRun 2 sense of velocity!
-  const speedNorm = clamp(state.speed / MAX_SPEED, 0, 1.25)
-  const fovBoost =
-    Math.pow(clamp((speedNorm - 0.32) / 0.68, 0, 1), 1.35) * 0.16 +
-    clamp(state.boostTimer / 0.25, 0, 1) * 0.09 +
-    clamp((speedNorm - 1.0) * 0.25, 0, 0.06)
+  // and opens wider on drift-exit turbo boosts for an unmistakable OutRun 2 sense of velocity!
+  const fovBoost = state.cameraFov
   const liveCameraDepth = CAMERA_DEPTH / (1 + fovBoost)
   // Exact pitch that locks the road vanishing line to `SCREEN_HEIGHT/2 + horizonShift` even during FOV boost
   const effectivePitch = horizonShift / (liveCameraDepth * (SCREEN_HEIGHT / 2))
@@ -632,6 +628,7 @@ export function renderFrame(
   // Crisp peripheral arcade wind / speed lines radiating from the horizon at high velocity & turbo
   renderSpeedLines(ctx, state, horizonShift, baseSegment.curve)
   if (useCamFx) ctx.restore()
+  gpu.endWorld?.()
 
   // Floating arcade skid callouts (CHAIN X2!, CLOSE CALL!, PERFECT BOOST!)
   renderDriftCallout(ctx, state)

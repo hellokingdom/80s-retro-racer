@@ -544,6 +544,9 @@ export interface GameState {
   cameraRoll: number;
   /** Smooth camera zoom punch (1.0 normal, subtle pull on deep skid, punch forward on turbo exit) */
   cameraZoom: number;
+  /** How much wider than normal the view is (0 = not at all), and how fast that's changing (see cameraFov.ts) */
+  cameraFov: number;
+  cameraFovSpeed: number;
   /** Seconds since last mid-skid near-miss bonus */
   nearMissAge: number;
   /** Close passes in a row, each within WEAVE_CHAIN_WINDOW of the last */
