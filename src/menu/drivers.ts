@@ -45,8 +45,8 @@ export const driverView = { id: DRIVERS[0].id as DriverId, at: -10, dir: 1 };
 
 export const driverById = (id: DriverId): Driver => DRIVERS.find((d) => d.id === id) ?? DRIVERS[0];
 
-/** Poses on each sheet, two across and two down (made by tools/menu/drivers.py) */
-export const POSE = { ready: 0, point: 1, helmet: 2, cheer: 3 } as const;
+/** Poses on each sheet, three across and two down (made by tools/menu/drivers.py) */
+export const POSE = { ready: 0, point: 1, helmet: 2, cheer: 3, cool: 4, gutted: 5 } as const;
 export type Pose = (typeof POSE)[keyof typeof POSE];
 /** A pose's place on the sheet: its chest is in the middle, its feet `feet` down, and it's about `tall` high */
 export const CELL = { w: 540, h: 660, feet: 652, tall: 640 };
@@ -70,7 +70,7 @@ export async function loadDrivers(): Promise<void> {
   );
 }
 
-export const poseCorner = (pose: Pose): { x: number; y: number } => ({ x: (pose % 2) * CELL.w, y: Math.floor(pose / 2) * CELL.h });
+export const poseCorner = (pose: Pose): { x: number; y: number } => ({ x: (pose % 3) * CELL.w, y: Math.floor(pose / 3) * CELL.h });
 
 /** A character standing at x, y, `height` tall (`stretch` makes them taller and thinner) */
 export function drawDriver(ctx: GpuContext, id: DriverId, pose: Pose, x: number, y: number, height: number, stretch = 1): void {

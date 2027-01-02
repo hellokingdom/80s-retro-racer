@@ -7,16 +7,20 @@ import { ROUTE_NAMES } from '../engine/route';
 import { HYPER_TIER, TIERS } from '../engine/score';
 import type { GameState, Track } from '../types';
 import { bake } from './bake';
-import { courseStill } from './courseClips';
 import { type Rect, barButtons, drawMenuBar } from './menuParts';
+import { drawResultDriver, moodFor } from './resultDriver';
 import { boxPoints, drawGlass, drawGlint } from './menuScene';
 import { type NeonInk, type NeonStyle, neonFit, neonText, neonWidth } from './neonType';
 import { drawCardNight, drawChequers, drawShutters, easeIn, easeOut, overshoot } from './titleCard';
 
 const clamp = (v: number): number => Math.max(0, Math.min(1, v));
 
-/** The middle of the picture, and the left and width of the words, from the middle of the screen */
-const ART = { x: -286, y: 158 };
+/** Where your driver stands, and the left and width of the words, from the middle of the screen */
+const ART = { x: -286 };
+/** The medal (or the stopwatch) at their side, and under their feet how you did and the song */
+const BADGE = { x: -118, y: 336 };
+const VERDICT = { y: 405 };
+const SONG = { y: 456, cover: 28 };
 const WORDS = { x: -108, w: 540 };
 const TABLE = { y: 188, row: 25 };
 const STAT = { y: 332, w: 172, h: 48, gap: 12 };
@@ -187,37 +191,13 @@ export function renderResults(ctx: GpuContext, state: GameState, track: Track): 
     ctx.globalCompositeOperation = 'source-over';
   }
 
-  // --- The course, or the song's cover
-  const view = course ? courseStill(course.id) : null;
-  const cover = view ?? log.song?.cover ?? null;
-  const w = view ? 288 : 190;
-  const h = view ? 162 : 190;
-  const artIn = overshoot((age - 0.3) / 0.38);
-  if (artIn > 0.01) {
-    ctx.save();
-    ctx.translate(artX + offL - (1 - clamp(artIn)) * 260, ART.y);
-    const k = artIn * (1 + state.beatPulse * 0.02);
-    ctx.scale(k, k);
-    drawGlass(ctx, view ? 'resView' : 'resCover', -w / 2, -h / 2, w, h, boxPoints(w, h), { line: ['#ffe27a', '#ffa62e'], fill: '#0c0826', round: 3, thick: 4, glow: 16 });
-    if (cover) {
-      ctx.imageSmoothingEnabled = Boolean(view);
-      ctx.drawImage(cover, -w / 2, -h / 2, w, h);
-      ctx.imageSmoothingEnabled = true;
-    } else neonText(ctx, 'BEAT FM', 0, -12, 24, 'chrome', 'label', 'center');
-    ctx.restore();
-  }
-  const songIn = easeOut((age - 0.45) / 0.3);
-  if (log.song && songIn > 0) {
-    const x = artX + offL - (1 - songIn) * 320;
-    const name = neonFit(log.song.title, 14, 9, 290, 'label');
-    neonText(ctx, name.text, x, 272, name.size, 'white', 'label', 'center');
-    const by = neonFit(log.song.artist, 10, 8, 280);
-    neonText(ctx, by.text, x, 293, by.size, 'cyan', 'plain', 'center');
-  }
-
-  // --- The medal, stamped on
+  // --- Your driver, in front of the sun
   const since = age - CUE.medal;
   const medal = result?.medal ?? null;
+  const onX = artX - (1 - easeOut((age - 0.3) / 0.38)) * (artX + 200);
+  drawResultDriver(ctx, onX + offL, t, state.beatPulse, moodFor(made, medal, state.newBestRecord), age - 0.3, since);
+
+  // --- The medal, stamped on
   if (since > 0 && result) {
     const land = clamp(since / 0.16);
     const words = easeOut((since - 0.1) / 0.25);
@@ -225,16 +205,15 @@ export function renderResults(ctx: GpuContext, state: GameState, track: Track): 
     if (medal) {
       const k = (1 + 1.6 * (1 - land) ** 2) * 0.78;
       ctx.globalAlpha = land;
-      ctx.drawImage(medalPicture(medal), x - 140 - 60 * k, 372 - 75 * k, 120 * k, 150 * k);
+      ctx.drawImage(medalPicture(medal), x + BADGE.x - 60 * k, BADGE.y - 75 * k, 120 * k, 150 * k);
       ctx.globalAlpha = 1;
-      if (since > 0.16) drawGlint(ctx, x - 124, 362, 60, Math.max(0, Math.sin((since - 0.16) * 2.4)) ** 2);
+      if (since > 0.16) drawGlint(ctx, x + BADGE.x + 16, BADGE.y - 10, 60, Math.max(0, Math.sin((since - 0.16) * 2.4)) ** 2);
     }
-    const left = medal ? x - 84 : x - 120;
     ctx.globalAlpha = words;
     const title = neonFit(medal ? `${medal} MEDAL` : 'NO MEDAL', 22, 14, 230, 'label');
-    neonText(ctx, title.text, left + (1 - words) * 30, 346, title.size, medal === 'gold' ? 'gold' : medal === 'silver' ? 'ice' : medal ? 'pink' : 'dim', 'label');
+    neonText(ctx, title.text, x + (1 - words) * 30, VERDICT.y, title.size, medal === 'gold' ? 'gold' : medal === 'silver' ? 'ice' : medal ? 'pink' : 'dim', 'label', 'center');
     const next = result.next;
-    neonText(ctx, next ? `${next.medal} IS ${raceTimeText(next.time)}` : result.bonus > 0 ? `TIME BONUS +${result.bonus}` : 'AS GOOD AS IT GETS', left + (1 - words) * 30, 378, 11, 'white');
+    neonText(ctx, next ? `${next.medal} IS ${raceTimeText(next.time)}` : result.bonus > 0 ? `TIME BONUS +${result.bonus}` : 'AS GOOD AS IT GETS', x + (1 - words) * 30, VERDICT.y + 28, 11, 'white', 'plain', 'center');
     ctx.globalAlpha = 1;
   }
 
@@ -247,16 +226,33 @@ export function renderResults(ctx: GpuContext, state: GameState, track: Track): 
     const ring = Math.sin(since * 70) * 0.16 * clamp(1 - (since - 0.16) / 0.5) * land;
     ctx.save();
     ctx.globalAlpha = land;
-    ctx.translate(x - 140, 372);
+    ctx.translate(x + BADGE.x, BADGE.y);
     ctx.rotate(ring);
     ctx.drawImage(stopwatch(), -60 * k, -75 * k, 120 * k, 150 * k);
     ctx.restore();
-    const left = x - 84 + (1 - words) * 30;
+    const at = x + (1 - words) * 30;
     const done = state.timeoutCompletion;
     ctx.globalAlpha = words;
-    neonText(ctx, done >= 0.85 ? 'SO CLOSE!' : done >= 0.5 ? 'OVER HALFWAY' : 'OUT OF TIME', left, 346, 22, 'pink', 'label');
-    neonText(ctx, `${(log.kmToGo ?? 0).toFixed(1)} KM FROM THE LINE`, left, 378, 11, 'white');
+    neonText(ctx, done >= 0.85 ? 'SO CLOSE!' : done >= 0.5 ? 'OVER HALFWAY' : 'OUT OF TIME', at, VERDICT.y, 22, 'pink', 'label', 'center');
+    neonText(ctx, `${(log.kmToGo ?? 0).toFixed(1)} KM FROM THE LINE`, at, VERDICT.y + 28, 11, 'white', 'plain', 'center');
     ctx.globalAlpha = 1;
+  }
+
+  // --- The song you raced to
+  const songIn = easeOut((age - 0.45) / 0.3);
+  if (log.song && songIn > 0) {
+    const side = log.song.cover ? SONG.cover + 10 : 0;
+    const name = neonFit(log.song.title, 13, 9, 280 - side, 'label');
+    const by = neonFit(log.song.artist, 9, 8, 280 - side);
+    const wide = side + Math.max(neonWidth(name.text, name.size, 'label'), neonWidth(by.text, by.size));
+    const x = artX + offL - (1 - songIn) * (artX + 200) - wide / 2;
+    if (log.song.cover) {
+      ctx.fillStyle = '#ffa62e';
+      ctx.fillRect(x - 1.5, SONG.y - 1.5, SONG.cover + 3, SONG.cover + 3);
+      ctx.drawImage(log.song.cover, x, SONG.y, SONG.cover, SONG.cover);
+    }
+    neonText(ctx, name.text, x + side, SONG.y + 1, name.size, 'white', 'label');
+    neonText(ctx, by.text, x + side, SONG.y + 18, by.size, 'cyan');
   }
 
   // --- Where you finished, and in what time
