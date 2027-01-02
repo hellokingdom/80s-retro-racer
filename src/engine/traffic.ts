@@ -30,6 +30,8 @@ const GRID_ROLL = 0.35;
 const OTHER_BRANCH_VISIBLE = 480;
 /** A car counts as passed once it is this far behind you (and as ahead again once this far in front) */
 const PASS_MARGIN = 2;
+/** Nothing to meet this close to the finish (segments, about three seconds flat out), so nothing's in the way as you cross */
+const FINISH_CLEAR = 450;
 /** Beat length (seconds) to space patterns by when there's no beat, and its limits */
 const DEFAULT_BEAT = 0.5;
 const MIN_BEAT = 0.38;
@@ -316,7 +318,7 @@ function meetingPoint(playerProgress: number, ahead: number, speed: number): num
 
 /**
  * Lays out the next pattern with its first vehicle at `start` (course progress). Leaves the
- * road empty (returns false) if you'd meet it at a fork, or past the end of the course.
+ * road empty (returns false) if you'd meet it at a fork, at the finish or past the end of the course.
  */
 function layPattern(state: GameState, track: Track, playerProgress: number, start: number): boolean {
   const plan = state.trafficPlan;
@@ -331,6 +333,8 @@ function layPattern(state: GameState, track: Track, playerProgress: number, star
   const intensity = trafficIntensity(track, metRoute, metAt);
   const stream = mix(STREAM_EASY, STREAM_HARD, intensity);
   const met = Math.floor((meetingPoint(playerProgress, ahead, stream) - playerProgress + state.position) / SEGMENT_LENGTH);
+  const line = track.routes[metRoute].finishIndex;
+  if (line !== undefined && met + track.offset[state.routeId] > track.offset[metRoute] + line - FINISH_CLEAR) return false;
   let curve = 0;
   for (let n = 0; n <= 240; n += 12) {
     const seg = segmentAt(track, state.routeId, met + n, state.forkChoice);
@@ -584,7 +588,6 @@ export function updateTraffic(state: GameState, track: Track, dt: number): void 
   state.traffic = state.traffic.filter((car) => {
     car.z += car.speed * dt;
     if (!followRoad(track, car)) return false;
-    if (state.phase === 'finished') return true; // the camera has stayed behind, and can still see it
     const gap = progressOf(track, car.route, car.z) - camera;
     if (car.ahead && gap < -PASS_MARGIN * SEGMENT_LENGTH) car.ahead = false;
     else if (!car.ahead && gap > PASS_MARGIN * SEGMENT_LENGTH) car.ahead = true; // it got back in front (you slowed down)

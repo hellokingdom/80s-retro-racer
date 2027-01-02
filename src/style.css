@@ -451,6 +451,32 @@ body {
   }
 }
 
+/* For testing on a phone (see devReplay.ts) */
+.replay-buttons {
+  position: fixed;
+  top: max(env(safe-area-inset-top), 0.6rem);
+  left: max(env(safe-area-inset-left), 0.6rem);
+  z-index: 6;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.replay-buttons[hidden] {
+  display: none;
+}
+
+.replay-buttons button {
+  height: 2.5rem;
+  padding: 0 0.7rem;
+  font: inherit;
+  font-size: 0.7rem;
+  color: #ffe96b;
+  background: rgba(13, 4, 36, 0.8);
+  border: 2px solid rgba(255, 233, 107, 0.55);
+  border-radius: 0.6rem;
+  touch-action: manipulation;
+}
+
 /* The controller cursor (see padUi.ts): a glowing ring round the button it's on */
 .pad-focus {
   outline: 3px solid #2cf6ff !important;

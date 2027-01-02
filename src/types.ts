@@ -499,6 +499,8 @@ export interface RaceLog {
   best: number | null;
   /** How far short of the line you ran out of time (null if you made it) */
   kmToGo: number | null;
+  /** Only replaying the end (see devReplay.ts): it doesn't count as a best time */
+  practice: boolean;
   /** Going again from the results is this same race, not picking another song */
   again: boolean;
   /** What was playing as the race ended */
