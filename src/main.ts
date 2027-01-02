@@ -157,6 +157,7 @@ import { renderFrame } from './engine/renderer';
 import { PixiContext } from './engine/pixiContext';
 import { courseKm, generateCourse } from './engine/courseGen';
 import { routeMapFor } from './engine/routeMap';
+import { BARRIER_LIMIT, barrierAt } from './engine/valley';
 import { buildArcadeCourseTrack, buildDemoTrack, buildTrack, setParFinish } from './engine/track';
 import type { GameState, InputState, RouteId, SpriteAtlas, TimerMode, Track } from './types';
 
@@ -2950,6 +2951,15 @@ function stepSimulation(
 
   const xLimit = 2.0 + FORK_SEPARATION * currentSegment.fork;
   state.playerX = clamp(state.playerX + state.lateralVelocity * dt, -xLimit, xLimit);
+  // Steel barriers along a drop: the car scrapes along them, never through
+  const railSide = state.playerX < 0 ? -1 : 1;
+  if (Math.abs(state.playerX) > BARRIER_LIMIT && barrierAt(currentSegment, railSide)) {
+    state.playerX = railSide * BARRIER_LIMIT;
+    const hit = state.lateralVelocity * railSide;
+    if (hit > 0) state.lateralVelocity *= -0.25;
+    state.speed *= 1 - 0.5 * dt;
+    if (!headless && state.speed > MAX_SPEED * 0.12) spawnRailSparks(state, railSide, hit);
+  }
   if (Math.abs(state.playerX) >= xLimit - 0.01) {
     state.lateralVelocity *= 0.4;
   }
@@ -3146,6 +3156,25 @@ function spawnImpactEffects(state: GameState, impact: Impact): void {
         color: Math.random() < 0.5 ? '#e8e4f7' : '#8d86a8',
       });
     }
+  }
+}
+
+/** Sparks off the barrier, from the side of the car that's against it; a shower for a hard hit */
+function spawnRailSparks(state: GameState, side: -1 | 1, hit: number): void {
+  for (let i = 0; i < (hit > 0.5 ? 12 : 2); i++) {
+    const v = 140 + Math.random() * 240;
+    const a = Math.random() * 1.1;
+    state.particles.push({
+      x: SCREEN_WIDTH / 2 + side * (88 + Math.random() * 14),
+      y: SCREEN_HEIGHT - 70 - Math.random() * 34,
+      vx: -side * Math.cos(a) * v * (Math.random() < 0.7 ? 0.6 : -0.3),
+      vy: -Math.sin(a) * v,
+      size: 3 + Math.random() * 3,
+      life: 0,
+      maxLife: 0.18 + Math.random() * 0.25,
+      kind: 'spark',
+      color: Math.random() < 0.5 ? '#ffe96b' : Math.random() < 0.5 ? '#ff9a2e' : '#ffffff',
+    });
   }
 }
 

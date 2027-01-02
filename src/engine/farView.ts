@@ -2,6 +2,7 @@ import type { RoadSegment, SegmentPoint } from '../types';
 import { FORK_SEPARATION, SCREEN_WIDTH } from './constants';
 import type { DrawContext, GpuContext } from './pixiContext';
 import { clamp, lerp } from './projection';
+import { drawLedge } from './valley';
 import { drawFarWater, drawWaterSlab, shoreAt } from './sea';
 
 /**
@@ -63,20 +64,24 @@ export function drawFarTrack(
   const { x, w } = last.p2.screen;
   const z = last.p2.camera.z;
   hazeAt(z);
-  ground(ctx, last, top, bottom);
+  ground(ctx, last, top, bottom, x, w, x, 0);
   const side = last.waterSide;
   const edge = shoreAt(last, 'far');
   if (side) drawFarWater(ctx, side, top, bottom, (s) => x + side * w * edge * s, w, z, hazeAt);
 }
 
-function ground(ctx: DrawContext, seg: RoadSegment, top: number, bottom: number): void {
+/** `xn`, `wn`: the road's middle and half-width at the bottom; `xf`, `wf` at the top */
+function ground(ctx: DrawContext, seg: RoadSegment, top: number, bottom: number, xn: number, wn: number, xf: number, wf: number): void {
+  const fill = (): void => {
+    if (!drawLedge(ctx, seg, 1, 0, xn, wn, bottom, xf, wf, top)) ctx.fillRect(0, top, SCREEN_WIDTH, bottom - top);
+  };
   ctx.globalAlpha = 1;
   ctx.fillStyle = seg.grassLight;
-  ctx.fillRect(0, top, SCREEN_WIDTH, bottom - top);
+  fill();
   // The light and dark bands, run together
   ctx.globalAlpha = 0.5;
   ctx.fillStyle = seg.grassDark;
-  ctx.fillRect(0, top, SCREEN_WIDTH, bottom - top);
+  fill();
   ctx.globalAlpha = 1;
 }
 
@@ -85,11 +90,11 @@ function slab(ctx: DrawContext, gpu: Partial<GpuContext>, seg: RoadSegment, near
   const b = seg.p2.screen;
   const top = Math.floor(b.y);
   const bottom = Math.ceil(clip);
-  ground(ctx, seg, top, bottom);
   // Where the near end is cut off by a crest
   const t = clamp((clip - b.y) / Math.max(0.001, a.y - b.y), 0, 1);
   const x = lerp(b.x, a.x, t);
   const w = lerp(b.w, a.w, t);
+  ground(ctx, seg, top, bottom, x, w, b.x, b.w);
   if (seg.vergeRight && x < SCREEN_WIDTH) {
     ctx.fillStyle = seg.vergeRight.dark;
     ctx.fillRect(Math.max(0, x), top, SCREEN_WIDTH - Math.max(0, x), bottom - top);

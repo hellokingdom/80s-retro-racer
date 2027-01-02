@@ -64,6 +64,10 @@ const LAND: Readonly<Record<string, Sides>> = {
   'KIRKSTONE PASS': both({ art: 'fell', shape: 'hill', foot: 2.7, width: 4.6, height: 18500, tint: [1, 0.93, 0.9] }),
   'ALPINE SNOW PASS': both({ art: 'snow', shape: 'hill', foot: 2.8, width: 4.4, height: 21000 }),
 
+  // Cliff roads: a jagged wall on one side, and the valley far below on the other (see valley.ts)
+  CLIFFS: [{ art: 'crag', shape: 'cliff', foot: 2.15, width: 2.1, height: 25000, vary: 0.5, repeat: 96 }, null],
+  BALCONY: [null, { art: 'crag', shape: 'cliff', foot: 2.15, width: 2.1, height: 25000, vary: 0.5, repeat: 96 }],
+
   // Deserts
   'VALLEY OF KINGS': both({ art: 'dunes', shape: 'hill', foot: 2.9, width: 3.9, height: 13500, vary: 0.55 }),
   'DESERT HIGHWAY': both({ art: 'redrock', shape: 'cliff', foot: 3, width: 3.8, height: 18500, vary: 0.65 }),

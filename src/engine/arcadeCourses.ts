@@ -12,7 +12,8 @@ export type ArcadeCourseId =
   | 'pharaohsRun'
   | 'alpineSummit'
   | 'mojaveNeon'
-  | 'midnightExpress';
+  | 'midnightExpress'
+  | 'alpineCliffs';
 
 export interface ArcadeCourseAct {
   zone: ZoneId;
@@ -61,7 +62,7 @@ const s = (
 ): SectionStep => ({ type: 'section', zone, enter, hold, leave, curve, hill });
 
 /**
- * Eight curated single-path arcade courses showcasing every biome, landmark, and parallax
+ * Nine curated single-path arcade courses showcasing every biome, landmark, and parallax
  * horizon vista in the game — from sunny South Beach cruises to rain-slicked midnight blitzes.
  */
 export const ARCADE_COURSES: readonly ArcadeCourseDef[] = [
@@ -480,6 +481,56 @@ export const ARCADE_COURSES: readonly ArcadeCourseDef[] = [
       },
     ],
   },
+
+  {
+    id: 'alpineCliffs',
+    name: 'CLIFFHANGER',
+    subtitle: 'ROCK WALL, STEEL RAIL, LONG DROP',
+    stars: 4,
+    difficultyLabel: 'HARD',
+    difficulty: 0.55,
+    backdrop: 'cliffs',
+    accent: '#ffd27a',
+    previewSky: ['#1f55c4', '#7cc6f4', '#fff0cf'],
+    previewGround: ['#6f9a4e', '#587f42'],
+    lightingArc: [0.06, 0.46],
+    trafficProfile: 'mist',
+    acts: [
+      {
+        zone: 'alpineCliffs',
+        title: 'EAGLE WALL',
+        steps: [
+          s('alpineCliffs', 38, 105, 38, 2.9, 10),
+          s('alpineCliffs', 38, 95, 38, -2.7, -8),
+          s('alpineCliffs', 35, 110, 35, 0, 8),
+          s('alpineCliffs', 38, 100, 38, 3.3, -6),
+          s('alpineCliffs', 35, 95, 35, -3, 8),
+        ],
+      },
+      {
+        zone: 'alpineBalcony',
+        title: 'THE BALCONY',
+        steps: [
+          s('alpineBalcony', 38, 100, 38, -3.2, 12),
+          s('alpineBalcony', 38, 95, 38, 3, -10),
+          s('alpineBalcony', 35, 105, 35, -3.5, 12),
+          s('alpineBalcony', 35, 105, 35, 0, -6),
+          s('alpineBalcony', 38, 95, 38, 3.3, 8),
+        ],
+      },
+      {
+        zone: 'alpineCliffs',
+        title: 'DEVIL\'S ELBOW',
+        steps: [
+          s('alpineCliffs', 38, 100, 38, 3.6, 12),
+          s('alpineCliffs', 38, 95, 38, -3.4, -10),
+          s('alpineCliffs', 35, 100, 35, 3.7, 10),
+          s('alpineCliffs', 35, 105, 35, 0, -8),
+          s('alpineCliffs', 38, 95, 38, -3.6, 8),
+        ],
+      },
+    ],
+  },
 ];
 
 export function courseById(id: string | null | undefined): ArcadeCourseDef {
@@ -521,6 +572,7 @@ const COURSE_HILL_PROFILE: Record<ArcadeCourseId, { min: number; range: number; 
   alpineSummit:    { min: 36, range: 36, heightLimit: 118 },
   mojaveNeon:      { min: 26, range: 28, heightLimit: 88 },
   midnightExpress: { min: 30, range: 32, heightLimit: 100 },
+  alpineCliffs:    { min: 20, range: 22, heightLimit: 50 },
 };
 
 /**

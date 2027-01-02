@@ -20,6 +20,7 @@ export type BackdropId =
   | 'woods'
   | 'lakes'
   | 'alpine'
+  | 'cliffs'
   | 'canyon'
   | 'amalfi'
   | 'autumn'
@@ -49,6 +50,7 @@ export const ALL_BACKDROP_IDS: readonly BackdropId[] = [
   'woods',
   'lakes',
   'alpine',
+  'cliffs',
   'canyon',
   'amalfi',
   'autumn',
@@ -95,6 +97,8 @@ const ZONE_NAME_TO_BACKDROP: Record<string, BackdropId> = {
   'KIRKSTONE PASS': 'lakes',
 
   'ALPINE SNOW PASS': 'alpine',
+  CLIFFS: 'cliffs',
+  BALCONY: 'cliffs',
 
   'AMALFI CLIFFS': 'amalfi',
   'CYPRESS RIDGE': 'canyon',
@@ -113,9 +117,10 @@ const ZONE_NAME_TO_BACKDROP: Record<string, BackdropId> = {
 /**
  * Vistas across open sea: how many rows of water are painted along the bottom of `mountains`.
  * They're drawn with that waterline on the horizon, where the game's own sea takes over, and
- * without their `hills`, which would stand in the middle of it.
+ * without their `hills`, which would stand in the middle of it. (`cliffs` looks out over a valley
+ * the game draws itself in the same way: see engine/valley.ts.)
  */
-export const SEA_VISTAS: Partial<Record<BackdropId, number>> = { beach: 28, coast: 13, volcanic: 14, amalfi: 10, causeway: 32 };
+export const SEA_VISTAS: Partial<Record<BackdropId, number>> = { cliffs: 9, beach: 28, coast: 13, volcanic: 14, amalfi: 10, causeway: 32 };
 
 export function backdropForZoneName(zoneName: string): BackdropId {
   return ZONE_NAME_TO_BACKDROP[zoneName] ?? 'miami';
@@ -2308,8 +2313,9 @@ function createExpresswayBackdrop(): BackdropSet {
   };
 }
 
-/** Build all 18 classic 80s/90s arcade course backdrops */
+/** Build all 19 classic 80s/90s arcade course backdrops */
 export function buildAllBackdrops(): Record<BackdropId, BackdropSet> {
+  const alpine = createAlpineBackdrop();
   return {
     miami: createMiamiBackdrop(),
     beach: createBeachBackdrop(),
@@ -2320,7 +2326,8 @@ export function buildAllBackdrops(): Record<BackdropId, BackdropSet> {
     blossom: createBlossomBackdrop(),
     woods: createWoodsBackdrop(),
     lakes: createLakesBackdrop(),
-    alpine: createAlpineBackdrop(),
+    alpine,
+    cliffs: { ...alpine, id: 'cliffs', label: 'CLIFFS' },
     canyon: createCanyonBackdrop(),
     amalfi: createAmalfiBackdrop(),
     autumn: createAutumnBackdrop(),

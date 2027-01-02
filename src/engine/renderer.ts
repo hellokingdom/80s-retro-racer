@@ -8,6 +8,7 @@ import {
 } from './arcadeHud'
 import { drawFarTrack, FAR_DISTANCE } from './farView'
 import { drawSea, SEA_DEEP, setSeaFrame } from './sea'
+import { drawBarrier, drawDropFace, drawLedge, drawRim, drawValley, hasValley, slopeDepth } from './valley'
 import { drawSides, setViewEnd, sidePropY } from './sideTerrain'
 import { drawCoastSprite, coastInView, coastPropY, drawCoastGround, recordCoastHorizon } from './coastTerrain'
 import { BRIDGE_LENGTH, BRIDGE_SCALE, GATE_KINDS, LANDMARK_KINDS } from './routeLandmarks'
@@ -385,13 +386,43 @@ export function renderFrame(
   // Followed road's curve offset at every distance ahead, so the other branch can be placed relative to it
   const chosenX: number[] = []
   if (!hasAlt) {
-    // Fast single-strand path: no fork branch in view
-    paintFar(
-      projectStrand(chosen, 0, startCursor, !coastalPass, false, null, undefined, (n, cursor) => {
+    // Fast single-strand path: no fork branch in view. Over a valley, that and the cliff below
+    // the road come first, so the road's drawn after it's all been placed
+    const valley = hasValley(baseSegment)
+    const ledge: VisibleSlice[] = []
+    const end = (
+      projectStrand(chosen, 0, startCursor, !coastalPass && !valley, false, valley ? ledge : null, undefined, (n, cursor) => {
         chosenX[n] = cursor.curveX
         chosenX[n + 1] = cursor.curveX + cursor.curveDx
-      }),
+      })
     )
+    if (valley) {
+      drawValley(ctx, sprites.sides, {
+        camY, depth: liveCameraDepth, pitch: effectivePitch, turned: state.mountainOffset,
+        position: state.position, across: camX, horizon: SCREEN_HEIGHT * 0.5 + horizonShift, haze: hazeRgb,
+      })
+    }
+    paintFar(end)
+    if (valley) {
+      for (let i = farSegs.length - 1; i >= 0; i--) {
+        setDistanceFog(ctx, state, farSegs[i].p1.camera.z)
+        drawDropFace(ctx, farSegs[i], sprites.sides)
+      }
+      for (let i = entries.length - 1; i >= 0; i--) {
+        setDistanceFog(ctx, state, entries[i].seg.p1.camera.z)
+        drawDropFace(ctx, entries[i].seg, sprites.sides)
+        if (entries[i].n < 1 || entries[i].seg.p1.camera.z <= CAMERA_DEPTH * 220) continue
+        sceneryAlpha = smoothstep01((DRAW_DISTANCE - entries[i].n) / SCENERY_FADE_SEGMENTS)
+        slopePass = true
+        renderSegmentSprites(ctx, entries[i].seg, sprites, state, -1, atmosphere, entries[i].n)
+        slopePass = false
+        sceneryAlpha = 1
+      }
+      for (const { seg, clipY } of ledge) {
+        setDistanceFog(ctx, state, seg.p1.camera.z)
+        renderRoadSegmentFromSprite(ctx, seg, clipY, sprites)
+      }
+    }
   } else {
     // Fork branch visible: project both strands, record the chosen road's screen corridor,
     // and paint both strands strictly far-to-near so nearer chosen road and chosen asphalt
@@ -545,6 +576,7 @@ export function renderFrame(
     drawSides(ctx, seg, sprites, windowLight)
     if (seg.bridgeStep !== undefined) renderBridgeCables(ctx, seg, seg.bridgeStep)
     if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state, coastalPass ? n : -1, atmosphere, n)
+    drawBarrier(ctx, seg, sprites.sides, sceneryAlpha)
     sceneryAlpha = 1
     if (seg.divider) renderForkDivider(ctx, seg, seg.divider, sprites, state)
     if (seg.checkpoint) renderCheckpointGate(ctx, seg, state, !isAlt, isAlt ? gateColour(altId) : gateColour(kids ? kids[state.forkChoice] : null))
@@ -588,6 +620,7 @@ export function renderFrame(
     }
     if (seg.bridgeStep !== undefined) renderBridgeCables(ctx, seg, seg.bridgeStep)
     if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state, coastalPass ? n : -1, atmosphere, n)
+    drawBarrier(ctx, seg, sprites.sides, 1)
     if (seg.divider) renderForkDivider(ctx, seg, seg.divider, sprites, state)
     if (seg.checkpoint) renderCheckpointGate(ctx, seg, state, !isAlt, isAlt ? gateColour(altId) : gateColour(kids ? kids[state.forkChoice] : null))
     if (seg.pickups.length > 0) renderSegmentPickups(ctx, seg, sprites, state)
@@ -3564,6 +3597,11 @@ function renderShaftPassFlash(ctx: DrawContext, state: GameState): void {
   ;(ctx as Partial<GpuContext>).setEmissive?.(true)
 }
 
+/**
+ * Trees on a slope below the road are drawn twice: whole, before the road's painted over their
+ * feet (this pass, nothing else is drawn), then with the rest of the scenery from road level up
+ */
+let slopePass = false
 function renderSegmentSprites(
   ctx: DrawContext,
   seg: RoadSegment,
@@ -3581,10 +3619,12 @@ function renderSegmentSprites(
   const leadSide = state.beatCount % 2 === 0 ? -1 : 1
 
   for (const item of seg.sprites) {
+    const depth = slopeDepth(seg, item.offset)
+    if (slopePass && depth === 0) continue
     const spriteX =
       seg.p1.screen.x +
       scale * item.offset * ROAD_HALF_WIDTH * (SCREEN_WIDTH / 2)
-    const spriteY = coastRow < 0 ? sidePropY(seg, item.offset) : coastPropY(seg, item.offset)
+    const spriteY = (coastRow < 0 ? sidePropY(seg, item.offset) : coastPropY(seg, item.offset)) + (depth * scale * SCREEN_HEIGHT) / 2
 
     const variants = sprites.propVariants[item.kind]
     const variantIdx = variants ? (item.variant ?? 0) % variants.length : 0
@@ -3622,7 +3662,7 @@ function renderSegmentSprites(
 
     if (destX + destW < 0 || destX > SCREEN_WIDTH) continue
 
-    const clip = coastRow < 0 ? seg.clip : SCREEN_HEIGHT
+    const clip = coastRow < 0 && !slopePass ? seg.clip : SCREEN_HEIGHT
     const clipH = Math.max(0, spriteY - clip)
     if (clipH >= destH) continue
 
@@ -3636,7 +3676,7 @@ function renderSegmentSprites(
 
     // Draw tree light shafts right behind the tree sprite so palm fronds & trunks naturally
     // silhouette the shaft origin and light only emerges out from the trees onto the roadside
-    if (isTree && !seg.fork) {
+    if (isTree && !seg.fork && depth === 0) {
       renderTreeLightShaft(
         ctx,
         seg,
@@ -3854,6 +3894,15 @@ function renderRoadGroundOnly(
   if (yBottom <= yTop || spanY <= 0.0001) return
 
   ctx.fillStyle = seg.isLight ? seg.grassLight : seg.grassDark
+  const a = seg.p1.screen
+  const b = seg.p2.screen
+  const tf = clamp((yTop - b.y) / spanY, 0, 1)
+  const tn = clamp((yBottom - b.y) / spanY, 0, 1)
+  const xn = lerp(b.x, a.x, tn), wn = lerp(b.w, a.w, tn), xf = lerp(b.x, a.x, tf), wf = lerp(b.w, a.w, tf)
+  if (drawLedge(ctx, seg, tn, tf, xn, wn, yBottom, xf, wf, yTop)) {
+    drawRim(ctx, seg, tn, tf, xn, wn, yBottom, xf, wf, yTop)
+    return
+  }
   ctx.fillRect(0, yTop, SCREEN_WIDTH, yBottom - yTop)
 
   // Forks: right of centre is the ground of the area that road leads to

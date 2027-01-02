@@ -790,6 +790,11 @@ export interface GameState {
 
 /** The kinds of land that rise beside the road (assets/sides) */
 export type SideArt =
+  | 'armco'
+  | 'crag'
+  | 'drop'
+  | 'valley'
+  | 'village'
   | 'amalfi'
   | 'autumn'
   | 'basalt'

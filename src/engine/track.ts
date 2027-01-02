@@ -17,6 +17,7 @@ import { easeIn, easeInOut, easeOut } from './projection';
 import { ALL_ROUTES, FINISH_ROUTES, ROUTE_TREE, roadDifficulty } from './route';
 import { COURSE, FORK_LENGTH, START_LINE_SEGMENT } from './course';
 import type { CourseStep, ForkKind } from './course';
+import { installValley } from './valley';
 import { expandArcadeActSteps, type ArcadeCourseDef } from './arcadeCourses';
 
 export type ZoneId =
@@ -47,6 +48,8 @@ export type ZoneId =
   | 'patterdale'
   | 'kirkstonePass'
   | 'alpinePass'
+  | 'alpineCliffs'
+  | 'alpineBalcony'
   | 'volcanicAtoll'
   | 'mojaveStrip'
   | 'amalfiCoast'
@@ -233,6 +236,19 @@ const ZONES: Record<ZoneId, ZoneStyle> = {
     grassLight: '#e8f3fc',
     grassDark: '#cfe3f5',
   },
+  // Cliff roads: the drop is on the right, then on the left (see valley.ts)
+  alpineCliffs: {
+    id: 'alpineCliffs',
+    name: 'CLIFFS',
+    grassLight: '#6f9a4e',
+    grassDark: '#618a45',
+  },
+  alpineBalcony: {
+    id: 'alpineBalcony',
+    name: 'BALCONY',
+    grassLight: '#6f9a4e',
+    grassDark: '#618a45',
+  },
   volcanicAtoll: {
     id: 'volcanicAtoll',
     name: 'VOLCANIC ATOLL',
@@ -300,6 +316,8 @@ const LOOSE_LAYOUT_ZONES = new Set([
   'VOLCANIC ATOLL',
   'COAST HIGHWAY',
   'AMALFI CLIFFS',
+  'CLIFFS',
+  'BALCONY',
   'THE FORK',
   'FOREST FORK',
   'COAST FORK',
@@ -1412,6 +1430,21 @@ class TrackBuilder {
         break;
       }
 
+      case 'alpineCliffs':
+      case 'alpineBalcony': {
+        // Cliff roads: boulders and pines at the foot of the wall. (Nothing stands on the other
+        // side but a barrier: see valley.ts)
+        const wall = zone.id === 'alpineCliffs' ? -1 : 1;
+        for (let i = start; i < end; i++) {
+          const local = i - start;
+          if (local % 17 === 0) this.addSprite(i, { kind: 'pine', offset: wall * (1.78 + rand(i * 2.3) * 0.5), scale: 0.8 + rand(i * 3.1) * 0.45 });
+          if (local % 11 === 4) this.addSprite(i, { kind: 'crag', offset: wall * (1.9 + rand(i * 4.7) * 0.5), scale: 0.6 + rand(i * 5.3) * 0.5 });
+          if (local % 7 === 3) this.addSprite(i, { kind: 'bracken', offset: wall * (1.62 + rand(i * 5.9) * 0.4), scale: 0.9 });
+          if (local % 190 === 120) this.addSprite(i, { kind: 'waterfall', offset: wall * (2.75 + rand(i * 6.1) * 0.3), scale: 1.25 });
+        }
+        break;
+      }
+
       case 'volcanicAtoll': {
         // Volcanic Surf Atoll: dark basalt sea stacks, flaming tiki totems, tropical ferns, outrigger canoes & reef arches!
         for (let i = start; i < end; i++) {
@@ -2361,6 +2394,7 @@ export function buildArcadeCourseTrack(course: ArcadeCourseDef): Track {
   }
   stageGate(route, course.id);
   installSides(route);
+  installValley(route);
   installSea(route);
   // Install coastal cliffs terrain prototype if the course uses Coast Highway
   if (course.acts.some((a) => a.zone === 'coastHighway')) {

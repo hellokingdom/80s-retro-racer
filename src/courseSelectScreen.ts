@@ -73,9 +73,9 @@ const H = 264;
 const STAGE = { x: 24, y: 31, w: 372, h: 118 };
 const PREV = { x: 5, y: 76, w: 16, h: 28 };
 const NEXT = { x: W - 21, y: 76, w: 16, h: 28 };
-const THUMB_W = 42;
+const THUMB_W = 40;
 const THUMB_H = 26;
-const THUMB_GAP = 4;
+const THUMB_GAP = 3;
 const THUMB_Y = 205;
 const KEY_Y = 239;
 const KEY_H = 18;
@@ -241,7 +241,7 @@ function drawCoursePreview(
 /**
  * COURSE SELECT: a pixel-art 16-bit SEGA arcade stage selector drawn on one canvas,
  * featuring live animated parallax previews built from the game's actual biome backdrops,
- * difficulty stars, 3-act itinerary, saved personal best times/medals, and 8 mini postcard chips.
+ * difficulty stars, 3-act itinerary, saved personal best times/medals, and mini postcard chips.
  */
 export function createCourseSelectScreen(
   parent: Element,

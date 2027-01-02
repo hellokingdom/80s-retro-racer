@@ -65,6 +65,7 @@ const GATES: Record<ArcadeCourseId, readonly [kind: GateKind | 'mistViaduct', sc
   alpineSummit: ['mistViaduct', 10.4],
   mojaveNeon: ['gateRock', 5],
   midnightExpress: ['gateJukebox', 5.5],
+  alpineCliffs: ['mistViaduct', 10.4],
 };
 export const GATE_KINDS = Object.values(GATES).map(([kind]) => kind);
 /** Far enough from the grid to fit the tallest on screen */

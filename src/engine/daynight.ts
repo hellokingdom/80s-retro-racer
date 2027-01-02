@@ -127,6 +127,12 @@ const BIOME_SKIES: Record<BackdropId, BiomeSkyPalette> = {
     sunset: stop('#181054', '#69248f', '#eb4b9a', '#ffbe99', '#ff8cc8', '#fff9c4', '#ff9975', '#ff3d85'),
     night: stop('#02061c', '#091a47', '#133b6e', '#256b85', '#6effd8', '#fff275', '#ff7b3b', '#ff2a85'),
   },
+  cliffs: {
+    // High summer: deep blue, clearing to pale blue over the valley
+    day: stop('#0a3fc2', '#2f9df2', '#9fe2ff', '#dff3ff', '#eaf7ff', '#ffffff', '#fffbe0', '#ffd98a'),
+    sunset: stop('#1a1256', '#6a2c92', '#ee5f86', '#ffc27d', '#ff9f8a', '#fff9c4', '#ffa35c', '#ff4b7a'),
+    night: stop('#02061c', '#0a1a48', '#1a3a70', '#3a5f8c', '#8fc8ff', '#fff275', '#ff7b3b', '#ff2a85'),
+  },
   canyon: {
     day: stop('#0f52cc', '#38aaf2', '#ffd187', '#ffaa66', '#ffbf6e', '#ffffff', '#fff5a8', '#ffad4d'),
     sunset: stop('#1c0d4a', '#7d206b', '#e64545', '#ffb347', '#ff7a3d', '#fff794', '#ff7b33', '#ff2e55'),
