@@ -2,6 +2,7 @@ import {
   PLAYER_CAR_PAINTS,
   type CarSpriteSet,
   type PlayerCarPaint,
+  carFrameForYaw,
 } from './assets/carSprite';
 import { PLAYER_CARS, type PlayerCarId } from './assets/playerCars';
 import { PAL, TRIM_CYAN, ditherRect, drawEllipse, drawKey, drawPanel, makeCanvas, pixelText } from './pixelUi';
@@ -313,8 +314,7 @@ export function createCarSelectScreen(
     activeSet ??= actions.getSprites(PLAYER_CARS[carIdx].id, paint);
     if (!activeSet) return;
     const yawNorm = Math.sin(t * 0.88) * 0.88;
-    const count = activeSet.count;
-    const frameIdx = Math.max(0, Math.min(count - 1, Math.round(((yawNorm + 1) / 2) * (count - 1))));
+    const frameIdx = carFrameForYaw(activeSet, yawNorm * activeSet.maxYawRad);
     const carFrame = activeSet.frames[frameIdx][Math.floor(wheelTick) % 2];
     const scale = 0.5;
     const dw = Math.round(carFrame.width * scale);

@@ -307,7 +307,7 @@ export function playerCarPlacement(
   const w = spriteW * scaleX;
   const h = spriteH * scaleY;
   const shiftX = -visualYaw * (CAR_YAW_SHIFT + holdPull * 12);
-  const x = Math.round(SCREEN_WIDTH / 2 - w / 2 + shiftX);
+  const x = SCREEN_WIDTH / 2 - w / 2 + shiftX;
   const bottomY = SCREEN_HEIGHT + 18;
   const groundY = Math.round(bottomY - h);
   return { x, groundY, w, h, scaleX, scaleY };

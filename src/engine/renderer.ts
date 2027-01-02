@@ -39,7 +39,8 @@ import {
   pixelText,
 } from '../pixelUi'
 import { backdropForZoneName, SEA_VISTAS, type BackdropId, type BackdropSet } from '../assets/backdrops'
-import { CAR_CANVAS_HEIGHT, CAR_CANVAS_WIDTH, PLAYER_MAX_YAW_RAD, yawToFrameIndex } from '../assets/carSprite'
+import { CAR_CANVAS_HEIGHT, CAR_CANVAS_WIDTH, PLAYER_MAX_YAW_RAD, carFrameForYaw } from '../assets/carSprite'
+import { playerCarPose, type CarPiece } from './carPose'
 import { sampleCrashFrames } from '../assets/heroCarCrashSprite'
 import type {
   GameState,
@@ -2036,7 +2037,7 @@ function renderTraffic(
         ? clamp((car.targetLane - car.lane) * 0.45, -0.28, 0.28)
         : 0
     const yaw = heading - Math.atan2(camX, camZ) + laneLean
-    const frame = yawToFrameIndex(clamp(yaw / set.maxYawRad, -1, 1), set.count)
+    const frame = carFrameForYaw(set, yaw)
     const img = set.frames[frame][wheelFrame]
 
     // Exact 1:1 scale relative to the player car (size === 1.0 when camZ === PLAYER_Z, regardless of CAMERA_HEIGHT or FOV boost)
@@ -2967,7 +2968,7 @@ function renderHeadlights(
   // The beams leave the car's nose. Seen from behind that is hidden under the roof line, so
   // start them where the road meets a point just inside the top of the car sprite, at the
   // lamps' sideways position on the car. The car is drawn after, so it covers the join.
-  const car = sprites.car.frames[yawToFrameIndex(state.visualYaw, sprites.car.count)][0]
+  const car = sprites.car.frames[0][0]
   const place = playerCarPlacement(state.visualYaw, state.driftDepth, car.width, car.height)
   const carH = place.h
   // Same top edge the car is drawn at (including its bounce and hill tilt), so the beams ride with it
@@ -5289,10 +5290,23 @@ function renderPlayerCarGroundLayer(
   }
 }
 
+/** Draws the player's car, or one of its light masks (`top` is its first row), or a strip of one, at its exact angle */
+function drawCarLayer(ctx: DrawContext, pieces: CarPiece[], img: HTMLCanvasElement, top: number, from = 0, to = img.width): void {
+  for (const { x0, x1, y0, y1, move } of pieces) {
+    const a = Math.max(x0, from)
+    const w = Math.min(x1, to) - a
+    if (w <= 0) continue
+    ctx.save()
+    ctx.transform(...move)
+    ctx.drawImage(img, a, top + y0, w, y1 - y0, a, y0, w, y1 - y0)
+    ctx.restore()
+  }
+}
+
 // Each sign sweeps a narrow strip from the rear glass towards its side of the car.
 // Work in sprite coordinates: body roll, bob and drift perspective apply to both passes.
 function renderSceneryGlints(
-  ctx: DrawContext, mask: HTMLCanvasElement, chosen: (n: number) => RoadSegment | undefined,
+  ctx: DrawContext, pieces: CarPiece[], mask: HTMLCanvasElement, chosen: (n: number) => RoadSegment | undefined,
   carSegment: number, worldX: number, rearCentre: number, driftYaw: number,
 ): void {
   const reach = 18 // segments on either side of the car, ~0.29 s total at top speed
@@ -5319,9 +5333,9 @@ function renderSceneryGlints(
       const x = Math.round(centre - 10)
       const row = pink ? 0 : height
       ctx.globalAlpha = strength * opacity
-      ctx.drawImage(mask, x, row, 18, height, x, 0, 18, height)
+      drawCarLayer(ctx, pieces, mask, row, x, x + 18)
       ctx.globalAlpha *= 0.46
-      ctx.drawImage(mask, x + 22, row, 3, height, x + 22, 0, 3, height)
+      drawCarLayer(ctx, pieces, mask, row, x + 22, x + 25)
     }
   }
   ctx.restore()
@@ -5338,17 +5352,17 @@ function beatLight(state: GameState): number {
 }
 
 /** One of the car's light masks (0 pink, 1 blue, 2 pink lamplight, 3 amber lamplight), at strength `a`. In car pixels. */
-function drawCarLight(ctx: DrawContext, masks: HTMLCanvasElement, which: 0 | 1 | 2 | 3, a: number): void {
+function drawCarLight(ctx: DrawContext, pieces: CarPiece[], masks: HTMLCanvasElement, which: 0 | 1 | 2 | 3, a: number): void {
   if (a < 0.01) return
   const height = masks.height / 4
   ctx.save()
   ;(ctx as Partial<GpuContext>).setEmissive?.(0.45)
   // Mixed into the paint first: light only added on top washes the paint out
   ctx.globalAlpha = a * 0.85
-  ctx.drawImage(masks, 0, which * height, masks.width, height, 0, 0, masks.width, height)
+  drawCarLayer(ctx, pieces, masks, which * height)
   ctx.globalCompositeOperation = 'lighter'
   ctx.globalAlpha = a * 0.6
-  ctx.drawImage(masks, 0, which * height, masks.width, height, 0, 0, masks.width, height)
+  drawCarLayer(ctx, pieces, masks, which * height)
   ;(ctx as Partial<GpuContext>).setEmissive?.(true)
   ctx.restore()
 }
@@ -5385,7 +5399,7 @@ function renderPlayerCar(
   cameraLateral: number,
 ): void {
   const burnout = introBurnoutPose(state.phase, state.phaseTime, Boolean(state.startScreen) || isTitleCardHolding(state))
-  const frameIdx = yawToFrameIndex(state.visualYaw, sprites.car.count)
+  const { frame: frameIdx, anchors, pieces, last } = playerCarPose(state, sprites.car)
   const wheelFrame: 0 | 1 = burnout.active
     ? Math.floor(state.time * 28) % 2 === 0
       ? 0
@@ -5394,7 +5408,6 @@ function renderPlayerCar(
       ? 0
       : 1
   const car = sprites.car.frames[frameIdx][wheelFrame]
-  const anchors = sprites.car.anchors[frameIdx]
 
   // Keep the car planted on the tarmac across hills & crests (subtle nose pitch only, never floating up)
   const hillLift = clamp(-residualSlope * 14, -6, 6)
@@ -5403,7 +5416,8 @@ function renderPlayerCar(
   const scaleY = basePlace.scaleY * burnout.scaleMult
   const carDrawW = car.width * scaleX
   const carDrawH = car.height * scaleY
-  const carX = Math.round(basePlace.x + (basePlace.w - carDrawW) * 0.5 + burnout.offsetX)
+  // (Not rounded to whole pixels sideways: that shows as a shiver while the car glides round)
+  const carX = basePlace.x + (basePlace.w - carDrawW) * 0.5 + burnout.offsetX
   const groundY = Math.round(basePlace.groundY + (basePlace.h - carDrawH) + burnout.offsetY + hillLift)
 
   const bob = playerCarBob(state, 0)
@@ -5575,8 +5589,7 @@ function renderPlayerCar(
   if (!ghost) renderBeatUnderglow(ctx, state, carX + carDrawW / 2, carY + carDrawH * 0.9, carDrawW * 0.95)
 
   // Keep the rear bumper & wing planted; add a subtle OutRun 2 body lean into deep ~45° slides
-  const frameYaw = (frameIdx / Math.max(1, sprites.car.count - 1)) * 2 - 1
-  const subRoll = clamp((state.visualYaw - frameYaw) * 0.055 - state.driftAngle * 0.032, -0.05, 0.05)
+  const subRoll = clamp(-state.driftAngle * 0.032, -0.05, 0.05)
   const pitchScaleY = 1 + clamp(residualSlope * 0.08, -0.03, 0.03)
   const pivotX = carX + ((anchors.leftTire.x + anchors.rightTire.x) * 0.5) * scaleX
   const pivotY = carY + ((anchors.leftTire.y + anchors.rightTire.y) * 0.5) * scaleY
@@ -5591,11 +5604,20 @@ function renderPlayerCar(
   if (ghost) ctx.globalAlpha = 0.35
   ctx.translate(carX, carY)
   ctx.scale(scaleX, scaleY)
-  ctx.drawImage(car, 0, 0)
+  if (last) {
+    // One of the two is always solid, so the road never shows through the car
+    const solid = ctx.globalAlpha
+    ctx.globalAlpha = solid * Math.min(1, 2 - 2 * last.gone)
+    drawCarLayer(ctx, last.pieces, sprites.car.frames[last.frame][wheelFrame], 0)
+    ctx.globalAlpha = solid * Math.min(1, 2 * last.gone)
+    drawCarLayer(ctx, pieces, car, 0)
+    ctx.globalAlpha = solid
+  } else drawCarLayer(ctx, pieces, car, 0)
   const mask = sprites.car.reflectionMasks?.[frameIdx]
   if (mask) {
-    const rearCentre = (anchors.leftLight.x + anchors.rightLight.x + anchors.rightLight.w) / 2
-    renderSceneryGlints(ctx, mask, chosen, basePercent + PLAYER_Z / SEGMENT_LENGTH,
+    const { leftLight, rightLight } = sprites.car.anchors[frameIdx]
+    const rearCentre = (leftLight.x + rightLight.x + rightLight.w) / 2
+    renderSceneryGlints(ctx, pieces, mask, chosen, basePercent + PLAYER_Z / SEGMENT_LENGTH,
       state.playerX + cameraLateral, rearCentre, state.driftDir ? state.visualYaw : 0)
   }
   const light = sprites.car.lightMasks?.[frameIdx]
@@ -5604,9 +5626,9 @@ function renderPlayerCar(
     for (const kind of ['streetLight', 'sodiumLamp'] as const) {
       const lamp = LAMPS[kind]!
       const lit = lampLightOnCar(kind, lamp, chosen, basePercent + PLAYER_Z / SEGMENT_LENGTH, state.playerX + cameraLateral)
-      drawCarLight(ctx, light, lamp.mask, lit * alpha)
+      drawCarLight(ctx, pieces, light, lamp.mask, lit * alpha)
     }
-    drawCarLight(ctx, light, state.roadBeatLast % 2 === 0 ? 0 : 1, beatLight(state) * Math.exp(-state.stripeBumpAge / BEAT_LIGHT_FADE) * alpha)
+    drawCarLight(ctx, pieces, light, state.roadBeatLast % 2 === 0 ? 0 : 1, beatLight(state) * Math.exp(-state.stripeBumpAge / BEAT_LIGHT_FADE) * alpha)
   }
   ctx.restore()
 

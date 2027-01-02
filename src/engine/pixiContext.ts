@@ -41,6 +41,7 @@ export type DrawContext = Pick<
   | 'translate'
   | 'rotate'
   | 'scale'
+  | 'transform'
   | 'setTransform'
   | 'fillRect'
   | 'strokeRect'
@@ -1375,6 +1376,10 @@ export class PixiContext implements GpuContext {
 
   scale(x: number, y: number): void {
     this.prepend(x, 0, 0, y, 0, 0);
+  }
+
+  transform(a: number, b: number, c: number, d: number, e: number, f: number): void {
+    this.prepend(a, b, c, d, e, f);
   }
 
   setTransform(a?: number | DOMMatrix2DInit, b?: number, c?: number, d?: number, e?: number, f?: number): void {

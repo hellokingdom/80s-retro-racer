@@ -571,6 +571,11 @@ export interface GameState {
   visualYaw: number;
   /** Angular velocity for natural chassis settle out of drifts */
   visualYawVel: number;
+  /** The player's car frame last drawn (see playerCarPose) */
+  carFrame: number;
+  /** The frame before that, and when it changed (state.time) */
+  carFrameLast: number;
+  carFrameAt: number;
   /** Drift charge (0..1) that grants an exit boost when released */
   driftCharge: number;
   /** Remaining post-drift mini-turbo boost duration in seconds */

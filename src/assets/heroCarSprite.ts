@@ -1,5 +1,5 @@
 import heroCarSheetUrl from './heroCarSheet.webp';
-import { HERO_CAR_ANCHORS } from './heroCarData';
+import { HERO_CAR_ANCHORS, HERO_CAR_TURN } from './heroCarData';
 import {
   CAR_CANVAS_HEIGHT,
   CAR_CANVAS_WIDTH,
@@ -8,11 +8,9 @@ import {
   type CarSpriteSet,
 } from './carSprite';
 
-export const HERO_CAR_YAW_STEPS = 17;
 const HERO_CAR_SHEET_COLS = 6;
-/** Traffic uses the inner 13 turn angles (±31.5°), matching its narrower yaw range */
-const TRAFFIC_SLICE_START = 2;
-const TRAFFIC_SLICE_END = 15; // exclusive -> 13 frames (y02..y14)
+/** Traffic turns less far, so it goes without this many of the sharpest angles each side */
+const TRAFFIC_SKIPS = 2;
 
 function loadImage(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -155,12 +153,12 @@ function lightMask(frame: HTMLCanvasElement): HTMLCanvasElement {
   return mask;
 }
 
-/** Cuts a car's sheet of 17 turn angles, six to a row, into sprites */
+/** Cuts a car's sheet of turn angles (as many as there are anchors), six to a row, into sprites */
 export async function loadCarSheet(url: string, anchors: CarAnchors[]): Promise<CarSpriteSet> {
   const sheet = await loadImage(url);
   const frames: Array<[HTMLCanvasElement, HTMLCanvasElement]> = [];
 
-  for (let i = 0; i < HERO_CAR_YAW_STEPS; i++) {
+  for (let i = 0; i < anchors.length; i++) {
     const col = i % HERO_CAR_SHEET_COLS;
     const row = Math.floor(i / HERO_CAR_SHEET_COLS);
 
@@ -186,7 +184,7 @@ export async function loadCarSheet(url: string, anchors: CarAnchors[]): Promise<
   }
 
   return {
-    count: HERO_CAR_YAW_STEPS,
+    count: anchors.length,
     maxYawRad: PLAYER_MAX_YAW_RAD,
     frames,
     anchors,
@@ -195,19 +193,18 @@ export async function loadCarSheet(url: string, anchors: CarAnchors[]): Promise<
   };
 }
 
-/** Loads the sprite sheet of the player's car (17 turn angles × 2 wheel frames) */
-export function loadHeroCarSpriteSet(): Promise<CarSpriteSet> {
-  return loadCarSheet(heroCarSheetUrl, HERO_CAR_ANCHORS);
+/** Loads the sprite sheet of the player's car (21 turn angles × 2 wheel frames) */
+export async function loadHeroCarSpriteSet(): Promise<CarSpriteSet> {
+  return { ...(await loadCarSheet(heroCarSheetUrl, HERO_CAR_ANCHORS)), turn: HERO_CAR_TURN };
 }
 
 /** Slices the inner yaw range for traffic cars so they reuse the same sprite art */
 export function sliceTrafficCarSpriteSet(full: CarSpriteSet): CarSpriteSet {
-  const halfFull = (full.count - 1) / 2;
-  const halfSlice = (TRAFFIC_SLICE_END - TRAFFIC_SLICE_START - 1) / 2;
+  const end = full.count - TRAFFIC_SKIPS;
   return {
-    count: TRAFFIC_SLICE_END - TRAFFIC_SLICE_START,
-    maxYawRad: full.maxYawRad * (halfSlice / halfFull),
-    frames: full.frames.slice(TRAFFIC_SLICE_START, TRAFFIC_SLICE_END),
-    anchors: full.anchors.slice(TRAFFIC_SLICE_START, TRAFFIC_SLICE_END),
+    count: end - TRAFFIC_SKIPS,
+    maxYawRad: full.maxYawRad * (1 - (2 * TRAFFIC_SKIPS) / (full.count - 1)),
+    frames: full.frames.slice(TRAFFIC_SKIPS, end),
+    anchors: full.anchors.slice(TRAFFIC_SKIPS, end),
   };
 }

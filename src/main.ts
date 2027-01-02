@@ -6,7 +6,6 @@ import {
   PLAYER_CAR_PAINTS,
   type CarSpriteSet,
   type PlayerCarPaint,
-  yawToFrameIndex,
 } from './assets/carSprite';
 import { buildPaintedCrashSpriteSet, type CrashSpriteSet } from './assets/heroCarCrashSprite';
 import { loadClassicCar } from './assets/classicCarSprite';
@@ -150,6 +149,7 @@ import { START_LINE_SEGMENT } from './engine/course';
 import { FrameStats } from './engine/frameStats';
 import { InputController } from './engine/input';
 import { clamp } from './engine/projection';
+import { playerCarPose } from './engine/carPose';
 import { updateCameraFov } from './engine/cameraFov';
 import { FramePacer } from './engine/framePacer';
 import { renderFrame } from './engine/renderer';
@@ -441,6 +441,9 @@ async function bootstrap(): Promise<void> {
     driftCalloutAge: 99,
     visualYaw: 0,
     visualYawVel: 0,
+    carFrame: 0,
+    carFrameLast: 0,
+    carFrameAt: -1,
     driftCharge: 0,
     boostTimer: 0,
     boostDuration: 0,
@@ -2496,7 +2499,7 @@ function stepSimulation(
       state.driftPeakThrottle = throttle;
       state.driftCenterCoastTime = 0;
       state.brakeTapAge = 99;
-      // Smooth OutRun 2 weight-transfer kick so the Ferrari sweeps cleanly through all 17 yaw frames
+      // Smooth OutRun 2 weight-transfer kick so the Ferrari sweeps cleanly through all the yaw frames
       state.driftDepth = Math.max(state.driftDepth, 0.25);
       state.driftAngle = dir * Math.max(Math.abs(state.driftAngle), 0.36);
       state.visualYawVel = dir * 3.8;
@@ -3287,8 +3290,7 @@ function updateDriftEffects(
   speedRatio: number,
   roadCurve: number,
 ): void {
-  const frameIdx = yawToFrameIndex(state.visualYaw, sprites.car.count);
-  const anchors = sprites.car.anchors[frameIdx];
+  const { anchors } = playerCarPose(state, sprites.car);
   const basePlace = playerCarPlacement(state.visualYaw, state.driftDepth, CAR_CANVAS_WIDTH, CAR_CANVAS_HEIGHT);
   const gridHold = Boolean(state.startScreen) || (state.titleCard !== null && state.titleCard.age < TITLE_CARD_REVEAL_AT);
   const burnout = introBurnoutPose(state.phase, state.phaseTime, gridHold);

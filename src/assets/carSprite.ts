@@ -9,7 +9,14 @@ export interface CarAnchors {
   /** Red clearance marker lights along the top roof edge (box trucks) */
   roofLights?: Array<{ x: number; y: number }>;
   exhausts: Array<{ x: number; y: number }>;
+  /** How far the car is really turned in this frame (radians), where that's been measured */
+  yaw?: number;
 }
+
+/** A turn's path for one part of the car: a + b * turn + c * turn^2, turn 0 (straight) to 1 (full) */
+type TurnPath = readonly [number, number, number];
+/** The smooth turn a car's frames are fitted to (see tools/hero-car/shape.py) */
+export type CarTurn = Readonly<Record<'near' | 'far' | 'span' | 'lamp' | 'roof' | 'tilt', TurnPath>>;
 
 export interface CarSpriteSet {
   /** Number of discrete yaw frames (odd number, centered at 0 rad) */
@@ -20,6 +27,8 @@ export interface CarSpriteSet {
   frames: Array<[HTMLCanvasElement, HTMLCanvasElement]>;
   /** Precomputed 3D-projected anchor positions for each yaw frame */
   anchors: CarAnchors[];
+  /** Lets the player's car glide between frames (see playerCarPose) */
+  turn?: CarTurn;
   /** Traffic only: pre-baked pixel-exact feathered contact shadow per yaw frame */
   shadows?: HTMLCanvasElement[];
   /** Player only: per-yaw glass and fender masks, pink and cyan stacked vertically. */
@@ -1179,6 +1188,16 @@ export function buildCarSpriteSet(
 export function yawToFrameIndex(normalizedYaw: number, count: number): number {
   const clamped = Math.max(-1, Math.min(1, normalizedYaw));
   return Math.round(((clamped + 1) / 2) * (count - 1));
+}
+
+/** The frame painted nearest to this angle (radians), by the frames' measured angles if they have them */
+export function carFrameForYaw(set: CarSpriteSet, yawRad: number): number {
+  if (set.anchors[0].yaw === undefined) return yawToFrameIndex(yawRad / set.maxYawRad, set.count);
+  let best = 0;
+  for (let i = 1; i < set.count; i++) {
+    if (Math.abs(set.anchors[i].yaw! - yawRad) < Math.abs(set.anchors[best].yaw! - yawRad)) best = i;
+  }
+  return best;
 }
 
 /** A car paint job: the red paint's shading remapped from shadow to mid tone to highlight */
