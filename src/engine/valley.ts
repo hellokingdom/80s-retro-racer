@@ -112,6 +112,9 @@ export function tintMist(rgb: [number, number, number]): void {
 /** How thick haze gets on the far road and walls of a cliff road: as much as the valley they stand over */
 export const CLIFF_HAZE = 0.78;
 
+/** The side of the road with a drop right beside it here (-1 left, 1 right), or 0 */
+export const valleySide = (seg: RoadSegment): -1 | 0 | 1 => (barrierAt(seg, 1) ? 1 : barrierAt(seg, -1) ? -1 : 0);
+
 export const hasValley = (seg: RoadSegment): boolean => ledges.has(seg);
 /** Is there a barrier on this side (-1 left, 1 right) of the road here? */
 export const barrierAt = (seg: RoadSegment, side: number): boolean => (ledges.get(seg)?.near[side < 0 ? 0 : 1] ?? Infinity) < BARRIER_EDGE;

@@ -17,6 +17,7 @@ import { easeIn, easeInOut, easeOut } from './projection';
 import { ALL_ROUTES, FINISH_ROUTES, ROUTE_TREE, roadDifficulty } from './route';
 import { COURSE, FORK_LENGTH, START_LINE_SEGMENT } from './course';
 import type { CourseStep, ForkKind } from './course';
+import { installTunnels } from './tunnel';
 import { installValley } from './valley';
 import { expandArcadeActSteps, type ArcadeCourseDef } from './arcadeCourses';
 
@@ -2395,6 +2396,7 @@ export function buildArcadeCourseTrack(course: ArcadeCourseDef): Track {
   stageGate(route, course.id);
   installSides(route);
   installValley(route);
+  installTunnels(route, [0, ...checkpoints].map((from, i) => [from, checkpoints[i] ?? route.finishIndex ?? route.segments.length] as const));
   installSea(route);
   // Install coastal cliffs terrain prototype if the course uses Coast Highway
   if (course.acts.some((a) => a.zone === 'coastHighway')) {

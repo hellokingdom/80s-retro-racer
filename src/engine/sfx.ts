@@ -1193,6 +1193,28 @@ export function playNearMissSfx(): void {
   tone(ac, 1318.51, 0.065, 0.18, 0.055, 'sine', 1340);
 }
 
+/** Through a waterfall: a heavy slap of water, then the hiss of it streaming off */
+export function playSplashSfx(): void {
+  const ac = audio(true);
+  if (!ac || ac.state !== 'running') return;
+  const t0 = ac.currentTime;
+  for (const [type, from, to, peak, length] of [['lowpass', 1500, 260, 0.2, 0.42], ['highpass', 1800, 5200, 0.055, 1.15]] as const) {
+    const src = ac.createBufferSource();
+    src.buffer = longNoiseBuffer(ac);
+    const filter = ac.createBiquadFilter();
+    filter.type = type;
+    filter.frequency.setValueAtTime(from, t0);
+    filter.frequency.exponentialRampToValueAtTime(to, t0 + length);
+    const amp = ac.createGain();
+    amp.gain.setValueAtTime(0.0001, t0);
+    amp.gain.linearRampToValueAtTime(peak, t0 + 0.02);
+    amp.gain.exponentialRampToValueAtTime(0.0001, t0 + length);
+    src.connect(filter).connect(amp).connect(ac.destination);
+    src.start(t0);
+    src.stop(t0 + length + 0.02);
+  }
+}
+
 /**
  * Tactile kerb rumble thump + bright rising arcade chime when clipping the inside apex during a drift.
  */

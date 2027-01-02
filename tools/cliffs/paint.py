@@ -5,6 +5,8 @@
 crag: the jagged wall. drop: the face below the road's edge, fading out at its foot.
 valley: the land far below, from straight above, tiling both ways. armco: the barrier.
 village: three little towns, for standing on the valley floor.
+falls, spray, drops: the waterfall tunnels' water (src/engine/tunnel.ts): a sheet of it, the mist at
+its foot, and drops on the windscreen.
 """
 import os
 import numpy as np
@@ -192,5 +194,35 @@ def village():
     im.save(OUT + 'village.webp', lossless=True)
 
 
+def falls():
+    """A sheet of falling water, holding its pattern twice over from top to bottom so it can slide down"""
+    h, w = 256, 256
+    strand, fine, clump = noise(h, w, 5, 60, 101), noise(h, w, 1.4, 22, 102), noise(h, w, 14, 16, 103)
+    t = .5 + .2 * strand + .15 * fine + .1 * clump
+    img = ramp(pal('3f9fd0 6cc4e6 9fe0f4 cdf2fb f2fdff ffffff'), t); a = np.clip(.3 + .75 * t + .12 * clump, 0, 1)
+    a = np.round(a * 6) / 6; side = np.clip(np.minimum(np.arange(w), w - 1 - np.arange(w)) / 26 + .12 * fine, 0, 1); a = a * (side > .35)
+    save('falls', np.vstack([img, img]), np.vstack([a, a]) * 255)
+
+
+def spray():
+    """A puff of mist: soft, but in steps like the rest of the art"""
+    n = 128; Y, X = np.mgrid[:n, :n]; d = np.hypot(X - 64, (Y - 64)) / 62 + .12 * noise(n, n, 9, 9, 111)
+    save('spray', np.full((n, n, 3), 244.) - [14, 4, 0], np.round(np.clip(1 - d, 0, 1) ** 1.3 * 8) / 8 * 220)
+
+
+def drops():
+    """Four drops of water on glass, side by side, each 64 across: dark where they bend the sky down, bright below"""
+    n = 64; Y, X = np.mgrid[:n, :n]; out = np.zeros((n, n * 4, 4)); r = np.random.default_rng(5)
+    for k in range(4):
+        a = np.arctan2(Y - 33, X - 32); R = 22 + (1.2 + k) * np.sin(2 * a + r.uniform(0, 6)) + 1.5 * np.sin(3 * a + r.uniform(0, 6)) + (3 * np.maximum(0, np.sin(a)) if k > 1 else 0)
+        d = np.hypot(X - 32, Y - 33) / R; inside = d < 1; low = (Y - 33) / R
+        rgb = ramp(pal('1d4f78 2f79a8 58aed2 93d8ee d4f6ff'), .42 + .5 * low * d); al = np.where(inside, .34 + .42 * d ** 3, 0)
+        rim = inside & (d > .86); rgb[rim & (low < .2)] = (18, 44, 72); al[rim] = .8
+        glow = inside & (d > .6) & (d < .84) & (low > .42); rgb[glow] = (236, 253, 255); al[glow] = .85
+        shine = np.hypot((X - 24) / 6, (Y - 23) / 4) < 1; rgb[shine] = 255; al[shine] = 1; dot = np.hypot(X - 33, Y - 19) < 2; rgb[dot] = 255; al[dot] = .9
+        out[:, k * n:(k + 1) * n] = np.dstack([rgb, al * 255])
+    save('drops', out[..., :3], out[..., 3])
+
+
 if __name__ == '__main__':
-    for paint in (crag, drop, valley, armco, village): paint()
+    for paint in (crag, drop, valley, armco, village, falls, spray, drops): paint()

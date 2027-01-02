@@ -117,6 +117,7 @@ import {
   playPickupSfx,
   playRouteCallout,
   playSkidSwapBackfire,
+  playSplashSfx,
   playTierUpSfx,
   playTimeOver,
   playTimeRescue,
@@ -157,7 +158,7 @@ import { renderFrame } from './engine/renderer';
 import { PixiContext } from './engine/pixiContext';
 import { courseKm, generateCourse } from './engine/courseGen';
 import { routeMapFor } from './engine/routeMap';
-import { BARRIER_LIMIT, barrierAt } from './engine/valley';
+import { railLimit, throughFalls } from './engine/tunnel';
 import { buildArcadeCourseTrack, buildDemoTrack, buildTrack, setParFinish } from './engine/track';
 import type { GameState, InputState, RouteId, SpriteAtlas, TimerMode, Track } from './types';
 
@@ -572,6 +573,8 @@ async function bootstrap(): Promise<void> {
   /** A song's course is being built (tempo lookup, par driver) */
   let buildingCourse = false;
   let lastCountdownSpoken = 0;
+  /** Where the car was last frame, to hear it go through a waterfall */
+  let splashFrom = 0;
   let launchCalloutDone = false;
   let forkWarnedRoute: RouteId | null = null;
   /** "Fork ahead" is called this many segments before the road splits (2 seconds flat out) */
@@ -1898,6 +1901,8 @@ async function bootstrap(): Promise<void> {
             playVocalCallout(['double_drift', 'chain_drift']);
           }
         }
+        if (throughFalls(track.routes[state.routeId], splashFrom, state.position)) playSplashSfx();
+        splashFrom = state.position;
         // Mid-skid near-miss whoosh + bonus ding
         if (state.nearMissAge === 0) {
           playNearMissSfx();
@@ -2951,10 +2956,11 @@ function stepSimulation(
 
   const xLimit = 2.0 + FORK_SEPARATION * currentSegment.fork;
   state.playerX = clamp(state.playerX + state.lateralVelocity * dt, -xLimit, xLimit);
-  // Steel barriers along a drop: the car scrapes along them, never through
+  // Steel barriers along a drop, and tunnel walls: the car scrapes along them, never through
   const railSide = state.playerX < 0 ? -1 : 1;
-  if (Math.abs(state.playerX) > BARRIER_LIMIT && barrierAt(currentSegment, railSide)) {
-    state.playerX = railSide * BARRIER_LIMIT;
+  const rail = railLimit(currentSegment, railSide);
+  if (Math.abs(state.playerX) > rail) {
+    state.playerX = railSide * rail;
     const hit = state.lateralVelocity * railSide;
     if (hit > 0) state.lateralVelocity *= -0.25;
     state.speed *= 1 - 0.5 * dt;

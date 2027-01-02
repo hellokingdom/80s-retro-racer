@@ -8,6 +8,7 @@ import {
 } from './arcadeHud'
 import { drawFarTrack, FAR_DISTANCE } from './farView'
 import { drawSea, SEA_DEEP, setSeaFrame } from './sea'
+import { drawNearTunnel, drawTunnel, drawTunnelFoot, drawWindscreen } from './tunnel'
 import { drawBarrier, drawDropFace, drawLedge, drawRim, drawValley, hasValley, CLIFF_HAZE, PEAKS_TURN, slopeDepth, tintMist } from './valley'
 import { drawSides, setViewEnd, sidePropY } from './sideTerrain'
 import { drawCoastSprite, coastInView, coastPropY, drawCoastGround, recordCoastHorizon } from './coastTerrain'
@@ -415,6 +416,7 @@ export function renderFrame(
       for (let i = entries.length - 1; i >= 0; i--) {
         setDistanceFog(ctx, state, entries[i].seg.p1.camera.z)
         drawDropFace(ctx, entries[i].seg, sprites.sides)
+        drawTunnelFoot(ctx, entries[i].seg, sprites.sides)
         if (entries[i].n < 1 || entries[i].seg.p1.camera.z <= CAMERA_DEPTH * 220) continue
         sceneryAlpha = smoothstep01((DRAW_DISTANCE - entries[i].n) / SCENERY_FADE_SEGMENTS)
         slopePass = true
@@ -581,6 +583,7 @@ export function renderFrame(
     if (seg.bridgeStep !== undefined) renderBridgeCables(ctx, seg, seg.bridgeStep)
     if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state, coastalPass ? n : -1, atmosphere, n)
     drawBarrier(ctx, seg, sprites.sides, sceneryAlpha)
+    drawTunnel(ctx, seg, sprites.sides, state.time, Math.min(1, state.beatPulse))
     sceneryAlpha = 1
     if (seg.divider) renderForkDivider(ctx, seg, seg.divider, sprites, state)
     if (seg.checkpoint) renderCheckpointGate(ctx, seg, state, !isAlt, isAlt ? gateColour(altId) : gateColour(kids ? kids[state.forkChoice] : null))
@@ -625,6 +628,7 @@ export function renderFrame(
     if (seg.bridgeStep !== undefined) renderBridgeCables(ctx, seg, seg.bridgeStep)
     if (seg.sprites.length > 0) renderSegmentSprites(ctx, seg, sprites, state, coastalPass ? n : -1, atmosphere, n)
     drawBarrier(ctx, seg, sprites.sides, 1)
+    drawNearTunnel(ctx, seg, sprites.sides, state.time, Math.min(1, state.beatPulse))
     if (seg.divider) renderForkDivider(ctx, seg, seg.divider, sprites, state)
     if (seg.checkpoint) renderCheckpointGate(ctx, seg, state, !isAlt, isAlt ? gateColour(altId) : gateColour(kids ? kids[state.forkChoice] : null))
     if (seg.pickups.length > 0) renderSegmentPickups(ctx, seg, sprites, state)
@@ -660,6 +664,7 @@ export function renderFrame(
   renderColourGrade(ctx, atmosphere, chosen)
   // Crisp peripheral arcade wind / speed lines radiating from the horizon at high velocity & turbo
   renderSpeedLines(ctx, state, horizonShift, baseSegment.curve)
+  drawWindscreen(ctx, route, state.position, state.speed, state.time, sprites.sides)
   if (useCamFx) ctx.restore()
   gpu.endWorld?.()
 
