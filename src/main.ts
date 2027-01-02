@@ -8,7 +8,7 @@ import {
   type PlayerCarPaint,
 } from './assets/carSprite';
 import { buildPaintedCrashSpriteSet, type CrashSpriteSet } from './assets/heroCarCrashSprite';
-import { loadClassicCar } from './assets/classicCarSprite';
+import { loadRoadster } from './assets/roadsterSprite';
 import { PLAYER_CARS, type PlayerCarArt, type PlayerCarId } from './assets/playerCars';
 import { buildSpriteAtlas } from './assets/sprites';
 import { startLoadingScreen } from './assets/loadingScreen';
@@ -312,17 +312,18 @@ async function bootstrap(): Promise<void> {
   // Keep factory player car & 3D crash canvases unpacked so runtime paint selection can recolor them cleanly
   const beatCar: PlayerCarArt = { car: sprites.car, roll: sprites.carCrash, flip: sprites.carCrashFlip };
   const carArt = new Map<PlayerCarId, PlayerCarArt>([['beat', beatCar]]);
-  // The classic car is only fetched once it's wanted, so it doesn't slow the start
-  let classicLoading: Promise<void> | null = null;
-  const loadClassic = (): Promise<void> => {
-    classicLoading ??= loadClassicCar().then(
-      (art) => void carArt.set('classic', art),
+  // The convertible is only fetched once it's wanted, so it doesn't slow the start
+  let roadsterLoading: Promise<void> | null = null;
+  const fetchRoadster = (): Promise<void> => {
+    roadsterLoading ??= loadRoadster().then(
+      // (It has no crash pictures of its own yet, so it borrows the GT's)
+      (car) => void carArt.set('roadster', { ...beatCar, car }),
       (error) => {
-        console.warn('Could not load the classic car', error);
-        classicLoading = null; // (so it can be tried again)
+        console.warn('Could not load the convertible', error);
+        roadsterLoading = null; // (so it can be tried again)
       },
     );
-    return classicLoading;
+    return roadsterLoading;
   };
   const paintedCars = new Map<CarSpriteSet, Map<string, CarSpriteSet>>();
   const paintedCrashes = new Map<CrashSpriteSet, Map<string, CrashSpriteSet>>();
@@ -346,7 +347,7 @@ async function bootstrap(): Promise<void> {
   };
   let activeCar: PlayerCarId =
     PLAYER_CARS.find((c) => c.id === localStorage.getItem('beatRacer.car'))?.id ?? PLAYER_CARS[0].id;
-  if (activeCar === 'classic') await loadClassic();
+  if (activeCar === 'roadster') await fetchRoadster();
   if (!carArt.has(activeCar)) activeCar = 'beat';
   const savedPaintId = localStorage.getItem('beatRacer.carPaint') ?? PLAYER_CAR_PAINTS[0].id;
   let activePaint =
@@ -365,7 +366,7 @@ async function bootstrap(): Promise<void> {
     localStorage.setItem('beatRacer.car', carId);
     localStorage.setItem('beatRacer.carPaint', paint.id);
     if (carArt.has(carId)) syncPlayerCar();
-    else void loadClassic().then(syncPlayerCar);
+    else void fetchRoadster().then(syncPlayerCar);
   };
   syncPlayerCar();
 
@@ -1071,7 +1072,7 @@ async function bootstrap(): Promise<void> {
     carSelectReturnPhase = fromRace && state.phase !== 'carSelect' ? state.phase : 'menu';
     if (!fromRace) resetToGrid(state);
     state.phase = 'carSelect';
-    void loadClassic();
+    void fetchRoadster();
     carSelectScreen.show();
   };
 

@@ -28,8 +28,8 @@ def rear_window(s, alpha):
     return np.median(at)
 
 
-def shape(m, s, alpha, ground):
-    l, r = m['left'][0], m['right'][1]; roof = rear_window(s, alpha)
+def shape(m, s, alpha, ground, roof=None):
+    l, r = m['left'][0], m['right'][1]; roof = rear_window(s, alpha) if roof is None else roof
     mids = [(min(m['top'][q[0]:q[1]]) + max(m['bot'][q[0]:q[1]])) / 2 for q in (m['left'], m['right'])]
     return dict(left=l - m['c0'], span=r - l, right=m['c1'] + 1 - r, roof=roof - (l + r) / 2, tilt=mids[1] - mids[0], lamp=ground - sum(mids) / 2)
 

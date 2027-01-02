@@ -42,6 +42,8 @@ export interface CarSpriteSet {
    * amber lamplight.
    */
   lightMasks?: HTMLCanvasElement[];
+  /** Tail lamps of their own shape, lit up: [yawIndex][left, right], each filling its anchor box */
+  litLamps?: Array<[HTMLCanvasElement, HTMLCanvasElement]>;
   /**
    * Older art whose tail lights aren't marked with LAMP_ALPHA: repainting leaves their anchor
    * boxes alone, and reads each pixel's shade from its red only

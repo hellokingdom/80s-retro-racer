@@ -5822,6 +5822,10 @@ function renderPlayerCar(
     ctx.globalCompositeOperation = 'source-over'
   }
 
+  const litLamps = sprites.car.litLamps?.[frameIdx]
+  const drawLitLamp = (light: typeof anchors.leftLight, lamp: HTMLCanvasElement): void =>
+    ctx.drawImage(lamp, carX + light.x * scaleX, carY + light.y * scaleY, light.w * scaleX, light.h * scaleY)
+
   // Night: tail lights glow red (brighter when braking), with a faint red wash on the road behind
   if (nightLevel > 0.02) {
     const halo = getTailGlow()
@@ -5835,6 +5839,11 @@ function renderPlayerCar(
       ctx.globalAlpha = strength * 0.9
       ctx.drawImage(halo, cx - lw * 1.6, cy - lh * 2.4, lw * 3.2, lh * 4.8)
       ctx.globalAlpha = strength
+      if (litLamps) {
+        ctx.globalAlpha = strength * 0.45
+        drawLitLamp(baseLight, litLamps[baseLight === anchors.leftLight ? 0 : 1])
+        continue
+      }
       ctx.fillStyle = '#ff3a5c'
       ctx.fillRect(
         Math.round(cx - lw / 2 + 2),
@@ -5865,7 +5874,17 @@ function renderPlayerCar(
   }
 
   // Dynamic glowing brake lights locked to rotated 3D taillight clusters
-  if (state.isBraking) {
+  if (state.isBraking && litLamps) {
+    const halo = getTailGlow()
+    for (const [i, light] of [anchors.leftLight, anchors.rightLight].entries()) {
+      const w = light.w * scaleX
+      const h = light.h * scaleY
+      drawLitLamp(light, litLamps[i])
+      ctx.globalCompositeOperation = 'lighter'
+      ctx.drawImage(halo, carX + light.x * scaleX - w * 0.5, carY + light.y * scaleY - h * 1.2, w * 2, h * 3.4)
+      ctx.globalCompositeOperation = 'source-over'
+    }
+  } else if (state.isBraking) {
     for (const baseLight of [anchors.leftLight, anchors.rightLight]) {
       const light = {
         ...baseLight,
