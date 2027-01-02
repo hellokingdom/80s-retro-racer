@@ -129,11 +129,12 @@ export class PadUi {
       (el) =>
         el.dataset.hold === undefined &&
         !el.closest('[hidden]') &&
-        // The touch buttons are switched off over the main menu, connect, options and car select screens
+        // The touch buttons are switched off over the main menu, connect, options, car and character select screens
         !el.closest(".touch-controls[data-phase='menu']") &&
         !el.closest(".touch-controls[data-phase='connect']") &&
         !el.closest(".touch-controls[data-phase='options']") &&
         !el.closest(".touch-controls[data-phase='carSelect']") &&
+        !el.closest(".touch-controls[data-phase='characterSelect']") &&
         this.isVisible(el),
     );
   }

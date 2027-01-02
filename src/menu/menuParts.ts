@@ -36,8 +36,10 @@ export const barButtons = (): { go: Rect; back: Rect } => ({
 export function drawMenuHeader(ctx: GpuContext, time: number, title: string, plaque: string, count: string, tag = 'FREE PLAY', wide = 296): void {
   const cx = SCREEN_WIDTH / 2;
   const { left, right } = menuMargins();
-  neonText(ctx, title, cx, 30, 58, 'chrome', 'title', 'center');
-  const half = neonWidth(title, 58, 'title') / 2;
+  // (A long one is smaller, to stay clear of the corners)
+  const size = Math.min(58, (58 * (SCREEN_WIDTH - 2 * Math.max(left, SCREEN_WIDTH - right) - 290)) / neonWidth(title, 58, 'title'));
+  neonText(ctx, title, cx, 30 + (58 - size) / 2, size, 'chrome', 'title', 'center');
+  const half = neonWidth(title, size, 'title') / 2;
   drawGlint(ctx, cx - half + 4, 37, 60, Math.max(0, Math.sin(time * 1.25)) ** 3);
   drawGlint(ctx, cx + half + 8, 37, 60, Math.max(0, Math.sin(time * 1.25 + 2)) ** 3);
   drawGlass(ctx, 'plaque', cx - wide / 2, 108, wide, 29, [0, 0, wide, 0, wide - 16, 29, 16, 29], { line: CYAN, thick: 1.5, round: 2, glow: 5 });

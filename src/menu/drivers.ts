@@ -1,0 +1,75 @@
+import type { GpuContext } from '../engine/pixiContext';
+import danUrl from '../assets/menu/driverDan.webp';
+import ellaUrl from '../assets/menu/driverElla.webp';
+
+export type DriverId = 'dan' | 'ella';
+
+export interface Driver {
+  id: DriverId;
+  name: string;
+  /** What CHARACTER SELECT says about them */
+  facts: ReadonlyArray<readonly [string, string]>;
+  profile: readonly string[];
+  /** Their colour, for their nameplate */
+  colour: string;
+}
+
+/** Who you can race as, the standard one first */
+export const DRIVERS: readonly Driver[] = [
+  {
+    id: 'dan',
+    name: 'DISCO DAN',
+    facts: [['STYLE', 'SMOOTH AND LOUD'], ['HOME', 'MIAMI STRIP'], ['WEARS', 'LASER SHADES'], ['MOVE', 'THE BIG POINT']],
+    profile: ['NEVER SKIPS A BEAT.', 'THE SHADES STAY ON,', 'EVEN IN THE TUNNELS.'],
+    colour: '#54e6ff',
+  },
+  {
+    id: 'ella',
+    name: 'ELECTRIC ELLA',
+    facts: [['STYLE', 'FAST AND FEARLESS'], ['HOME', 'NEON CITY'], ['WEARS', 'GOLD SHADES'], ['MOVE', 'THE LAST GAP']],
+    profile: ['RUNS ON SUNSHINE', 'AND SYNTHS. BLINK AND', 'YOU MISS THE OVERTAKE.'],
+    colour: '#ff6fc0',
+  },
+];
+
+/** Who's chosen, and (on CHARACTER SELECT) when that last changed and which way they came from */
+export const driverView = { id: DRIVERS[0].id as DriverId, at: -10, dir: 1 };
+
+export const driverById = (id: DriverId): Driver => DRIVERS.find((d) => d.id === id) ?? DRIVERS[0];
+
+/** Poses on each sheet, two across and two down (made by tools/menu/drivers.py) */
+export const POSE = { ready: 0, point: 1, helmet: 2, cheer: 3 } as const;
+export type Pose = (typeof POSE)[keyof typeof POSE];
+/** A pose's place on the sheet: its chest is in the middle, its feet `feet` down, and it's about `tall` high */
+export const CELL = { w: 540, h: 660, feet: 652, tall: 640 };
+
+const sheets = new Map<DriverId, HTMLImageElement>();
+export const driverSheet = (id: DriverId): HTMLImageElement | null => sheets.get(id) ?? null;
+
+/** Fetches the characters' pictures. Without them (a failed download) the game just doesn't show them */
+export async function loadDrivers(): Promise<void> {
+  await Promise.all(
+    (Object.entries({ dan: danUrl, ella: ellaUrl }) as Array<[DriverId, string]>).map(async ([id, url]) => {
+      const img = new Image();
+      img.src = url;
+      try {
+        await img.decode();
+        sheets.set(id, img);
+      } catch (error) {
+        console.warn('Could not load a character', error);
+      }
+    }),
+  );
+}
+
+export const poseCorner = (pose: Pose): { x: number; y: number } => ({ x: (pose % 2) * CELL.w, y: Math.floor(pose / 2) * CELL.h });
+
+/** A character standing at x, y, `height` tall (`stretch` makes them taller and thinner) */
+export function drawDriver(ctx: GpuContext, id: DriverId, pose: Pose, x: number, y: number, height: number, stretch = 1): void {
+  const sheet = driverSheet(id);
+  if (!sheet) return;
+  const from = poseCorner(pose);
+  const k = height / CELL.tall;
+  const w = (CELL.w * k) / stretch;
+  ctx.drawImage(sheet, from.x, from.y, CELL.w, CELL.h, x - w / 2, y - CELL.feet * k * stretch, w, CELL.h * k * stretch);
+}

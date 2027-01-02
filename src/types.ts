@@ -681,7 +681,7 @@ export interface GameState {
    * (when not signed in), music select (when Spotify is connected), grid countdown, racing,
    * finished, or timeout (OutRun checkpoint clock expired)
    */
-  phase: 'menu' | 'courseSelect' | 'options' | 'carSelect' | 'connect' | 'select' | 'countdown' | 'racing' | 'finished' | 'timeout';
+  phase: 'menu' | 'courseSelect' | 'options' | 'carSelect' | 'characterSelect' | 'connect' | 'select' | 'countdown' | 'racing' | 'finished' | 'timeout';
   /** Active top-level mode: branching 'outrun' or curated 'courses' */
   gameMode: GameMode;
   /** Currently selected Arcade Course id when in Courses mode (null in OutRun mode) */

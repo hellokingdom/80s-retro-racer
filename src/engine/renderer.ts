@@ -1,4 +1,5 @@
 import { renderCarSelect } from '../menu/carSelect'
+import { renderCharacterSelect } from '../menu/characterSelect'
 import { renderMainMenu } from '../menu/mainMenu'
 import { renderCourseSelect } from '../menu/courseSelect'
 import { renderOptions } from '../menu/options'
@@ -27,11 +28,11 @@ import { BRIDGE_LENGTH, BRIDGE_SCALE, GATE_KINDS, LANDMARK_KINDS } from './route
 import { computeCrashPose } from './collision'
 import { canvasChanged } from './pixiContext'
 import type { DrawContext, GpuContext } from './pixiContext'
+import { renderDriverCam } from './driverCam'
 import { beatLineStrength, STRIPE_BUMP_TIME } from './roadBeats'
 import { progressOf } from './traffic'
 import { formatDelta, goldDelta, goldFor, parFor } from './par'
 import flagGirlSheetUrl from '../assets/flagGirlSheet.webp'
-import cockpitPipSheetUrl from '../assets/cockpitPipSheet.webp'
 import { TRAFFIC_SHADOW_PAD } from '../assets/trafficShadow'
 import { backdropForZoneName, SEA_VISTAS, type BackdropId, type BackdropSet } from '../assets/backdrops'
 import { CAR_CANVAS_HEIGHT, CAR_CANVAS_WIDTH, PLAYER_MAX_YAW_RAD, carFrameForYaw } from '../assets/carSprite'
@@ -138,6 +139,7 @@ export function renderFrame(
     state.phase === 'courseSelect' ||
     state.phase === 'options' ||
     state.phase === 'carSelect' ||
+    state.phase === 'characterSelect' ||
     state.phase === 'connect' ||
     (state.phase === 'select' && state.select)
   ) {
@@ -149,6 +151,8 @@ export function renderFrame(
       renderMainMenu(ctx, state)
     } else if (state.phase === 'carSelect') {
       renderCarSelect(ctx, state)
+    } else if (state.phase === 'characterSelect') {
+      renderCharacterSelect(ctx, state)
     } else if (state.phase === 'courseSelect') {
       renderCourseSelect(ctx, state)
     } else if (state.phase === 'options') {
@@ -743,7 +747,7 @@ function renderRace(ctx: GpuContext, track: Track, state: GameState, sprites: Sp
     const stageNum = track.arcadeCourse ? state.nextCheckpointIdx + 1 : (track.depth[state.routeId] ?? 0) + 1
     renderHud(ctx, state, track, baseSegment.zoneName, stageNum)
     renderMusicCard(ctx, state)
-    renderCockpitPip(ctx, state)
+    renderDriverCam(ctx, state, hudRight())
   }
   // Course map and minimap are hidden for now (to be improved); flip SHOW_COURSE_MAPS to bring them back
   if (SHOW_COURSE_MAPS && !hideRaceHud) {
@@ -2650,7 +2654,8 @@ function renderHeadlights(
     state.phase === 'menu' ||
     state.phase === 'courseSelect' ||
     state.phase === 'options' ||
-    state.phase === 'carSelect'
+    state.phase === 'carSelect' ||
+    state.phase === 'characterSelect'
   )
     return
   ctx.globalCompositeOperation = 'lighter'
@@ -6016,140 +6021,6 @@ function renderMusicCard(
     ctx.fillRect(tx, y + 80, textW, 6)
     ctx.fillStyle = '#ff2a85'
     ctx.fillRect(tx, y + 80, Math.round(textW * Math.min(1, m.progress)), 6)
-  }
-
-  ctx.globalAlpha = 1
-  ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace'
-}
-
-// Eagerly preload the animated cockpit PiP sprite sheet (30 frames @ 10fps, 6×5 grid)
-const cockpitPipImg = new Image()
-cockpitPipImg.decoding = 'async'
-cockpitPipImg.src = cockpitPipSheetUrl
-
-const PIP_FRAME_W = 240
-const PIP_FRAME_H = 135
-const PIP_SHEET_COLS = 6
-const PIP_STRIDE_X = PIP_FRAME_W + 2
-const PIP_STRIDE_Y = PIP_FRAME_H + 2
-const PIP_FRAME_COUNT = 30
-const PIP_FPS = 10
-
-const PIP_IN_TIME = 0.22
-const PIP_HOLD_TIME = 2.6
-const PIP_OUT_TIME = 0.3
-const PIP_TOTAL_TIME = PIP_IN_TIME + PIP_HOLD_TIME + PIP_OUT_TIME
-
-let pipLaunched = false
-let pipStartTime = 0
-
-/**
- * Animated picture-in-picture cockpit cameo in the top-right corner when setting off in
- * a race: plays all 30 frames of the cockpit clip inside a retro monitor bezel with subtle
- * scanlines and a blinking LIVE indicator.
- */
-function renderCockpitPip(
-  ctx: DrawContext,
-  state: GameState,
-): void {
-  if (state.phase !== 'racing') {
-    pipLaunched = false
-    return
-  }
-
-  // Trigger the exact moment the car sets off after GO
-  if (!pipLaunched) {
-    if (state.speed < 400) return
-    pipLaunched = true
-    pipStartTime = state.time
-  }
-
-  const age = state.time - pipStartTime
-  if (age < 0 || age >= PIP_TOTAL_TIME) return
-  if (!cockpitPipImg.complete || cockpitPipImg.naturalWidth === 0) return
-
-  const ease = (t: number): number => {
-    const c = clamp(t, 0, 1)
-    return c * c * (3 - 2 * c)
-  }
-
-  // Entrance & exit envelope (smooth slide + CRT vertical shutter)
-  let open = 1
-  if (age < PIP_IN_TIME) {
-    open = ease(age / PIP_IN_TIME)
-  } else if (age > PIP_IN_TIME + PIP_HOLD_TIME) {
-    open = 1 - ease((age - PIP_IN_TIME - PIP_HOLD_TIME) / PIP_OUT_TIME)
-  }
-  if (open <= 0.01) return
-
-  const fullW = PIP_FRAME_W
-  const fullH = PIP_FRAME_H
-  const drawH = Math.max(4, Math.round(fullH * (0.15 + 0.85 * open)))
-  const slideX = Math.round((1 - open) * 28)
-
-  const x = hudRight() - 20 - fullW + slideX
-  const baseY = 88
-  const y = baseY + Math.round((fullH - drawH) / 2)
-
-  const frameIdx = Math.min(PIP_FRAME_COUNT - 1, Math.floor(age * PIP_FPS))
-  const col = frameIdx % PIP_SHEET_COLS
-  const row = Math.floor(frameIdx / PIP_SHEET_COLS)
-
-  const kick = state.beatPulse
-
-  // Outer retro PiP bezel
-  ctx.globalAlpha = open
-  ctx.fillStyle = 'rgba(8, 5, 18, 0.9)'
-  ctx.fillRect(x - 5, y - 5, fullW + 10, drawH + 10)
-
-  // Crisp full-color animated cockpit frame
-  ctx.drawImage(
-    cockpitPipImg,
-    col * PIP_STRIDE_X,
-    row * PIP_STRIDE_Y,
-    PIP_FRAME_W,
-    PIP_FRAME_H,
-    x,
-    y,
-    fullW,
-    drawH,
-  )
-
-  // Subtle retro CRT scanlines across the PiP image
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.16)'
-  for (let sy = y + 1; sy < y + drawH; sy += 2) {
-    ctx.fillRect(x, sy, fullW, 1)
-  }
-
-  // Brief cyan-white CRT power-on / power-off scan flash
-  if (open < 0.85) {
-    ctx.fillStyle = `rgba(180, 250, 255, ${((1 - open) * 0.65).toFixed(3)})`
-    ctx.fillRect(x, y, fullW, drawH)
-  }
-
-  // Beat-pulsing neon monitor border (cyan / hot pink)
-  const borderCol = kick > 0.35 ? '#ff2a85' : '#2cf6ff'
-  ctx.fillStyle = borderCol
-  ctx.globalAlpha = (0.72 + 0.28 * kick) * open
-  ctx.fillRect(x - 5, y - 5, fullW + 10, 2)
-  ctx.fillRect(x - 5, y + drawH + 3, fullW + 10, 2)
-  ctx.fillRect(x - 5, y - 5, 2, drawH + 10)
-  ctx.fillRect(x + fullW + 3, y - 5, 2, drawH + 10)
-
-  // Blinking red ● LIVE badge inside top-left of PiP screen
-  if (open > 0.85) {
-    ctx.globalAlpha = open
-    ctx.fillStyle = 'rgba(8, 5, 18, 0.72)'
-    ctx.fillRect(x + 5, y + 5, 48, 13)
-    if (Math.floor(state.time * 3.5) % 2 === 0) {
-      ctx.fillStyle = '#ff2a55'
-      ctx.fillRect(x + 9, y + 9, 5, 5)
-    }
-    ctx.fillStyle = '#f8f3ff'
-    ctx.font = 'bold 9px ui-monospace, Menlo, Consolas, monospace'
-    ctx.textAlign = 'left'
-    ctx.textBaseline = 'middle'
-    ctx.fillText('LIVE', x + 18, y + 12)
   }
 
   ctx.globalAlpha = 1

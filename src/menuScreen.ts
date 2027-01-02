@@ -1,18 +1,19 @@
 import { SCREEN_HEIGHT, SCREEN_WIDTH } from './engine/constants';
 
-export type MainMenuAction = 'outrun' | 'courses' | 'carSelect' | 'options';
+export type MainMenuAction = 'outrun' | 'courses' | 'characterSelect' | 'carSelect' | 'options';
 
 export const MAIN_MENU_ITEMS: ReadonlyArray<{ id: MainMenuAction; label: string }> = [
   { id: 'outrun', label: 'OPEN ROAD' },
   { id: 'courses', label: 'COURSES' },
+  { id: 'characterSelect', label: 'DRIVER SELECT' },
   { id: 'carSelect', label: 'CAR SELECT' },
   { id: 'options', label: 'OPTIONS' },
 ];
 
 /** Main menu rows (game-screen units) */
 export const MENU_BTN_W = 336;
-export const MENU_BTN_H = 43;
-export const MENU_BTN_GAP = 5;
+export const MENU_BTN_H = 36;
+export const MENU_BTN_GAP = 4;
 export const MENU_LIST_TOP = 254;
 
 export interface MenuRect {

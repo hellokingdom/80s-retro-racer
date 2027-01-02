@@ -440,7 +440,8 @@ body {
   .touch-controls[data-phase='connect'],
   .touch-controls[data-phase='select'],
   .touch-controls[data-phase='options'],
-  .touch-controls[data-phase='carSelect'] {
+  .touch-controls[data-phase='carSelect'],
+  .touch-controls[data-phase='characterSelect'] {
     display: none;
   }
 }

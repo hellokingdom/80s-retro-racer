@@ -1,4 +1,5 @@
 import type { CollectibleKind, RouteId } from '../types';
+import type { DriverId } from '../menu/drivers';
 import ohYeahUrl from '../assets/voices/oh_yeah.mp3';
 import partyTimeUrl from '../assets/voices/party_time.mp3';
 import awesomeUrl from '../assets/voices/awesome.mp3';
@@ -44,6 +45,21 @@ import timeLowUrl from '../assets/voices/time_low.mp3';
 import timeUpUrl from '../assets/voices/time_up.mp3';
 import timeOverUrl from '../assets/voices/time_over.mp3';
 import extraTimeUrl from '../assets/voices/extra_time.mp3';
+import selectDriverUrl from '../assets/voices/select_driver.mp3';
+import nameDanUrl from '../assets/voices/name_dan.mp3';
+import nameEllaUrl from '../assets/voices/name_ella.mp3';
+import danPick1Url from '../assets/voices/dan_pick_1.mp3';
+import danPick2Url from '../assets/voices/dan_pick_2.mp3';
+import danGo1Url from '../assets/voices/dan_go_1.mp3';
+import danGo2Url from '../assets/voices/dan_go_2.mp3';
+import danStart1Url from '../assets/voices/dan_start_1.mp3';
+import danStart2Url from '../assets/voices/dan_start_2.mp3';
+import ellaPick1Url from '../assets/voices/ella_pick_1.mp3';
+import ellaPick2Url from '../assets/voices/ella_pick_2.mp3';
+import ellaGo1Url from '../assets/voices/ella_go_1.mp3';
+import ellaGo2Url from '../assets/voices/ella_go_2.mp3';
+import ellaStart1Url from '../assets/voices/ella_start_1.mp3';
+import ellaStart2Url from '../assets/voices/ella_start_2.mp3';
 import engineIdleUrl from '../assets/sfx/engine_idle.mp3';
 import engineMidUrl from '../assets/sfx/engine_mid.mp3';
 import engineHighUrl from '../assets/sfx/engine_high.mp3';
@@ -1257,7 +1273,13 @@ export function playPerfectBoostSfx(): void {
 
 // --- Arcade Announcer Vocals (ElevenLabs) ---
 
+/** What the drivers say themselves: picked on CHARACTER SELECT, chosen, and setting off */
+export type DriverLine = `${DriverId}_${'pick' | 'go' | 'start'}_${1 | 2}`;
+
 export type VocalCallout =
+  | DriverLine
+  | 'select_driver'
+  | `name_${DriverId}`
   | 'oh_yeah'
   | 'party_time'
   | 'awesome'
@@ -1350,6 +1372,21 @@ const VOCAL_URLS: Record<VocalCallout, string> = {
   time_up: timeUpUrl,
   time_over: timeOverUrl,
   extra_time: extraTimeUrl,
+  select_driver: selectDriverUrl,
+  name_dan: nameDanUrl,
+  name_ella: nameEllaUrl,
+  dan_pick_1: danPick1Url,
+  dan_pick_2: danPick2Url,
+  dan_go_1: danGo1Url,
+  dan_go_2: danGo2Url,
+  dan_start_1: danStart1Url,
+  dan_start_2: danStart2Url,
+  ella_pick_1: ellaPick1Url,
+  ella_pick_2: ellaPick2Url,
+  ella_go_1: ellaGo1Url,
+  ella_go_2: ellaGo2Url,
+  ella_start_1: ellaStart1Url,
+  ella_start_2: ellaStart2Url,
 };
 
 const ROUTE_VOCALS: Partial<Record<RouteId, VocalCallout>> = {
@@ -1378,6 +1415,9 @@ let lastVocalKey: VocalCallout | null = null;
 let activeVocalSrc: AudioBufferSourceNode | null = null;
 let activeVocalUntil = 0;
 let activeVocalProtected = false;
+
+/** Whether the announcer or a driver is talking right now */
+export const isVocalPlaying = (): boolean => activeVocalSrc !== null && ctx !== null && ctx.currentTime < activeVocalUntil;
 
 function fetchVocalBytes(key: VocalCallout): Promise<ArrayBuffer | null> {
   let req = vocalRawCache.get(key);

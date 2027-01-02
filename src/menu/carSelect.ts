@@ -46,7 +46,7 @@ const rgb = (c: readonly number[], a = 1): string => `rgba(${c[0]}, ${c[1]}, ${c
 const DISC = { y: 334, rx: 222, ry: 41, deep: 13 };
 
 /** The turntable, its edge lights chasing round */
-function drawTurntable(ctx: GpuContext, cx: number, time: number): void {
+export function drawTurntable(ctx: GpuContext, cx: number, time: number): void {
   const { y, rx, ry, deep } = DISC;
   const pad = 24;
   const w = (rx + pad) * 2;

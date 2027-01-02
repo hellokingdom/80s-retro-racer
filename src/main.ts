@@ -14,6 +14,10 @@ import { buildSpriteAtlas } from './assets/sprites';
 import { startLoadingScreen } from './assets/loadingScreen';
 import { loadMenuArt, menuView } from './menu/menuArt';
 import { createCarSelectScreen, type CarSelectScreen } from './carSelectScreen';
+import { createCharacterSelectScreen, type CharacterSelectScreen } from './characterSelectScreen';
+import { DRIVERS, driverView, loadDrivers } from './menu/drivers';
+import { readyDriverCam } from './engine/driverCam';
+import { announceDrivers, driverChosen, driverSetsOff, introduceDriver } from './engine/driverVoices';
 import { createCourseSelectScreen, type CourseSelectScreen } from './courseSelectScreen';
 import {
   arcadeCourseKm,
@@ -128,6 +132,7 @@ import {
   playTimeRescue,
   playVocalCallout,
   preloadRouteVocals,
+  isVocalPlaying,
   holdAudio,
   preloadVocals,
   silenceCarAudio,
@@ -138,6 +143,7 @@ import { newTrafficPlan, spawnTraffic, updateTraffic } from './engine/traffic';
 import { MicBeat } from './engine/beat';
 import { BeatClock } from './engine/beatClock';
 import { LOCAL_SONGS, LocalTrackPlayer } from './engine/localMusic';
+import { MenuMusic } from './engine/menuMusic';
 import { fetchTempo, type SongTempo } from './spotify/tempo';
 import { hasAllScopes } from './spotify/auth';
 import { createConnectScreen } from './spotify/connectScreen';
@@ -398,7 +404,10 @@ async function bootstrap(): Promise<void> {
   menuView.car = activeCar;
   menuView.paint = activePaint;
   menuView.rear = (car) => getPlayerCarSprites(car, activePaint);
+  driverView.id = DRIVERS.find((d) => d.id === localStorage.getItem('beatRacer.driver'))?.id ?? DRIVERS[0].id;
   await menuArtReady;
+  // (Nothing waits for these: they're first seen on CHARACTER SELECT or setting off)
+  void loadDrivers().then(readyDriverCam);
 
   // Most sprites onto a few shared GPU pages so they draw in long batches (backdrop layers
   // stay separate: they're also copied into offscreen canvases for beat RGB split/glitch)
@@ -600,6 +609,7 @@ async function bootstrap(): Promise<void> {
   const spotify = new SpotifyNowPlaying();
   const spotifyReady = spotify.start();
   const localMusic = new LocalTrackPlayer();
+  const menuMusic = new MenuMusic();
   const musicSelect = new MusicSelect(LOCAL_SONGS, localMusic.song.id);
   /** PLAY pressed and the song is being started (Spotify takes a moment) */
   let startingSong = false;
@@ -933,6 +943,7 @@ async function bootstrap(): Promise<void> {
   const touchRoot = document.querySelector<HTMLElement>('.touch-controls');
   let optionsScreen: OptionsScreen | null = null;
   let carSelectScreen: CarSelectScreen | null = null;
+  let characterSelectScreen: CharacterSelectScreen | null = null;
   let carSelectReturnPhase: GameState['phase'] | null = null;
   let courseSelectScreen: CourseSelectScreen | null = null;
   const arcadeCourseTrackCache = new Map<ArcadeCourseId, Track>();
@@ -1019,6 +1030,7 @@ async function bootstrap(): Promise<void> {
   const openMainMenu = (): void => {
     optionsScreen?.hide();
     carSelectScreen?.hide();
+    characterSelectScreen?.hide();
     courseSelectScreen?.hide();
     connectScreen?.hide();
     guide?.hide();
@@ -1036,6 +1048,7 @@ async function bootstrap(): Promise<void> {
     canvas.style.cursor = '';
     optionsScreen?.hide();
     carSelectScreen?.hide();
+    characterSelectScreen?.hide();
     connectScreen?.hide();
     guide?.hide();
     localMusic.stop();
@@ -1084,10 +1097,11 @@ async function bootstrap(): Promise<void> {
     if (!optionsScreen) return;
     canvas.style.cursor = '';
     carSelectScreen?.hide();
+    characterSelectScreen?.hide();
     courseSelectScreen?.hide();
     connectScreen?.hide();
     guide?.hide();
-    optionsReturnPhase = fromRace && state.phase !== 'options' ? state.phase : 'menu';
+    optionsReturnPhase = fromRace && state.phase !== 'options' && state.phase !== 'characterSelect' ? state.phase : 'menu';
     if (!fromRace) resetToGrid(state);
     state.phase = 'options';
     optionsScreen.show();
@@ -1097,10 +1111,11 @@ async function bootstrap(): Promise<void> {
     if (!carSelectScreen) return;
     canvas.style.cursor = '';
     optionsScreen?.hide();
+    characterSelectScreen?.hide();
     courseSelectScreen?.hide();
     connectScreen?.hide();
     guide?.hide();
-    carSelectReturnPhase = fromRace && state.phase !== 'carSelect' ? state.phase : 'menu';
+    carSelectReturnPhase = fromRace && state.phase !== 'carSelect' && state.phase !== 'characterSelect' ? state.phase : 'menu';
     if (!fromRace) resetToGrid(state);
     state.phase = 'carSelect';
     void fetchRoadster();
@@ -1118,6 +1133,17 @@ async function bootstrap(): Promise<void> {
     openMainMenu();
   };
 
+  const openCharacterSelect = (): void => {
+    if (!characterSelectScreen) return;
+    canvas.style.cursor = '';
+    guide?.hide();
+    resetToGrid(state);
+    driverView.at = state.time;
+    state.phase = 'characterSelect';
+    characterSelectScreen.show();
+    if (sfxEnabled) announceDrivers();
+  };
+
   const menuController: MainMenuController = createMainMenuController({
     onSelect: (action) => {
       canvas.style.cursor = '';
@@ -1129,6 +1155,8 @@ async function bootstrap(): Promise<void> {
         openCourseSelect();
       } else if (action === 'options') {
         openOptions(false);
+      } else if (action === 'characterSelect') {
+        openCharacterSelect();
       } else if (action === 'carSelect') {
         openCarSelect(false);
       }
@@ -1167,6 +1195,25 @@ async function bootstrap(): Promise<void> {
           closeCarSelect();
         },
         onBack: () => closeCarSelect(),
+        isSfxEnabled: () => sfxEnabled,
+      })
+    : null;
+
+  characterSelectScreen = bezel
+    ? createCharacterSelectScreen(bezel, driverView.id, {
+        onSelect: (driver, direction) => {
+          driverView.id = driver;
+          driverView.at = state.time;
+          driverView.dir = direction;
+          localStorage.setItem('beatRacer.driver', driver);
+          readyDriverCam();
+          if (sfxEnabled) introduceDriver(driver);
+        },
+        onConfirm: (driver) => {
+          if (sfxEnabled) driverChosen(driver);
+          openMainMenu();
+        },
+        onBack: () => openMainMenu(),
         isSfxEnabled: () => sfxEnabled,
       })
     : null;
@@ -1519,6 +1566,10 @@ async function bootstrap(): Promise<void> {
         carSelectScreen?.confirm();
         return;
       }
+      if (state.phase === 'characterSelect') {
+        characterSelectScreen?.confirm();
+        return;
+      }
       if (state.phase === 'connect') {
         connectSpotify((text) => connectScreen?.setNote(text));
         return;
@@ -1563,6 +1614,10 @@ async function bootstrap(): Promise<void> {
         else carSelectScreen?.move(direction === 'up' ? -1 : 1);
         return;
       }
+      if (state.phase === 'characterSelect') {
+        characterSelectScreen?.move(direction === 'left' || direction === 'up' ? -1 : 1);
+        return;
+      }
       if (state.phase !== 'select' || state.titleCard) return;
       if (direction === 'left') musicScreen?.move(-1);
       else if (direction === 'right') musicScreen?.move(1);
@@ -1579,6 +1634,7 @@ async function bootstrap(): Promise<void> {
       else if (state.phase === 'courseSelect') courseSelectScreen?.confirm();
       else if (state.phase === 'options') optionsScreen?.toggleSelected();
       else if (state.phase === 'carSelect') carSelectScreen?.confirm();
+      else if (state.phase === 'characterSelect') characterSelectScreen?.confirm();
       else if (state.phase === 'select') {
         if (musicSelect.view().signIn) signInAgain();
         else void confirmMusic();
@@ -1594,6 +1650,7 @@ async function bootstrap(): Promise<void> {
       if (state.phase === 'courseSelect') courseSelectScreen?.back();
       else if (state.phase === 'options') optionsScreen?.back();
       else if (state.phase === 'carSelect') carSelectScreen?.back();
+      else if (state.phase === 'characterSelect') characterSelectScreen?.back();
       else if (state.phase === 'connect') skipConnect();
       else if (state.phase === 'select') leaveMusicSelect();
       else if (raceOver(state)) {
@@ -1685,7 +1742,8 @@ async function bootstrap(): Promise<void> {
       state.phase === 'courseSelect' ||
       state.phase === 'connect' ||
       state.phase === 'options' ||
-      state.phase === 'carSelect'
+      state.phase === 'carSelect' ||
+      state.phase === 'characterSelect'
     )
       return;
     const slow = state.fps < AUTO_LOW_FPS;
@@ -1731,14 +1789,27 @@ async function bootstrap(): Promise<void> {
     wasHidden = false;
   };
 
-  const MENU_PHASES: ReadonlySet<GameState['phase']> = new Set(['menu', 'courseSelect', 'options', 'carSelect', 'connect', 'select']);
+  const MENU_PHASES: ReadonlySet<GameState['phase']> = new Set(['menu', 'courseSelect', 'options', 'carSelect', 'characterSelect', 'connect', 'select']);
+  /** On a menu (not one opened over a race), with nothing else playing */
+  const wantsMenuMusic = (): boolean => {
+    const over = state.phase === 'options' ? optionsReturnPhase : state.phase === 'carSelect' ? carSelectReturnPhase : null;
+    return (
+      (MENU_PHASES.has(state.phase) || state.startScreen !== null) &&
+      (!over || MENU_PHASES.has(over)) &&
+      !state.titleCard &&
+      !startingSong &&
+      !localMusic.active &&
+      spotify.status !== 'playing'
+    );
+  };
   const drawFrame = (): void => {
     sharpenMenus(MENU_PHASES.has(state.phase) || state.startScreen !== null || isTitleCardHolding() || resultsShut(state));
     renderFrame(ctx, track, state, sprites);
   };
   const frame = (now: number): void => {
     recordFrame(now - lastTimestamp);
-    const rawDt = Math.min(0.1, (now - lastTimestamp) / 1000);
+    // (The first frame can be stamped a touch before the loop was started)
+    const rawDt = Math.min(0.1, Math.max(0, now - lastTimestamp) / 1000);
     lastTimestamp = now;
     accumulator += pacer.steady(rawDt);
     state.frameTime += (Math.min(0.05, rawDt) - state.frameTime) * 0.1;
@@ -1768,6 +1839,7 @@ async function bootstrap(): Promise<void> {
         state.phase === 'select' ||
         state.phase === 'options' ||
         state.phase === 'carSelect' ||
+    state.phase === 'characterSelect' ||
         state.startScreen !== null ||
         isTitleCardHolding(),
       raceOver(state),
@@ -1777,6 +1849,7 @@ async function bootstrap(): Promise<void> {
     // Paused: the same frame again and again, until Y or something else moves the game on
     if (state.paused && state.phase !== pausedPhase) setPaused(false);
     syncTouchControls();
+    menuMusic.update(wantsMenuMusic(), rawDt, isVocalPlaying());
     if (state.paused) {
       accumulator = 0;
       drawFrame();
@@ -1799,6 +1872,7 @@ async function bootstrap(): Promise<void> {
       state.phase !== 'connect' &&
       state.phase !== 'options' &&
       state.phase !== 'carSelect' &&
+      state.phase !== 'characterSelect' &&
       input.hasDrivingInput()
     ) {
       state.autopilot = false;
@@ -1901,10 +1975,10 @@ async function bootstrap(): Promise<void> {
             playVocalCallout(['extra_time'], 'priority');
           }
         }
-        // Launch hype line right as you pull away off the line
+        // Your driver has something to say as you pull away off the line
         if (state.phase === 'racing' && !launchCalloutDone && state.raceTime >= 1.05 && state.speed > 400) {
           launchCalloutDone = true;
-          playVocalCallout(['hit_the_gas'], 'priority');
+          driverSetsOff(driverView.id);
         }
         // Finish celebration crossing the checkered line (including miracle coast finishes!)
         if ((prevPhase === 'racing' || prevPhase === 'timeout') && state.phase === 'finished') {
@@ -2414,6 +2488,7 @@ function updateSky(state: GameState, track: Track, dt: number): void {
     state.phase === 'courseSelect' ||
     state.phase === 'options' ||
     state.phase === 'carSelect' ||
+    state.phase === 'characterSelect' ||
     state.phase === 'connect' ||
     state.phase === 'select'
   ) {
@@ -2862,7 +2937,8 @@ function stepSimulation(
     state.phase === 'connect' ||
     state.phase === 'menu' ||
     state.phase === 'options' ||
-    state.phase === 'carSelect'
+    state.phase === 'carSelect' ||
+    state.phase === 'characterSelect'
   ) {
     state.speed = 0;
   } else if (state.phase === 'finished') {
