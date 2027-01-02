@@ -116,9 +116,13 @@ async function register(): Promise<void> {
     const registration = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
     activeRegistration = registration;
 
-    // Once the new version takes over, reload the page into it
+    // Once the new version takes over, reload the page into it. (On a first visit the worker takes
+    // over a page that's already the newest: reloading then would make the game load twice)
+    let controlled = Boolean(navigator.serviceWorker.controller);
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (reloading) return;
+      const first = !controlled;
+      controlled = true;
+      if (first || reloading) return;
       reloading = true;
       location.reload();
     });
