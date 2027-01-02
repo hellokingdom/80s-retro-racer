@@ -31,8 +31,8 @@ export function menuTone(freq: number, endFreq: number, duration: number, gain: 
 export interface MenuButtons {
   overlay: HTMLElement;
   button: (label: string, press: () => void) => HTMLButtonElement;
-  /** An area to swipe across (`swipe` gets which way to move) and maybe tap */
-  swipeArea: (swipe: (delta: -1 | 1) => void, tap?: () => void) => HTMLElement;
+  /** An area to swipe across (`swipe` gets which way to move) and maybe tap (`tap` gets how far across, 0 to 1) */
+  swipeArea: (swipe: (delta: -1 | 1) => void, tap?: (across: number) => void) => HTMLElement;
   show: () => void;
   hide: () => void;
   isOpen: () => boolean;
@@ -90,7 +90,10 @@ export function createMenuButtons(parent: Element, label: string, layOut: (place
         const dx = e.clientX - from;
         from = null;
         if (Math.abs(dx) > 30) swipe(dx < 0 ? 1 : -1);
-        else if (Math.abs(dx) < 10) tap?.();
+        else if (Math.abs(dx) < 10) {
+          const box = area.getBoundingClientRect();
+          tap?.((e.clientX - box.left) / box.width);
+        }
       });
       area.addEventListener('pointercancel', () => {
         from = null;

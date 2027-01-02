@@ -2,6 +2,9 @@ import { renderCarSelect } from '../menu/carSelect'
 import { renderMainMenu } from '../menu/mainMenu'
 import { renderCourseSelect } from '../menu/courseSelect'
 import { renderOptions } from '../menu/options'
+import { renderMusicSelect } from '../menu/musicSelect'
+import { renderConnect } from '../menu/connect'
+import { renderRouteScreen } from '../menu/routeScreen'
 import { drawMenuRoad } from '../menu/menuScene'
 import {
   drawArcadeText,
@@ -24,21 +27,10 @@ import type { DrawContext, GpuContext } from './pixiContext'
 import { beatLineStrength, STRIPE_BUMP_TIME } from './roadBeats'
 import { progressOf } from './traffic'
 import { formatDelta, goldDelta, goldFor, parFor } from './par'
-import { MAP_CROP, SATNAV, createSatnavFrame, routeMapFor } from './routeMap'
 import flagGirlSheetUrl from '../assets/flagGirlSheet.webp'
 import cockpitPipSheetUrl from '../assets/cockpitPipSheet.webp'
 import { TRAFFIC_SHADOW_PAD } from '../assets/trafficShadow'
-import {
-  ART_PX,
-  PAL,
-  TRIM_PINK,
-  ditherRect,
-  drawDisc,
-  drawPanel,
-  fitArcadeText,
-  makeCanvas,
-  pixelText,
-} from '../pixelUi'
+import { PAL, fitArcadeText } from '../pixelUi'
 import { backdropForZoneName, SEA_VISTAS, type BackdropId, type BackdropSet } from '../assets/backdrops'
 import { CAR_CANVAS_HEIGHT, CAR_CANVAS_WIDTH, PLAYER_MAX_YAW_RAD, carFrameForYaw } from '../assets/carSprite'
 import { TREAD_HEIGHT, TREAD_STEPS, type CarWheels } from '../assets/carWheels'
@@ -50,7 +42,6 @@ import type {
   RoadSegment,
   RoadsideSpriteKind,
   RouteId,
-  SelectView,
   SpriteAtlas,
   Track,
   TrafficCar,
@@ -83,7 +74,6 @@ import {
 } from './constants'
 import { IS_APP } from '../app'
 import { COVER_PIXELS } from '../spotify/pixelArt'
-import { courseKm } from './courseGen'
 import { getRaceAtmosphere } from './daynight'
 import { drawCourseMap, getCourseMap } from './minimap'
 import {
@@ -130,6 +120,7 @@ export function renderFrame(
 ): void {
   // Single locked cockpit backdrop shared identically across every menu & pre-race screen
   if (
+    state.startScreen ||
     state.phase === 'menu' ||
     state.phase === 'courseSelect' ||
     state.phase === 'options' ||
@@ -139,7 +130,9 @@ export function renderFrame(
   ) {
     ctx.setScreenFx(0, SCREEN_HEIGHT * 0.5, 0)
     drawMenuRoad(ctx, state.time)
-    if (state.phase === 'menu') {
+    if (state.startScreen) {
+      renderRouteScreen(ctx, state, track, sprites)
+    } else if (state.phase === 'menu') {
       renderMainMenu(ctx, state)
     } else if (state.phase === 'carSelect') {
       renderCarSelect(ctx, state)
@@ -149,6 +142,8 @@ export function renderFrame(
       renderOptions(ctx, state)
     } else if (state.phase === 'select' && state.select) {
       renderMusicSelect(ctx, state.select, state)
+    } else if (state.phase === 'connect') {
+      renderConnect(ctx, state)
     }
     if (state.titleCard) {
       renderTitleCard(ctx, state)
@@ -676,10 +671,8 @@ export function renderFrame(
   // Floating arcade skid callouts (CHAIN X2!, CLOSE CALL!, PERFECT BOOST!)
   renderDriftCallout(ctx, state)
 
-  // 6. Retro Arcade HUD (hidden on full-screen menus, route preview & title card hold), minimap, race overlays
-  const hideRaceHud =
-    Boolean(state.startScreen) ||
-    (state.titleCard !== null && state.titleCard.age < TITLE_CARD_REVEAL_AT + 0.14)
+  // 6. Retro Arcade HUD (hidden during the title card's hold), minimap, race overlays
+  const hideRaceHud = state.titleCard !== null && state.titleCard.age < TITLE_CARD_REVEAL_AT + 0.14
   if (!hideRaceHud) {
     renderLowTimeWarning(ctx, state)
     const stageNum = track.arcadeCourse ? state.nextCheckpointIdx + 1 : (track.depth[state.routeId] ?? 0) + 1
@@ -699,7 +692,6 @@ export function renderFrame(
   if (!hideRaceHud) {
     renderRaceOverlay(ctx, state, track)
   }
-  renderStartScreen(ctx, state, track, sprites)
   if (state.titleCard) {
     renderTitleCard(ctx, state)
   }
@@ -807,141 +799,6 @@ function renderStartFlagGirl(
     Math.round(destW),
     Math.round(destH),
   )
-}
-
-/** Seconds for the map to come in, and to fly off once start is pressed */
-const START_IN = 0.45
-const START_OUT = 0.55
-/** Seconds for a comet to run from the start line to its goal, and between comets */
-const COMET_RUN = 2.2
-const COMET_GAP = 0.32
-const COMET_TRAIL = 22
-const COMET_COLOURS = ['44, 246, 255', '255, 42, 133', '255, 233, 107']
-
-/**
- * The start screen: the route map on an 80s satnav set into the screen like the other
- * dashboard screens, with comets of light racing out along every route to the goals, the
- * song and its par in a status bar, and a flashing PRESS START below. When start is pressed
- * the screen flashes and the unit drops away as the countdown begins.
- */
-function renderStartScreen(ctx: GpuContext, state: GameState, track: Track, sprites: SpriteAtlas): void {
-  const screen = state.startScreen
-  const launching = !screen && state.launchAge < START_OUT
-  if (!screen && !launching) return
-  const map = routeMapFor(track, sprites)
-  const frame = createSatnavFrame()
-  const ease = (t: number): number => 1 - Math.pow(1 - clamp(t, 0, 1), 3)
-  const inT = screen ? ease(screen.age / START_IN) : 1
-  const outT = launching ? clamp(state.launchAge / START_OUT, 0, 1) : 0
-  const alpha = screen ? inT : 1 - outT
-  const t = screen ? screen.age : 0
-
-  // Full-screen GPS unit: fills the 960x540 viewport with its retro satnav bezel right on the edges
-  const ux = Math.round((SCREEN_WIDTH - SATNAV.w) / 2)
-  const uy = Math.round((-(1 - inT) * 28 + outT * outT * 120) / ART_PX) * ART_PX
-  const sc = SATNAV.screen
-  const sx = ux + sc.x
-  const sy = uy + sc.y
-  // Status bar across the top of the satnav screen, the full-size map filling the LCD below it
-  const barH = 32
-  const mapScale = Math.min(sc.w / MAP_CROP.w, (sc.h - barH) / MAP_CROP.h)
-  const mw = Math.round(MAP_CROP.w * mapScale)
-  const mh = Math.round(MAP_CROP.h * mapScale)
-  const mx = sx + Math.round((sc.w - mw) / 2)
-  const my = sy + barH + Math.round((sc.h - barH - mh) / 2)
-
-  ctx.save()
-  // Fade the common cockpit backdrop behind the satnav on ultrawide or slide-in/out
-  const bgAlpha = screen ? inT : Math.max(0, 1 - outT * 1.9)
-  if (bgAlpha > 0.01 && (SCREEN_WIDTH > SATNAV.w || inT < 0.99 || launching)) {
-    ctx.globalAlpha = bgAlpha
-    drawMenuRoad(ctx, state.time)
-  }
-  ctx.globalAlpha = alpha
-  // The satnav screen: the map's own night sky, then the full-size course
-  ctx.fillStyle = '#0d0526'
-  ctx.fillRect(sx, sy, sc.w, sc.h)
-  ctx.drawImage(map.canvas, MAP_CROP.x, MAP_CROP.y, MAP_CROP.w, MAP_CROP.h, mx, my, mw, mh)
-
-  // Comets: a light runs out along each route in turn, from START to its GOAL
-  if (screen) {
-    const routes = Object.values(map.paths)
-    const at = (p: [number, number]): [number, number] => [mx + (p[0] - MAP_CROP.x) * mapScale, my + (p[1] - MAP_CROP.y) * mapScale]
-    routes.forEach((pts, i) => {
-      if (!pts || pts.length < 2) return
-      const cycle = routes.length * COMET_GAP + COMET_RUN
-      const local = (t - i * COMET_GAP) % cycle
-      if (local < 0 || local > COMET_RUN) return
-      const head = Math.floor((local / COMET_RUN) * (pts.length - 1))
-      const colour = COMET_COLOURS[i % COMET_COLOURS.length]
-      // Tail first, thinning and fading behind the head
-      for (let k = COMET_TRAIL - 1; k >= 1; k--) {
-        const raw = pts[head - k]
-        if (!raw) continue
-        const p = at(raw)
-        const fade = 1 - k / COMET_TRAIL
-        const size = 2 + fade * 3
-        ctx.fillStyle = `rgba(${colour}, ${(0.85 * fade * alpha).toFixed(3)})`
-        ctx.fillRect(Math.round(p[0] - size / 2), Math.round(p[1] - size / 2), Math.round(size), Math.round(size))
-      }
-      // Head: a soft halo, a coloured core and a white-hot centre
-      const p = at(pts[head])
-      for (const [r, a] of [[13, 0.12], [9, 0.22], [6, 0.5]] as const) {
-        ctx.fillStyle = `rgba(${colour}, ${(a * alpha).toFixed(3)})`
-        ctx.fillRect(Math.round(p[0] - r / 2), Math.round(p[1] - r / 2), r, r)
-      }
-      ctx.fillStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`
-      ctx.fillRect(Math.round(p[0] - 1.5), Math.round(p[1] - 1.5), 3, 3)
-    })
-  }
-
-  // Status bar: route header or song + artist + par
-  if (screen) {
-    ctx.fillStyle = PAL.ink
-    ctx.fillRect(sx, sy, sc.w, barH)
-    ctx.fillStyle = 'rgba(43, 23, 87, 0.95)'
-    ctx.fillRect(sx, sy, sc.w, barH - 4)
-    ctx.fillStyle = PAL.cyan
-    ctx.fillRect(sx, sy + barH - 4, sc.w, 2)
-    const right = [screen.artist.toUpperCase().slice(0, 24), screen.par !== null ? `PAR ${formatRaceTime(screen.par).slice(0, 5)}` : '']
-      .filter(Boolean)
-      .join(' · ')
-    const rightW = measureArcadeText(right, 1)
-    const leftText = screen.nextAction === 'select' ? screen.title : `♫ ${screen.title}`
-    drawArcadeText(ctx, fitArcadeText(leftText, sc.w - rightW - 60), sx + 12, sy + 6, 'gold', 1, 'left')
-    drawArcadeText(ctx, right, sx + sc.w - 12, sy + 6, 'cyan', 1, 'right')
-  }
-
-  // The frame on top (its screen window is see-through), drawn 2x from art resolution
-  ctx.drawImage(frame, ux, uy, SATNAV.w, SATNAV.h)
-  ctx.restore()
-
-  if (screen) {
-    // Bottom prompt along the frame's bottom strip, clear of the map
-    const label =
-      screen.nextAction === 'select'
-        ? state.touchControls
-          ? 'TAP TO SELECT MUSIC'
-          : 'PRESS A OR ENTER FOR MUSIC'
-        : state.touchControls
-          ? 'TAP TO START'
-          : 'PRESS A OR ENTER TO START'
-    const on = Math.floor(t * 3.2) % 2 === 0
-    const half = measureArcadeText(label, 1) / 2
-    const ty = sy + sc.h + 2
-    ctx.globalAlpha = inT
-    if (on || t < START_IN) drawArcadeText(ctx, label, SCREEN_WIDTH / 2, ty, Math.floor(t * 1.6) % 2 === 0 ? 'gold' : 'pink', 1, 'center')
-    const slide = (Math.floor(t * 6) % 3) * ART_PX
-    drawArcadeText(ctx, '▶▶', SCREEN_WIDTH / 2 - half - 48 + slide, ty, 'cyan', 1, 'left')
-    drawArcadeText(ctx, '◀◀', SCREEN_WIDTH / 2 + half + 48 - slide, ty, 'cyan', 1, 'right')
-    ctx.globalAlpha = 1
-  }
-
-  // Launch: a white flash as the unit drops away
-  if (launching) {
-    ctx.fillStyle = `rgba(255, 255, 255, ${(0.75 * Math.pow(1 - outT, 2)).toFixed(3)})`
-    ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
-  }
 }
 
 const isTitleCardHolding = (state: GameState): boolean =>
@@ -6192,230 +6049,6 @@ function renderScore(
     ctx.globalAlpha = 1
   }
 }
-
-/** Car radio layout, in art pixels from the radio's top-left corner */
-const RADIO_W = 360
-const RADIO_H = 196
-const RADIO_LCD = { x: 82, y: 20, w: 196, h: 166 }
-const RADIO_DIAL = { x: 90, y: 38, w: 180, h: 18 }
-const RADIO_KNOBS = [
-  { x: 42, y: 166, label: 'VOL' },
-  { x: 318, y: 166, label: 'TUNE' },
-] as const
-/** Cover sizes (art pixels) and spacing in the carousel: the chosen song, then its neighbours */
-const SELECT_CARD = [
-  { size: Math.round((COVER_PIXELS * 3) / 2), x: 0, alpha: 1 },
-  { size: COVER_PIXELS, x: 64, alpha: 0.7 },
-]
-
-let radioArt: HTMLCanvasElement | null = null
-/** The car radio's static parts, drawn once at art resolution */
-function radioDeckArt(): HTMLCanvasElement {
-  if (radioArt) return radioArt
-  const c = makeCanvas(RADIO_W, RADIO_H)
-  const g = c.getContext('2d')!
-  drawPanel(g, 0, 0, RADIO_W, RADIO_H, { trim: TRIM_PINK, fill: '#1a1430' })
-  // Chrome strip along the top, with the badge and the band labels
-  const chrome = ['#e8e4f8', '#c8c2e0', '#a49dc4', '#8a83a8', '#6a6390']
-  chrome.forEach((col, i) => {
-    g.fillStyle = col
-    g.fillRect(6, 6 + i * 2, RADIO_W - 12, 2)
-  })
-  ditherRect(g, 6, 16, RADIO_W - 12, 2, '#4a4466')
-  g.fillStyle = PAL.ink
-  g.fillRect(6, 18, RADIO_W - 12, 1)
-  // Badges on black plates set into the chrome
-  const badge = (text: string, x: number, align: 'left' | 'right', palette: 'pink' | 'cyan'): void => {
-    const w = Math.ceil(measureArcadeText(text, 0.5)) + 8
-    const left = align === 'left' ? x : x - w
-    g.fillStyle = PAL.ink
-    g.fillRect(left, 6, w, 12)
-    pixelText(g, text, left + 4, 8, palette)
-  }
-  badge('BEAT FM', 12, 'left', 'pink')
-  badge('AM/FM STEREO', RADIO_W - 28, 'right', 'cyan')
-  // Speaker grilles either side
-  for (const sx of [10, RADIO_W - 74]) {
-    g.fillStyle = PAL.ink
-    g.fillRect(sx, 24, 64, 106)
-    g.fillStyle = '#120a22'
-    g.fillRect(sx + 1, 25, 62, 104)
-    g.fillStyle = '#3a3060'
-    for (let y = 28; y < 128; y += 3) {
-      for (let x = sx + 3 + ((y / 3) % 2 ? 1 : 0); x < sx + 62; x += 3) g.fillRect(x, y, 1, 1)
-    }
-    g.fillStyle = '#4a4466'
-    g.fillRect(sx + 1, 25, 62, 1)
-  }
-  // Knobs, with their labels
-  for (const k of RADIO_KNOBS) {
-    drawDisc(g, k.x, k.y, 14, PAL.ink)
-    drawDisc(g, k.x, k.y, 13, '#3a3352')
-    drawDisc(g, k.x - 1, k.y - 1, 10, '#6a6390')
-    drawDisc(g, k.x, k.y, 9, '#4a4466')
-    pixelText(g, k.label, k.x, 137, 'dim', 1, 'center')
-  }
-  // The LCD: sunk in black, dark teal glass with scanlines
-  const l = RADIO_LCD
-  g.fillStyle = PAL.ink
-  g.fillRect(l.x - 2, l.y - 2, l.w + 4, l.h + 4)
-  g.fillStyle = '#4a4466'
-  g.fillRect(l.x - 2, l.y + l.h + 1, l.w + 4, 1)
-  g.fillStyle = '#071820'
-  g.fillRect(l.x, l.y, l.w, l.h)
-  for (let y = l.y + 1; y < l.y + l.h; y += 2) {
-    g.fillStyle = 'rgba(0, 0, 0, 0.3)'
-    g.fillRect(l.x, y, l.w, 1)
-  }
-  // Tuning dial: amber backlight, ticks and the FM band
-  const d = RADIO_DIAL
-  g.fillStyle = '#2a1206'
-  g.fillRect(d.x, d.y, d.w, d.h)
-  g.fillStyle = '#5a2a08'
-  g.fillRect(d.x, d.y, d.w, 1)
-  for (let i = 0; i <= 40; i++) {
-    const x = d.x + 4 + Math.round((i / 40) * (d.w - 8))
-    g.fillStyle = i % 8 === 0 ? '#ffb040' : '#a05a10'
-    g.fillRect(x, d.y + d.h - (i % 8 === 0 ? 6 : 3), 1, i % 8 === 0 ? 6 : 3)
-  }
-  ;['88', '92', '96', '100', '104', '108'].forEach((n, i) => {
-    pixelText(g, n, d.x + 4 + Math.round((i / 5) * (d.w - 8)), d.y + 2, 'orange', 1, 'center')
-  })
-  radioArt = c
-  return c
-}
-
-/**
- * SELECT MUSIC as an OutRun-style car radio: chrome strip, speaker grilles and knobs round
- * a teal LCD with an amber tuning dial (its red needle moves to the chosen song), the album
- * covers, the song's details and a segmented equaliser bouncing to the beat.
- */
-function renderMusicSelect(ctx: DrawContext, view: SelectView, state: GameState): void {
-  const P = ART_PX
-  const t = state.time
-  const ox = Math.round((SCREEN_WIDTH / P - RADIO_W) / 2)
-  const oy = 34
-  const at = (x: number): number => (ox + x) * P
-  const aty = (y: number): number => (oy + y) * P
-  const cx = ox + RADIO_W / 2
-
-  drawArcadeText(ctx, 'SELECT MUSIC', cx * P, 10 * P, 'gold', 2, 'center')
-  ctx.fillStyle = 'rgba(6, 2, 16, 0.55)'
-  ctx.fillRect(at(4), aty(4), RADIO_W * P, RADIO_H * P)
-  ctx.drawImage(radioDeckArt(), at(0), aty(0), RADIO_W * P, RADIO_H * P)
-
-  // Stereo lamp, flashing with the beat
-  ctx.fillStyle = state.beatPulse > 0.4 ? PAL.red : '#5a1020'
-  ctx.fillRect(at(RADIO_W - 20), aty(8), 6 * P, 4 * P)
-
-  const l = RADIO_LCD
-  // Source and song count across the top of the LCD
-  const many = view.sourceCount > 1
-  const src = fitArcadeText(`${many ? '▲▼ ' : ''}${view.sourceName}`, 120 * P)
-  drawArcadeText(ctx, src, at(l.x + 6), aty(l.y + 5), 'gold')
-  if (view.total) drawArcadeText(ctx, `${view.position}/${view.total}`, at(l.x + l.w - 6), aty(l.y + 5), 'cyan', 1, 'right')
-
-  // Dial needle: glides to where the chosen song sits in the list
-  const d = RADIO_DIAL
-  const target = view.total > 1 ? (view.position - 1) / (view.total - 1) : 0.5
-  radioNeedle += (target - radioNeedle) * 0.15
-  const nx = d.x + 4 + Math.round(radioNeedle * (d.w - 8))
-  ctx.fillStyle = PAL.red
-  ctx.fillRect(at(nx), aty(d.y - 2), P, (d.h + 4) * P)
-  ctx.fillStyle = '#ffb0b0'
-  ctx.fillRect(at(nx), aty(d.y - 2), P, P)
-
-  // Knob pointers: VOL wobbles with the beat, TUNE turns with the needle
-  const pointer = (k: (typeof RADIO_KNOBS)[number], angle: number): void => {
-    for (let r = 3; r <= 8; r++) {
-      ctx.fillStyle = r > 6 ? PAL.gold : '#c8c2e0'
-      ctx.fillRect(at(Math.round(k.x + Math.cos(angle) * r)), aty(Math.round(k.y + Math.sin(angle) * r)), P, P)
-    }
-  }
-  pointer(RADIO_KNOBS[0], -Math.PI * 0.75 + state.beatPulse * 0.25)
-  pointer(RADIO_KNOBS[1], Math.PI * (0.75 + radioNeedle * 1.5))
-
-  // Cover carousel
-  const coverY = oy + l.y + 68
-  const smoothing = ctx.imageSmoothingEnabled
-  ctx.imageSmoothingEnabled = false
-  const visibleCards = view.cards
-    .filter((c) => Math.abs(c.offset) <= 1)
-    .sort((a, b) => Math.abs(b.offset) - Math.abs(a.offset))
-  for (const card of visibleCards) {
-    const look = SELECT_CARD[Math.abs(card.offset)]
-    const x = Math.round(cx + Math.sign(card.offset) * look.x - look.size / 2)
-    const y = Math.round(coverY - look.size / 2)
-    ctx.fillStyle = PAL.ink
-    ctx.fillRect((x - 1) * P, (y - 1) * P, (look.size + 2) * P, (look.size + 2) * P)
-    ctx.globalAlpha = look.alpha
-    if (card.cover) {
-      ctx.drawImage(card.cover, x * P, y * P, look.size * P, look.size * P)
-    } else {
-      ctx.fillStyle = '#1b0f3a'
-      ctx.fillRect(x * P, y * P, look.size * P, look.size * P)
-      drawArcadeText(ctx, '♫', (x + look.size / 2) * P, (y + look.size / 2 - 4) * P, 'cyan', 1, 'center')
-    }
-    ctx.globalAlpha = 1
-    if (card.offset === 0) {
-      // Blinking two-tone frame round the chosen cover
-      const lit = Math.floor(t * 4) % 2 === 0
-      ctx.fillStyle = lit ? PAL.cyan : PAL.pink
-      ctx.fillRect((x - 3) * P, (y - 3) * P, (look.size + 6) * P, P)
-      ctx.fillRect((x - 3) * P, (y + look.size + 2) * P, (look.size + 6) * P, P)
-      ctx.fillRect((x - 3) * P, (y - 3) * P, P, (look.size + 6) * P)
-      ctx.fillRect((x + look.size + 2) * P, (y - 3) * P, P, (look.size + 6) * P)
-    }
-  }
-  ctx.imageSmoothingEnabled = smoothing
-  if (view.cards.length > 1) {
-    const nudge = Math.floor(t * 4) % 2
-    drawArcadeText(ctx, '◀', (cx - 36 - nudge) * P, (coverY - 4) * P, 'gold', 1, 'right')
-    drawArcadeText(ctx, '▶', (cx + 36 + nudge) * P, (coverY - 4) * P, 'gold', 1, 'left')
-  }
-
-  // Song details
-  const infoW = (l.w - 10) * P
-  const chosen = view.cards.find((c) => c.offset === 0)
-  const lineY = (row: number): number => aty(l.y + 104 + row * 12)
-  if (chosen) {
-    drawArcadeText(ctx, fitArcadeText(chosen.title, infoW), cx * P, lineY(0), 'white', 1, 'center')
-    drawArcadeText(ctx, fitArcadeText(chosen.artist, infoW), cx * P, lineY(1), 'cyan', 1, 'center')
-    if (view.message) {
-      drawArcadeText(ctx, fitArcadeText(view.message, infoW), cx * P, lineY(2), view.busy ? 'green' : 'gold', 1, 'center')
-    } else {
-      const secs = Math.round(chosen.durationMs / 1000)
-      const length = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`
-      const bpm = chosen.bpm ? `${Math.round(chosen.bpm)} BPM` : 'BPM ?'
-      drawArcadeText(ctx, fitArcadeText(`${bpm} · ${length} · ${courseKm(chosen.durationMs).toFixed(1)} KM`, infoW), cx * P, lineY(2), 'orange', 1, 'center')
-    }
-  } else {
-    drawArcadeText(ctx, view.loading ? 'LOADING SONGS…' : 'NO SONGS TO SHOW', cx * P, lineY(0), 'cyan', 1, 'center')
-    if (view.message) drawArcadeText(ctx, fitArcadeText(view.message, infoW), cx * P, lineY(1), view.busy ? 'green' : 'gold', 1, 'center')
-  }
-
-  // Segmented equaliser along the bottom of the LCD
-  const bars = 24
-  const eqTop = l.y + l.h - 22
-  for (let i = 0; i < bars; i++) {
-    const wave =
-      0.3 +
-      0.3 * Math.sin(t * (5.2 + (i % 6) * 1.1) + i * 1.4) +
-      0.2 * Math.cos(t * (3.1 + (i % 5) * 0.7) - i) +
-      state.beatPulse * 0.4
-    const segs = Math.max(1, Math.min(9, Math.round(9 * clamp(wave, 0.1, 1))))
-    const bx = l.x + 3 + i * 8
-    for (let k = 0; k < segs; k++) {
-      ctx.fillStyle = k >= 7 ? PAL.pink : k >= 5 ? PAL.gold : PAL.green
-      ctx.fillRect(at(bx), aty(eqTop + 18 - k * 2), 6 * P, P)
-    }
-  }
-
-  // Key hints under the radio
-  const hint = state.touchControls ? 'TAP: SIDES FOR SONGS   TOP FOR LISTS   MIDDLE TO PLAY' : '◀ ▶ SONG    ↑↓ LIST    ENTER PLAY    ESC SKIP'
-  drawArcadeText(ctx, hint, cx * P, aty(RADIO_H + 8), 'white', 1, 'center')
-}
-let radioNeedle = 0.5
 
 /** Shortens text with an ellipsis to fit a pixel width (uses the current font) */
 function fitText(

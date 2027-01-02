@@ -1,5 +1,4 @@
-import { drawArcadeText, measureArcadeText, type HudPalette } from './arcadeHud';
-import { PAL, TRIM_PINK, drawPanel, tinyText, tinyTextWidth } from '../pixelUi';
+import { type NeonInk, neonText, neonWidth } from '../menu/neonType';
 import { BASE_SCREEN_WIDTH, SCREEN_HEIGHT } from './constants';
 import { ALL_ROUTES, ROUTE_NAMES, ROUTE_TREE, choicesTo, roadDifficulty } from './route';
 import { allZoneIds, zoneInfo } from './track';
@@ -13,7 +12,7 @@ import type { RoadsideSpriteKind, RouteId, SpriteAtlas, Track } from '../types';
  * each fork is the easy one and the right road the hard one, marked on the junctions.
  *
  * `highlight` (a finish) lights up one path and dims the rest, as when choosing a route.
- * Drawn once onto a canvas the size of the game screen.
+ * Drawn once onto a see-through canvas the size of the game screen, at twice its resolution.
  */
 
 /** Iso projection (2:1-style, 30° axes), with the course turned 30° on the ground so it runs
@@ -177,28 +176,24 @@ function icon(ctx: CanvasRenderingContext2D, sprites: SpriteAtlas, kind: Roadsid
   const h = Math.max(1, Math.round(packed.height * s));
   const dx = Math.round(p[0] - w / 2);
   const dy = Math.round(p[1] - h);
-  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   if (fromPage) ctx.drawImage(page as HTMLCanvasElement, packed.x ?? 0, packed.y ?? 0, packed.width, packed.height, dx, dy, w, h);
   else ctx.drawImage(img as HTMLCanvasElement, dx, dy, w, h);
-  ctx.imageSmoothingEnabled = false;
 }
 
-/** A label plate: dark backing, arcade text */
-function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, palette: HudPalette, scale: number, dim = false): void {
-  // Snapped to the 2px art-pixel grid the map is drawn on; small labels use the tiny font
-  const tiny = scale < 1;
-  const textW = tiny ? tinyTextWidth(text) * 2 : measureArcadeText(text, scale);
-  const w = Math.round((textW + (tiny ? 8 : 10)) / 2) * 2;
-  const h = tiny ? 18 : Math.round((18 * scale + 6) / 2) * 2;
-  const left = Math.round((x - w / 2) / 2) * 2;
-  const top = Math.round((y - 4) / 2) * 2;
+/** A label: small capitals on a dark plate with a coloured edge */
+function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, ink: NeonInk, line: string, dim = false): void {
+  const size = 8.5;
+  const w = neonWidth(text, size) + 11;
   ctx.globalAlpha = dim ? 0.45 : 1;
-  ctx.fillStyle = PAL.ink;
-  ctx.fillRect(left, top, w, h);
-  ctx.fillStyle = 'rgba(43, 23, 87, 0.9)';
-  ctx.fillRect(left + 2, top + 2, w - 4, h - 4);
-  if (tiny) tinyText(ctx, text, left + w / 2, top + 4, palette, 'center');
-  else drawArcadeText(ctx, text, left + w / 2, top + 4, palette, scale, 'center');
+  ctx.fillStyle = 'rgba(12, 8, 38, 0.88)';
+  ctx.strokeStyle = line;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(x - w / 2, y - 4, w, size + 8, 3);
+  ctx.fill();
+  ctx.stroke();
+  neonText(ctx, text, x, y, size, ink, 'plain', 'center');
   ctx.globalAlpha = 1;
 }
 
@@ -214,44 +209,13 @@ function chequer(ctx: CanvasRenderingContext2D, u: number, v: number): void {
   }
 }
 
-function backdrop(ctx: CanvasRenderingContext2D): void {
-  const sky = ctx.createLinearGradient(0, 0, 0, SCREEN_HEIGHT);
-  sky.addColorStop(0, '#090322');
-  sky.addColorStop(0.55, '#1d0a3e');
-  sky.addColorStop(1, '#3a0d4f');
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, BASE_SCREEN_WIDTH, SCREEN_HEIGHT);
-  // A neon iso grid on the floor
-  ctx.lineWidth = 1;
-  for (let k = -12; k <= 16; k++) {
-    ctx.strokeStyle = 'rgba(44, 246, 255, 0.10)';
-    ctx.beginPath();
-    ctx.moveTo(...iso(-200, k * LANE));
-    ctx.lineTo(...iso(STAGE * 5.5, k * LANE));
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(255, 42, 133, 0.10)';
-    ctx.beginPath();
-    ctx.moveTo(...iso(k * LANE, -LANE * 7));
-    ctx.lineTo(...iso(k * LANE, LANE * 7));
-    ctx.stroke();
-  }
-}
-
 /** Draws the route map onto a new canvas the size of the game screen */
 export function createRouteMap(track: Track, sprites: SpriteAtlas, highlight?: RouteId): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
-  canvas.width = BASE_SCREEN_WIDTH;
-  canvas.height = SCREEN_HEIGHT;
-  const out = canvas.getContext('2d')!;
-  // The roads and scenery are drawn at half size and blown back up, so the map has the same
-  // chunky 2px pixels as the other menu screens; the labels go on top at full size
-  const lo = document.createElement('canvas');
-  lo.width = BASE_SCREEN_WIDTH / 2;
-  lo.height = SCREEN_HEIGHT / 2;
-  const ctx = lo.getContext('2d')!;
-  ctx.scale(0.5, 0.5);
-  ctx.imageSmoothingEnabled = false;
-  backdrop(ctx);
+  canvas.width = BASE_SCREEN_WIDTH * 2;
+  canvas.height = SCREEN_HEIGHT * 2;
+  const ctx = canvas.getContext('2d')!;
+  ctx.scale(2, 2);
 
   const lane = lanes();
   const ground = groundOf(track);
@@ -328,40 +292,37 @@ export function createRouteMap(track: Track, sprites: SpriteAtlas, highlight?: R
     ctx.globalAlpha = 1;
   }
 
-  out.imageSmoothingEnabled = false;
-  out.drawImage(lo, 0, 0, BASE_SCREEN_WIDTH, SCREEN_HEIGHT);
-
   // Labels on top: road names, EASY / HARD on each junction, GOAL at the finishes
   for (const id of order) {
     const d = depth(id);
     const v = lane[id];
     const lit = onPath(id);
     const mid = iso(d * STAGE + STAGE * (d === 0 ? 0.5 : 0.62), v);
-    label(out, ROUTE_NAMES[id], mid[0], mid[1] + 14, lit ? 'white' : 'dim', 0.5, !lit);
+    label(ctx, ROUTE_NAMES[id], mid[0], mid[1] + 14, lit ? 'white' : 'dim', '#5f6fc0', !lit);
     if (d > 0) {
       const easy = roadDifficulty(id) < 0;
       const j = iso(d * STAGE + STAGE * JUNCTION * 0.55, (lane[parentOf(id)!] + v) / 2);
-      label(out, easy ? 'EASY' : 'HARD', j[0], j[1] - 6, easy ? 'green' : 'red', 0.5, !lit);
+      label(ctx, easy ? 'EASY' : 'HARD', j[0], j[1] - 6, easy ? 'cyan' : 'pink', easy ? '#4cc4ea' : '#ff5fb4', !lit);
     }
     if (isFinish(id)) {
       const g = iso((d + 1) * STAGE + 12, v);
-      label(out, 'GOAL', g[0] + 8, g[1] - 12, 'gold', 0.5, !lit);
+      label(ctx, 'GOAL', g[0] + 10, g[1] - 12, 'gold', '#ffb02e', !lit);
     }
   }
   const s = iso(0, lane.trunk);
-  label(out, 'START', s[0] + 4, s[1] + 22, 'cyan', 1);
+  neonText(ctx, 'START', s[0] + 4, s[1] + 24, 15, 'gold', 'label', 'center');
 
   // Stage numbers along the front edge
   for (let d = 0; d < 4; d++) {
     const nearest = Math.max(...ALL_ROUTES.filter((id) => depth(id) === d).map((id) => lane[id]));
     const p = iso(d * STAGE + STAGE * 0.62, nearest + SLAB / 2 + 30);
-    drawArcadeText(out, `STAGE ${d + 1}`, Math.round(p[0] / 2) * 2, Math.round(p[1] / 2) * 2, 'purple', 1, 'center');
+    neonText(ctx, `STAGE ${d + 1}`, p[0], p[1], 15, 'ice', 'label', 'center');
   }
 
   // The chosen route's forks (EASY / HARD are marked on the junctions)
   if (highlight) {
     const choices = choicesTo(track, highlight).map((c) => c.toUpperCase()).join(' · ');
-    drawArcadeText(out, `${ROUTE_NAMES[highlight]}: ${choices}`, BASE_SCREEN_WIDTH / 2, SCREEN_HEIGHT - 28, 'cyan', 1, 'center');
+    neonText(ctx, `${ROUTE_NAMES[highlight]}: ${choices}`, BASE_SCREEN_WIDTH / 2, SCREEN_HEIGHT - 28, 15, 'cyan', 'plain', 'center');
   }
   return canvas;
 }
@@ -411,47 +372,5 @@ export function routeMapFor(
   return map;
 }
 
-/**
- * The part of the map with the course on it (map pixels), which the satnav shows: the map
- * canvas is the whole game screen, with empty sky round the edges.
- */
-export const MAP_CROP = { x: 28, y: 40, w: 912, h: 436 };
-
-/** The course map's frame: fills the 960x540 viewport, with the map's window cut out of it */
-export const SATNAV = { w: 960, h: 540, screen: { x: 24, y: 40, w: 912, h: 472 } };
-
-let satnavFrame: HTMLCanvasElement | null = null;
-
-/**
- * The course map's frame, pixel-art arcade style at art resolution (half size): a neon
- * window with the map's screen cut out of it, chevron stripes either side of the COURSE MAP
- * title along the top and a strip along the bottom for PRESS START. Drawn once; draw it 2x.
- */
-export function createSatnavFrame(): HTMLCanvasElement {
-  if (satnavFrame) return satnavFrame;
-  const w = SATNAV.w / 2;
-  const h = SATNAV.h / 2;
-  const sc = { x: SATNAV.screen.x / 2, y: SATNAV.screen.y / 2, w: SATNAV.screen.w / 2, h: SATNAV.screen.h / 2 };
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const g = canvas.getContext('2d')!;
-  drawPanel(g, 0, 0, w, h, { trim: TRIM_PINK, fill: '#1a1430' });
-  // Black bezel round the screen, lit along its lower lip
-  g.fillStyle = PAL.ink;
-  g.fillRect(sc.x - 2, sc.y - 2, sc.w + 4, sc.h + 4);
-  g.fillStyle = '#4a4466';
-  g.fillRect(sc.x - 2, sc.y + sc.h + 1, sc.w + 4, 1);
-  g.clearRect(sc.x, sc.y, sc.w, sc.h);
-  // Title, with racing stripes running off either side of it
-  drawArcadeText(g, 'COURSE MAP', w / 2, 6, 'gold', 0.5, 'center');
-  const titleHalf = measureArcadeText('COURSE MAP', 0.5) / 2 + 6;
-  const stripes = [PAL.pink, PAL.orange, PAL.gold];
-  stripes.forEach((col, i) => {
-    g.fillStyle = col;
-    g.fillRect(8, 6 + i * 3, w / 2 - titleHalf - 8, 2);
-    g.fillRect(w / 2 + titleHalf, 6 + i * 3, w / 2 - titleHalf - 8, 2);
-  });
-  satnavFrame = canvas;
-  return canvas;
-}
+/** The part of the map with the course on it (in game units: half its pixels); round it there's nothing */
+export const MAP_CROP = { x: 28, y: 40, w: 912, h: 460 };

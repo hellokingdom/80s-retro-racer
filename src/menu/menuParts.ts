@@ -2,7 +2,7 @@ import { HUD_SAFE_LEFT, HUD_SAFE_RIGHT, SCREEN_WIDTH } from '../engine/constants
 import type { GpuContext } from '../engine/pixiContext';
 import { bake } from './bake';
 import { boxPoints, drawArrow, drawGlass, drawGlint } from './menuScene';
-import { neonText, neonWidth } from './neonType';
+import { neonFit, neonText, neonWidth } from './neonType';
 
 /** What the select screens share: title, corner tags, side panels and the bar of keys */
 
@@ -46,7 +46,8 @@ export function drawMenuHeader(ctx: GpuContext, time: number, title: string, pla
   neonText(ctx, tag, left, 28, 16, 'gold', 'label');
   const tagR = SCREEN_WIDTH - right + 92;
   drawGlass(ctx, 'tagR', SCREEN_WIDTH - tagR, 20, tagR + 20, 32, [0, 0, tagR + 20, 0, tagR + 20, 32, 14, 32], { line: CYAN, thick: 1.5, round: 2, glow: 5 });
-  neonText(ctx, count, right, 28, 16, 'gold', 'label', 'right');
+  const fit = neonFit(count, 16, 11, 84, 'label');
+  neonText(ctx, fit.text, right, 28 + (16 - fit.size) / 2, fit.size, 'gold', 'label', 'right');
 }
 
 /** The panel on the left, `width` from where its words start */
@@ -79,8 +80,8 @@ function drawHint(ctx: GpuContext, x: number, y: number, key: string, does: stri
   neonText(ctx, does, x + w + 7, y, 10, ink);
 }
 
-/** The bar along the bottom: what the keys do, or on a touch screen a tip and two proper buttons */
-export function drawMenuBar(ctx: GpuContext, touch: boolean, words: { arrows: string; upDown?: string; tip: string; go: string; back?: string }): void {
+/** The bar along the bottom: what the keys do (or the tip, if there's nothing to change), or on a touch screen a tip and two proper buttons */
+export function drawMenuBar(ctx: GpuContext, touch: boolean, words: { arrows?: string; upDown?: string; tip: string; go: string; back?: string }): void {
   const cx = SCREEN_WIDTH / 2;
   const x = cx - BAR.w / 2;
   const { go, back } = barButtons();
@@ -94,9 +95,11 @@ export function drawMenuBar(ctx: GpuContext, touch: boolean, words: { arrows: st
     return;
   }
   const y = BAR.y + 12;
-  drawArrow(ctx, cx - 276, y + 5, 8, -1);
-  drawArrow(ctx, cx - 258, y + 5, 8, 1);
-  neonText(ctx, words.arrows, cx - 250, y, 10, 'white');
+  if (words.arrows) {
+    drawArrow(ctx, cx - 276, y + 5, 8, -1);
+    drawArrow(ctx, cx - 258, y + 5, 8, 1);
+    neonText(ctx, words.arrows, cx - 250, y, 10, 'white');
+  } else neonText(ctx, words.tip, x + 34, y, 10, 'white');
   if (words.upDown) drawHint(ctx, cx - 192, y, 'UP/DOWN', words.upDown);
   drawHint(ctx, go.x + 12, y, 'ENTER', words.go, 'gold');
   drawHint(ctx, back.x + 6, y, 'ESC', words.back ?? 'BACK');

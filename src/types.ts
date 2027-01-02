@@ -448,8 +448,8 @@ export interface LightStreak {
 
 /** What the renderer needs to draw the SELECT MUSIC screen */
 export interface SelectView {
-  sourceName: string;
-  sourceCount: number;
+  /** Your lists, and the one being looked through */
+  sourceNames: readonly string[];
   sourceIndex: number;
   /** 1-based position of the selected song, and how many there are */
   position: number;
@@ -721,8 +721,6 @@ export interface GameState {
     km: number;
     swapped: boolean;
   } | null;
-  /** Seconds since the start screen was dismissed (the map flies off), 99 when not */
-  launchAge: number;
   /** Completed runs; autopilot alternates forest / beach on this */
   runCount: number;
   /** Full-screen course map toggle */

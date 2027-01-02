@@ -138,6 +138,8 @@ import { LocalTrackPlayer } from './engine/localMusic';
 import { fetchTempo } from './spotify/tempo';
 import { hasAllScopes } from './spotify/auth';
 import { createConnectScreen } from './spotify/connectScreen';
+import { createMusicSelectScreen } from './musicSelectScreen';
+import { createRouteScreen } from './routeScreen';
 import { TouchControls, setUpControlsToggle, setUpFullscreen, type TouchMode } from './touchControls';
 import { PadUi } from './padUi';
 import { MusicSelect } from './spotify/musicSelect';
@@ -530,7 +532,6 @@ async function bootstrap(): Promise<void> {
     parSplitAge: 99,
     startScreen: null,
     titleCard: null,
-    launchAge: 99,
     runCount: 0,
     showMap: false,
     paused: false,
@@ -863,26 +864,9 @@ async function bootstrap(): Promise<void> {
       }
       return;
     }
-    // Allow clicking/tapping directly on the Radio Player (SELECT MUSIC) to browse or play
-    if (state.phase === 'select' && !state.titleCard) {
-      const rect = canvas.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      const nx = (event.clientX - rect.left) / rect.width;
-      const ny = (event.clientY - rect.top) / rect.height;
-      event.preventDefault();
-      if (ny < 0.3 && nx > 0.28 && nx < 0.72) {
-        musicSelect.switchSource(1);
-      } else if (nx < 0.38) {
-        musicSelect.move(-1);
-      } else if (nx > 0.62) {
-        musicSelect.move(1);
-      } else {
-        void confirmMusic();
-      }
-    }
   });
 
-  // Tap or click anywhere on the route screen (or mid-hold on the title card) to advance
+  // Tap or click anywhere while the title card is holding to carry on
   window.addEventListener('pointerdown', (event) => {
     if (
       (event.target as Element | null)?.closest(
@@ -892,10 +876,7 @@ async function bootstrap(): Promise<void> {
       return;
     if (state.titleCard && state.titleCard.age >= 0.75 && state.titleCard.age < TITLE_CARD_REVEAL_AT) {
       state.titleCard.age = TITLE_CARD_REVEAL_AT;
-      return;
     }
-    if (!state.startScreen || state.startScreen.age < 0.15) return;
-    void startRace();
   });
 
   const touchRoot = document.querySelector<HTMLElement>('.touch-controls');
@@ -947,6 +928,15 @@ async function bootstrap(): Promise<void> {
     connectScreen?.hide();
     if (state.phase === 'connect') raceWithoutSong();
   };
+  /** Back from music select without a song */
+  const leaveMusicSelect = (): void => {
+    if (state.gameMode === 'courses') openCourseSelect();
+    else raceWithoutSong();
+  };
+  const musicScreen = bezel
+    ? createMusicSelectScreen(bezel, musicSelect, { onPlay: () => void confirmMusic(), onBack: leaveMusicSelect, isSfxEnabled: () => sfxEnabled })
+    : null;
+  const routeScreen = bezel ? createRouteScreen(bezel, { onGo: () => void startRace(), onBack: () => openMainMenu() }) : null;
   /** Ready for SELECT MUSIC: signed in with every permission it needs */
   const spotifyReadyToPick = (): boolean => spotify.signedIn && hasAllScopes();
 
@@ -994,7 +984,6 @@ async function bootstrap(): Promise<void> {
     state.titleCard = null;
     resetToGrid(state);
     state.startScreen = null;
-    state.launchAge = 99;
     state.menuIndex = menuController.index;
     state.phase = 'menu';
   };
@@ -1547,9 +1536,9 @@ async function bootstrap(): Promise<void> {
         return;
       }
       if (state.phase !== 'select' || state.titleCard) return;
-      if (direction === 'left') musicSelect.move(-1);
-      else if (direction === 'right') musicSelect.move(1);
-      else musicSelect.switchSource(direction === 'up' ? -1 : 1);
+      if (direction === 'left') musicScreen?.move(-1);
+      else if (direction === 'right') musicScreen?.move(1);
+      else musicScreen?.switchList(direction === 'up' ? -1 : 1);
     },
     onMenuToggle: () => {
       if (state.titleCard) {
@@ -1576,10 +1565,8 @@ async function bootstrap(): Promise<void> {
       else if (state.phase === 'options') optionsScreen?.back();
       else if (state.phase === 'carSelect') carSelectScreen?.back();
       else if (state.phase === 'connect') skipConnect();
-      else if (state.phase === 'select') {
-        if (state.gameMode === 'courses') openCourseSelect();
-        else raceWithoutSong();
-      } else if (state.phase === 'finished' || (state.phase === 'timeout' && state.timeoutStopped)) {
+      else if (state.phase === 'select') leaveMusicSelect();
+      else if (state.phase === 'finished' || (state.phase === 'timeout' && state.timeoutStopped)) {
         if (state.gameMode === 'courses') openCourseSelect();
         else openMainMenu();
       }
@@ -1598,7 +1585,6 @@ async function bootstrap(): Promise<void> {
       if (state.paused) mode = 'pause';
       else if (onRoad) mode = controlsToggle.isShown() ? 'drive' : '';
       else if (state.phase === 'finished' || state.phase === 'timeout') mode = 'finish';
-      else if (state.phase === 'select' && !state.titleCard) mode = 'select';
     }
     touchDriving = mode === 'drive';
     if (touchRoot && touchRoot.dataset.phase !== state.phase) touchRoot.dataset.phase = state.phase;
@@ -1715,7 +1701,7 @@ async function bootstrap(): Promise<void> {
 
   const MENU_PHASES: ReadonlySet<GameState['phase']> = new Set(['menu', 'courseSelect', 'options', 'carSelect', 'connect', 'select']);
   const drawFrame = (): void => {
-    sharpenMenus(MENU_PHASES.has(state.phase));
+    sharpenMenus(MENU_PHASES.has(state.phase) || state.startScreen !== null);
     renderFrame(ctx, track, state, sprites);
   };
   const frame = (now: number): void => {
@@ -1743,7 +1729,7 @@ async function bootstrap(): Promise<void> {
 
     // Controller: read it once a frame (on the menus its d-pad and A / B drive the menu)
     // The controller cursor is always on over the connect screen's buttons
-    padUi?.force(state.phase === 'connect', document.querySelector<HTMLElement>('.connect-primary:not(:disabled)'));
+    padUi?.force(state.phase === 'connect', connectScreen?.first());
     input.pollGamepads(
       state.phase === 'menu' ||
         state.phase === 'courseSelect' ||
@@ -2134,6 +2120,8 @@ async function bootstrap(): Promise<void> {
     }
     music.hintAge += rawDt;
     state.select = state.phase === 'select' ? musicSelect.view() : null;
+    musicScreen?.sync(state.phase === 'select' && !state.titleCard);
+    routeScreen?.sync(state.startScreen !== null && !state.titleCard);
 
     // Screen shake after a hit: jolt the whole frame (zoomed in a touch so no edge shows)
     if (state.shake > 0) {
@@ -2330,7 +2318,6 @@ function resetToGrid(state: GameState, headless = false): void {
   state.parSplit = null;
   state.parSplitAge = 99;
   state.startScreen = null;
-  state.launchAge = 99;
   state.skyProgress = 0;
   resetScore(state);
 }
@@ -2384,7 +2371,6 @@ function stepSimulation(
 ): void {
   state.time += dt;
   state.parSplitAge += dt;
-  state.launchAge += dt;
   // Sonic-esque title card lifecycle: slam over Track Selection -> swap cleanly to 3D grid -> reveal burnout!
   if (!headless && state.titleCard) {
     state.titleCard.age += dt;
@@ -2399,7 +2385,6 @@ function stepSimulation(
       state.phaseTime = -INTRO_BURNOUT_SECONDS;
       state.visualYaw = 0.76;
       state.visualYawVel = 0;
-      state.launchAge = 99;
     }
     if (state.titleCard.age < TITLE_CARD_REVEAL_AT) {
       state.phaseTime = -INTRO_BURNOUT_SECONDS - dt;

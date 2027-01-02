@@ -21,6 +21,7 @@ const VISIBLE_EACH_SIDE = 2;
  */
 export class MusicSelect {
   private sources: MusicSource[] = [TOP];
+  private names = [TOP.name];
   private sourceIndex = 0;
   private readonly tracksBySource = new Map<string, LibraryTrack[]>();
   private readonly selectedBySource = new Map<string, number>();
@@ -60,6 +61,7 @@ export class MusicSelect {
       fetchPlaylists()
         .then((playlists) => {
           this.sources = [TOP, ...playlists];
+          this.names = this.sources.map((s) => s.name);
         })
         .catch(() => {
           this.playlistsLoaded = false;
@@ -77,7 +79,7 @@ export class MusicSelect {
 
   switchSource(step: number): void {
     const n = this.sources.length;
-    this.sourceIndex = (this.sourceIndex + step + n) % n;
+    this.sourceIndex = (((this.sourceIndex + step) % n) + n) % n;
     this.message = '';
     void this.loadCurrent();
   }
@@ -138,7 +140,7 @@ export class MusicSelect {
     try {
       const tracks = source.kind === 'top' ? await fetchTopTracks() : await fetchPlaylistTracks(source.id ?? '');
       this.tracksBySource.set(key, tracks);
-      if (!tracks.length && this.key === key) this.message = 'NO SONGS HERE, TRY ANOTHER LIST (▲ ▼)';
+      if (!tracks.length && this.key === key) this.message = 'NO SONGS HERE, TRY ANOTHER LIST';
       this.loadVisibleCovers();
       // BPMs for the whole list in one go
       const missing = tracks.map((t) => t.id).filter((id) => !this.bpm.has(id));
@@ -193,8 +195,7 @@ export class MusicSelect {
       }
     }
     return {
-      sourceName: this.source.name,
-      sourceCount: this.sources.length,
+      sourceNames: this.names,
       sourceIndex: this.sourceIndex,
       position: n ? this.selected + 1 : 0,
       total: n,

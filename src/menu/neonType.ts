@@ -56,7 +56,44 @@ const LETTERS: Record<string, { w?: number; d: string }> = {
   '%': { w: 7, d: '1.8,6 5.2,0|0,0.1 0,1.3|7,4.7 7,5.9' },
   '©': { w: 5, d: '1.2,0 3.8,0 5,1.2 5,4.8 3.8,6 1.2,6 0,4.8 0,1.2 1.2,0 3.8,0|3.4,2.3 2.9,1.9 2.1,1.9 1.6,2.4 1.6,3.6 2.1,4.1 2.9,4.1 3.4,3.7' },
   '·': { w: 0, d: '0,3.1 0,3.05' },
+  '&': { w: 4.4, d: '4.4,6 0.8,2 0.8,0.9 1.6,0 2.5,0 3.2,0.8 3.2,1.6 0,4 0,5.1 1,6 2.6,6 4.4,3.6' },
+  '(': { w: 1.3, d: '1.3,-0.4 0,1.2 0,4.8 1.3,6.4' },
+  ')': { w: 1.3, d: '0,-0.4 1.3,1.2 1.3,4.8 0,6.4' },
+  '?': { w: 3.6, d: '0,1 1,0 2.6,0 3.6,1 3.6,2 1.8,3.2 1.8,3.9|1.8,6 1.8,5.95' },
+  '"': { w: 1.5, d: '0,-0.2 0,1.1|1.5,-0.2 1.5,1.1' },
+  '#': { d: '1.2,0.4 0.8,5.6|3.2,0.4 2.8,5.6|0,2 4,2|0,4 4,4' },
+  '*': { w: 2.4, d: '1.2,0 1.2,2.6|0,0.6 2.4,2|2.4,0.6 0,2' },
+  '=': { w: 2.6, d: '0,2.1 2.6,2.1|0,4.1 2.6,4.1' },
+  _: { d: '0,6.4 4,6.4' },
+  '$': { d: '4,1.6 4,1.3 3,0.5 1,0.5 0,1.3 0,2.2 1,3 3,3 4,3.8 4,4.7 3,5.5 1,5.5 0,4.7 0,4.4|2,-0.4 2,6.4' },
+  '…': { w: 3.6, d: '0,6 0,5.95|1.8,6 1.8,5.95|3.6,6 3.6,5.95' },
 };
+
+/** Marks written with one of the letters above instead */
+const ALIKE: Record<string, string> = { '’': "'", '‘': "'", '`': "'", '´': "'", '“': '"', '”': '"', '–': '-', '—': '-', '~': '-', '[': '(', ']': ')', '{': '(', '}': ')', '|': '/', ';': ',', '•': '·', '×': 'X', Ø: 'O', Æ: 'AE', Œ: 'OE', Ł: 'L', Đ: 'D' };
+/** For words in other alphabets (song titles can be anything) */
+const OTHER_FONT = "900 100px 'Arial Black', 'Hiragino Sans', 'Noto Sans', system-ui, sans-serif";
+
+/** Capitals with accents dropped; `drawn` is false if some of it has no letter here, so needs the other font */
+function spell(text: string): { text: string; drawn: boolean } {
+  const caps = text.toUpperCase();
+  if (/^[ -Z_©·]*$/.test(caps) && !/[;<>@]/.test(caps)) return { text: caps, drawn: true };
+  const plain = Array.from(caps.normalize('NFD').replace(/[\u0300-\u036f]/g, ''), (ch) => ALIKE[ch] ?? ch).join('');
+  const drawn = Array.from(plain).every((ch) => ch === ' ' || LETTERS[ch]);
+  return { text: drawn ? plain : caps, drawn };
+}
+
+let measuring: CanvasRenderingContext2D | null = null;
+/** Width of words in the other font, as a share of their capitals' height */
+function otherWidth(text: string): number {
+  if (!measuring) {
+    measuring = makeCanvas(1, 1).getContext('2d')!;
+    measuring.font = OTHER_FONT;
+  }
+  return measuring.measureText(text).width / 100 / CAP_HEIGHT;
+}
+/** The other font's capitals, as a share of its size */
+const CAP_HEIGHT = 0.72;
 
 export type NeonInk = 'chrome' | 'gold' | 'ice' | 'white' | 'cyan' | 'pink' | 'dim';
 
@@ -110,6 +147,8 @@ interface Piece {
 }
 
 const pieces = new Map<string, Piece>();
+/** Most pieces kept (browsing songs goes through a lot of titles) */
+const KEEP = 400;
 const parsed = new Map<string, Array<Array<[number, number]>>>();
 
 function strokesOf(ch: string): Array<Array<[number, number]>> {
@@ -131,14 +170,38 @@ function gridWidth(text: string, style: NeonStyle): number {
 
 /** How wide `text` comes out with capitals `size` tall (game units) */
 export function neonWidth(text: string, size: number, style: NeonStyle = 'plain'): number {
-  return (gridWidth(text.toUpperCase(), style) * size) / (6 + WEIGHT[style].stroke);
+  const word = spell(text);
+  return word.drawn ? (gridWidth(word.text, style) * size) / (6 + WEIGHT[style].stroke) : otherWidth(word.text) * size;
 }
 
-function build(text: string, size: number, ink: Ink, style: NeonStyle): Piece {
+const fitted = new Map<string, { text: string; size: number }>();
+/** Makes words fit in `room`: smaller, down to `least`, then cut short */
+export function neonFit(text: string, size: number, least: number, room: number, style: NeonStyle = 'plain'): { text: string; size: number } {
+  const key = `${style}|${size}|${least}|${room}|${text}`;
+  const known = fitted.get(key);
+  if (known) return known;
+  const lean = WEIGHT[style].slant;
+  const wide = (words: string, tall: number): number => neonWidth(words, tall, style) + lean * tall;
+  let tall = size;
+  while (tall > least && wide(text, tall) > room) tall = Math.max(least, tall - 0.5);
+  const letters = Array.from(text.trim());
+  let words = letters.join('');
+  while (letters.length > 1 && wide(words, tall) > room) {
+    letters.pop();
+    words = `${letters.join('').trimEnd()}…`;
+  }
+  const fit = { text: words, size: tall };
+  if (fitted.size > 300) fitted.clear();
+  fitted.set(key, fit);
+  return fit;
+}
+
+function build(words: string, size: number, ink: Ink, style: NeonStyle): Piece {
+  const { text, drawn } = spell(words);
   const { stroke, gap, slant, raise } = WEIGHT[style];
   const unit = (size / (6 + stroke)) * SHARP;
-  const width = gridWidth(text, style) * unit;
   const height = size * SHARP;
+  const width = drawn ? gridWidth(text, style) * unit : otherWidth(text) * height;
   const rim = style === 'plain' ? 0 : Math.max(1.2, unit * 0.22);
   const edge = style === 'plain' ? Math.max(1.5, unit * 0.42) : Math.max(2, unit * 0.34);
   const deep = Math.round(raise * unit);
@@ -150,12 +213,16 @@ function build(text: string, size: number, ink: Ink, style: NeonStyle): Piece {
   g.miterLimit = 2.2;
   g.lineCap = 'square';
 
+  if (!drawn) {
+    g.font = OTHER_FONT.replace('100px', `${height / CAP_HEIGHT}px`);
+    g.lineJoin = 'round';
+  }
   const path = new Path2D();
   let x = 0;
   const at = (px: number, py: number): [number, number] => [pad + (px + stroke / 2) * unit, pad + (py + stroke / 2) * unit];
   /** Leans everything drawn next over to the right, moved by `i` along the raised sides */
   const lay = (i: number): void => g.setTransform(1, 0, -slant, 1, slant * (height + pad) + i * 0.8, i);
-  for (const ch of text) {
+  for (const ch of drawn ? text : '') {
     const letter = LETTERS[ch];
     if (!letter) {
       x += ch === ' ' ? SPACE : 0;
@@ -165,11 +232,16 @@ function build(text: string, size: number, ink: Ink, style: NeonStyle): Piece {
     x += (letter.w ?? 4) + gap;
   }
   const draw = (w: number, colour: string | CanvasGradient): void => {
-    g.lineWidth = w;
+    g.lineWidth = Math.max(w, 0.01);
     g.strokeStyle = colour;
-    g.stroke(path);
+    if (drawn) g.stroke(path);
+    else {
+      g.fillStyle = colour;
+      g.strokeText(text, pad, pad + height);
+      g.fillText(text, pad, pad + height);
+    }
   };
-  const body = stroke * unit;
+  const body = drawn ? stroke * unit : 0;
   // Raised sides, going down and to the right
   for (let i = deep; i > 0; i--) {
     lay(i);
@@ -192,7 +264,7 @@ function build(text: string, size: number, ink: Ink, style: NeonStyle): Piece {
   }
   const fill = g.createLinearGradient(0, pad, 0, pad + height);
   for (const [stop, colour] of ink.fill) fill.addColorStop(stop, colour);
-  draw(rim ? body - rim * 0.5 : body, fill);
+  draw(rim ? Math.max(0, body - rim * 0.5) : body, fill);
   return { canvas, width: (width + lean) / SHARP, left: pad / SHARP, top: pad / SHARP };
 }
 
@@ -209,7 +281,10 @@ export function neonText(
 ): number {
   const key = `${style}|${ink}|${size}|${text}`;
   let p = pieces.get(key);
-  if (!p) pieces.set(key, (p = build(text.toUpperCase(), size, INKS[ink], style)));
+  if (!p) {
+    if (pieces.size >= KEEP) pieces.delete(pieces.keys().next().value!);
+    pieces.set(key, (p = build(text, size, INKS[ink], style)));
+  }
   const from = align === 'left' ? x : align === 'center' ? x - p.width / 2 : x - p.width;
   ctx.drawImage(p.canvas, snap(from - p.left), snap(y - p.top), p.canvas.width / SHARP, p.canvas.height / SHARP);
   return p.width;

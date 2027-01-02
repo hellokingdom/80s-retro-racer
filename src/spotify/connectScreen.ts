@@ -1,65 +1,47 @@
+import { connectLayout, connectView } from '../menu/connect';
+import { createMenuButtons } from '../menu/menuButtons';
+
 /**
- * CONNECT SPOTIFY screen, shown over the shared cockpit backdrop before music select when Spotify
- * isn't signed in yet (or needs the newer permissions). Connect, or race without music.
+ * CONNECT SPOTIFY, shown before music select when Spotify isn't signed in yet (or needs the
+ * newer permissions): connect, or race to the game's own music. Drawn by menu/connect.ts;
+ * these are the invisible buttons over it.
  */
 export interface ConnectScreen {
   show: () => void;
   hide: () => void;
   isOpen: () => boolean;
-  /** Status or problem line under the buttons ('' clears it) */
+  /** Status or problem line under the choices ('' clears it) */
   setNote: (text: string) => void;
-  /** Turn the connect button off, e.g. when there's no Spotify Client ID */
+  /** Turn connecting off, e.g. when there's no Spotify Client ID */
   setConnectEnabled: (enabled: boolean) => void;
+  /** Where the controller's cursor starts */
+  first: () => HTMLElement;
 }
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  node.className = className;
-  if (text) node.textContent = text;
-  return node;
-}
-
-export function createConnectScreen(
-  parent: Element,
-  actions: { onConnect: () => void; onSkip: () => void },
-): ConnectScreen {
-  const panel = el('div', 'connect');
-  panel.hidden = true;
-  panel.setAttribute('role', 'dialog');
-  panel.setAttribute('aria-label', 'Connect Spotify');
-
-  panel.appendChild(el('h2', 'connect-title', 'BEAT RACER'));
-  panel.appendChild(el('p', 'connect-text', 'CONNECT SPOTIFY TO RACE TO YOUR OWN MUSIC'));
-
-  const connect = el('button', 'connect-button connect-primary', '♫ CONNECT SPOTIFY');
-  connect.type = 'button';
-  const skip = el('button', 'connect-button', 'PLAY IN-GAME MUSIC');
-  skip.type = 'button';
-  const buttons = el('div', 'connect-buttons');
-  buttons.append(connect, skip);
-  panel.appendChild(buttons);
-
-  const note = el('p', 'connect-note');
-  panel.appendChild(note);
-  panel.appendChild(el('p', 'connect-keys', 'ENTER CONNECT  •  ESC IN-GAME MUSIC'));
-
-  connect.addEventListener('click', () => actions.onConnect());
-  skip.addEventListener('click', () => actions.onSkip());
-  parent.appendChild(panel);
+export function createConnectScreen(parent: Element, actions: { onConnect: () => void; onSkip: () => void }): ConnectScreen {
+  const ui = createMenuButtons(parent, 'Connect Spotify', (place) => {
+    const at = connectLayout();
+    place(connect, at.connect);
+    place(skip, at.skip);
+    place(go, at.go);
+    place(back, at.back);
+  });
+  const connect = ui.button('Connect Spotify', actions.onConnect);
+  const skip = ui.button('Play in-game music', actions.onSkip);
+  const go = ui.button('Connect Spotify', actions.onConnect);
+  const back = ui.button('Play in-game music', actions.onSkip);
 
   return {
-    show: () => {
-      panel.hidden = false;
-    },
-    hide: () => {
-      panel.hidden = true;
-    },
-    isOpen: () => !panel.hidden,
+    show: ui.show,
+    hide: ui.hide,
+    isOpen: ui.isOpen,
     setNote: (text) => {
-      note.textContent = text;
+      connectView.note = text;
     },
     setConnectEnabled: (enabled) => {
-      connect.disabled = !enabled;
+      connectView.canConnect = enabled;
+      connect.disabled = go.disabled = !enabled;
     },
+    first: () => (connect.disabled ? skip : connect),
   };
 }

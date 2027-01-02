@@ -193,99 +193,6 @@ body {
   box-shadow: 0 0 8px rgba(44, 246, 255, 0.6);
 }
 
-/* CONNECT SPOTIFY & OPTIONS overlays: use --u = min(1cqw, 1.7778cqh) off .crt-bezel so
-   they scale identically on 16:9 desktop AND never crop vertically on 20:9 ultrawide phones! */
-.crt-bezel {
-  container-type: size;
-  --u: min(1cqw, 1.7778cqh);
-}
-
-.connect {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: calc(2.2 * var(--u));
-  padding: calc(3 * var(--u));
-  text-align: center;
-  background: rgba(6, 4, 14, 0.32);
-}
-
-.connect[hidden] {
-  display: none;
-}
-
-.connect-title {
-  color: var(--neon-pink);
-  font-size: calc(6.5 * var(--u));
-  letter-spacing: 0.2em;
-  text-shadow: 0 0 calc(1.5 * var(--u)) rgba(255, 42, 133, 0.8);
-}
-
-.connect-text {
-  color: var(--neon-cyan);
-  font-size: calc(2.2 * var(--u));
-  letter-spacing: 0.12em;
-}
-
-.connect-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: calc(2 * var(--u));
-}
-
-.connect-button {
-  font: inherit;
-  font-size: calc(2.4 * var(--u));
-  letter-spacing: 0.1em;
-  padding: calc(1.4 * var(--u)) calc(2.6 * var(--u));
-  color: var(--neon-cyan);
-  background: rgba(44, 246, 255, 0.08);
-  border: 2px solid rgba(44, 246, 255, 0.6);
-  border-radius: 6px;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-.connect-button:hover,
-.connect-button:focus-visible {
-  background: rgba(44, 246, 255, 0.22);
-}
-
-.connect-primary {
-  color: #0b0614;
-  background: #1ed760;
-  border-color: #1ed760;
-  box-shadow: 0 0 calc(2 * var(--u)) rgba(30, 215, 96, 0.55);
-}
-
-.connect-primary:hover,
-.connect-primary:focus-visible {
-  background: #4ae487;
-}
-
-.connect-button:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.connect-note {
-  min-height: 1.2em;
-  color: #ffe96b;
-  font-size: calc(1.9 * var(--u));
-  letter-spacing: 0.08em;
-}
-
-.connect-keys {
-  color: rgba(243, 234, 255, 0.55);
-  font-size: calc(1.6 * var(--u));
-  letter-spacing: 0.1em;
-}
-
 /* Invisible buttons over what the menus draw on the game's canvas */
 .pixel-hit {
   position: absolute;
@@ -342,10 +249,6 @@ body {
 
   /* Full screen: no keyboard hints, the game fills the viewport (dvh skips the URL bar) */
   .controls-bar,
-  .connect-keys {
-    display: none;
-  }
-
   /* Edge to edge: upright phone keeps 16:9 full width above touch controls; landscape fills 100% of glass via Hor+! */
   .arcade-shell {
     width: 100dvw;
@@ -370,19 +273,6 @@ body {
       height: 100dvh;
       aspect-ratio: auto;
     }
-  }
-
-  .connect-text {
-    font-size: calc(3 * var(--u));
-  }
-
-  .connect-button {
-    font-size: calc(3.4 * var(--u));
-    padding: calc(2.2 * var(--u)) calc(3.6 * var(--u));
-  }
-
-  .connect-note {
-    font-size: calc(2.8 * var(--u));
   }
 
   /* data-mode is what's showing (see TouchMode); each small button lists the modes it's in */
@@ -527,7 +417,6 @@ body {
   .touch-controls[data-mode='drive'] .touch-small[data-in~='drive'],
   .touch-controls[data-mode='pause'] .touch-small[data-in~='pause'],
   .touch-controls[data-mode='finish'] .touch-small[data-in~='finish'],
-  .touch-controls[data-mode='select'] .touch-small[data-in~='select'],
   /* The controller cursor is open: all of them, for it to pick from */
   .touch-controls[data-pad-ui] .touch-small {
     display: block;
@@ -556,6 +445,7 @@ body {
   /* These screens have their own buttons */
   .touch-controls[data-phase='menu'],
   .touch-controls[data-phase='connect'],
+  .touch-controls[data-phase='select'],
   .touch-controls[data-phase='options'],
   .touch-controls[data-phase='carSelect'] {
     display: none;

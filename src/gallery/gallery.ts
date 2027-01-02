@@ -372,13 +372,13 @@ function screensPage(main: HTMLElement): void {
     'Full-screen overlays (960×540, the game screen). The route map shows the whole branching course; below it, how it looks with each finish chosen.',
   );
   const track = buildDemoTrack();
-  section(main, 'ROUTE MAP', [{ ref: 'screen.routeMap', image: createRouteMap(track, atlas) }]);
+  section(main, 'ROUTE MAP', [{ ref: 'screen.routeMap', image: createRouteMap(track, atlas) }], undefined, 0.5);
   section(
     main,
     'ROUTE MAP: EACH FINISH CHOSEN',
     FINISH_ROUTES.map((id) => ({ ref: `screen.routeMap.${id}`, image: createRouteMap(track, atlas, id), meta: ROUTE_NAMES[id] })),
     undefined,
-    0.5,
+    0.25,
   );
 }
 
