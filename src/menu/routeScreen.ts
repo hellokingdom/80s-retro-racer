@@ -102,20 +102,16 @@ export function renderRouteScreen(ctx: GpuContext, state: GameState, track: Trac
 
   drawMenuHeader(ctx, state.time, 'ROUTE MAP', 'PICK YOUR ROAD AS YOU DRIVE', `${routes.length} GOALS`, 'OPEN ROAD', 330);
 
-  // The song and the time to beat; before there's a song, what's ahead
+  // What's ahead
   const { left } = menuMargins();
   const w = left + INFO.w;
   drawGlass(ctx, 'routeInfo', -20, INFO.y, w + 20, INFO.h, [0, 0, w + 20, 0, w - 2, INFO.h, 0, INFO.h], { line: ['#7fe9d0', '#ffcb4d'], round: 8, inner: 'rgba(110, 220, 255, 0.45)' });
-  const par = screen.par === null ? '' : `${Math.floor(screen.par / 60)}:${String(Math.floor(screen.par) % 60).padStart(2, '0')}`;
-  const facts =
-    screen.nextAction === 'select'
-      ? [['STAGES', '4'], ['FORKS ON THE WAY', '3'], ['NEXT', 'PICK YOUR SONG']]
-      : [['SONG', screen.title], ['BY', screen.artist], ['TIME TO BEAT', par || '-:--']];
+  const facts = [['STAGES', '4'], ['FORKS ON THE WAY', '3'], ['NEXT', 'PICK YOUR SONG']];
   facts.forEach(([label, value], i) => {
     neonText(ctx, `${label}:`, left, INFO.y + 15 + i * 36, 9, 'cyan');
     const fit = neonFit(value, 14, 9, INFO.w - 24, 'label');
     neonText(ctx, fit.text, left, INFO.y + 28 + i * 36, fit.size, i === 0 ? 'gold' : 'white', 'label');
   });
 
-  drawMenuBar(ctx, state.touchControls, { tip: 'LEFT IS EASIER, RIGHT IS HARDER', go: screen.nextAction === 'select' ? 'MUSIC' : 'START', back: 'MENU' });
+  drawMenuBar(ctx, state.touchControls, { tip: 'LEFT IS EASIER, RIGHT IS HARDER', go: 'MUSIC', back: 'MENU' });
 }

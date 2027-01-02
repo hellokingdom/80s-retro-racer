@@ -120,7 +120,7 @@ export function renderMusicSelect(ctx: GpuContext, view: SelectView, state: Game
   moveOn(view, t);
   const chosen = view.cards.find((c) => c.offset === 0);
   const count = view.total ? `${view.position}/${view.total}` : '-/-';
-  drawMenuHeader(ctx, t, 'MUSIC SELECT', 'RACE TO YOUR OWN SONGS', count, 'BEAT FM', 330);
+  drawMenuHeader(ctx, t, 'MUSIC SELECT', 'PICK A SONG TO RACE TO', count, 'BEAT FM', 330);
 
   // How long since the song's last beat (0..1), were it playing
   const beats = chosen?.bpm ? (t * chosen.bpm) / 60 : null;
@@ -151,7 +151,7 @@ export function renderMusicSelect(ctx: GpuContext, view: SelectView, state: Game
 
   // Your lists
   drawRightPanel(ctx, inner);
-  neonText(ctx, 'YOUR LISTS:', inner, PANEL.y + 19, 11, 'cyan');
+  neonText(ctx, 'LISTS:', inner, PANEL.y + 19, 11, 'cyan');
   const at = musicSelectLayout();
   listsShown(view).forEach((list, i) => {
     const r = at.lists[i];
@@ -216,5 +216,5 @@ export function renderMusicSelect(ctx: GpuContext, view: SelectView, state: Game
     drawGlint(ctx, nx, DIAL.y + DIAL.h / 2, 34, 0.55 + 0.45 * pulse);
   }
 
-  drawMenuBar(ctx, state.touchControls, { arrows: 'SONG', upDown: 'LIST', tip: 'SWIPE FOR SONGS', go: 'PLAY', back: course ? 'BACK' : 'SKIP' });
+  drawMenuBar(ctx, state.touchControls, { arrows: 'SONG', upDown: view.sourceNames.length > 1 ? 'LIST' : undefined, tip: 'SWIPE FOR SONGS', go: 'PLAY' });
 }

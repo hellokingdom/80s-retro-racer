@@ -12,7 +12,8 @@ export interface LibraryTrack {
 
 /** Where a list of songs comes from */
 export interface MusicSource {
-  kind: 'top' | 'playlist';
+  /** (`ost`: the game's own songs, nothing to do with Spotify) */
+  kind: 'ost' | 'top' | 'playlist';
   name: string;
   /** Playlist ID (playlists only) */
   id?: string;

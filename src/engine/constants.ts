@@ -331,6 +331,8 @@ export const COUNTDOWN_SECONDS = 3;
 export const TITLE_CARD_SWAP_AT = 0.44;
 export const TITLE_CARD_REVEAL_AT = 2.15;
 export const TITLE_CARD_DURATION = 2.75;
+/** How long the grid is drawn behind the closed card, so everything it needs is ready when it opens */
+export const TITLE_CARD_WARM = 0.25;
 
 export interface IntroBurnoutPose {
   active: boolean;

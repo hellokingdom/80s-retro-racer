@@ -71,6 +71,7 @@ import {
   streakVanishingPoint,
   TITLE_CARD_REVEAL_AT,
   TITLE_CARD_SWAP_AT,
+  TITLE_CARD_WARM,
 } from './constants'
 import { IS_APP } from '../app'
 import { COVER_PIXELS } from '../spotify/pixelArt'
@@ -118,6 +119,13 @@ export function renderFrame(
   state: GameState,
   sprites: SpriteAtlas,
 ): void {
+  // The closed title card hides everything, but the grid is drawn behind it for a moment to get it ready
+  const card = state.titleCard
+  if (card && card.age >= TITLE_CARD_SWAP_AT && isTitleCardHolding(state) && (card.behind === null || card.behind > TITLE_CARD_WARM)) {
+    ctx.setScreenFx(0, SCREEN_HEIGHT * 0.5, 0)
+    renderTitleCard(ctx, state)
+    return
+  }
   // Single locked cockpit backdrop shared identically across every menu & pre-race screen
   if (
     state.startScreen ||
@@ -148,13 +156,6 @@ export function renderFrame(
     if (state.titleCard) {
       renderTitleCard(ctx, state)
     }
-    return
-  }
-  // Behind the closed title card: the grid is drawn for a moment, so everything it needs is ready
-  // when the card opens, and then not until it does
-  if (state.titleCard && state.titleCard.age > TITLE_CARD_SWAP_AT + 0.25 && isTitleCardHolding(state)) {
-    ctx.setScreenFx(0, SCREEN_HEIGHT * 0.5, 0)
-    renderTitleCard(ctx, state)
     return
   }
   const route = track.routes[state.routeId]

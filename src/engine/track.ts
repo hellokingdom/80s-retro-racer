@@ -1,3 +1,4 @@
+import { runNow } from './slices';
 import type {
   CollectibleKind,
   Route,
@@ -2295,7 +2296,10 @@ export interface CourseLayout {
 }
 
 /** Builds a course: start -> shared road -> fork -> fork -> one of four finishes. */
-export function buildTrack(course: CourseLayout = { routes: COURSE }): Track {
+export const buildTrack = (course: CourseLayout): Track => runNow(buildRoad(course));
+
+/** buildTrack a piece at a time (see slices.ts) */
+export function* buildRoad(course: CourseLayout): Generator<void, Track> {
   const builders = {} as Record<RouteId, TrackBuilder>;
   const parent: Track['parent'] = {};
   const depth = { trunk: 0 } as Record<RouteId, number>;
@@ -2315,6 +2319,7 @@ export function buildTrack(course: CourseLayout = { routes: COURSE }): Track {
         .peelFrom(side, builders[id].lastSegment());
       parent[child] = id;
       depth[child] = depth[id] + 1;
+      yield;
     }
   }
 
@@ -2327,6 +2332,7 @@ export function buildTrack(course: CourseLayout = { routes: COURSE }): Track {
     if (id !== 'trunk') {
       if (routes[id].segments[0]) routes[id].segments[0].checkpoint = true;
     }
+    yield;
   }
   const offset = { trunk: 0 } as Record<RouteId, number>;
   for (const id of ALL_ROUTES) {
@@ -2351,7 +2357,9 @@ export function buildTrack(course: CourseLayout = { routes: COURSE }): Track {
     // After a fork, the other road runs alongside for a while
     const siblings = track.children[parent[id] ?? id];
     installSides(route, !parent[id] || !siblings ? 0 : siblings.left === id ? 1 : -1);
+    yield;
     installSea(route);
+    yield;
   }
   return track;
 }

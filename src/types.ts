@@ -699,17 +699,8 @@ export interface GameState {
   /** Split against gold's pace at the last fork you passed (seconds, negative = ahead), and how long ago */
   parSplit: number | null;
   parSplitAge: number;
-  /**
-   * The route preview start screen: shown right after Start Game before picking a track
-   * (`nextAction === 'select'`) or before launching the built-in soundtrack (`nextAction === 'race'`).
-   */
-  startScreen: {
-    age: number;
-    title: string;
-    artist: string;
-    par: number | null;
-    nextAction: 'select' | 'race';
-  } | null;
+  /** The route map, shown before picking a song for an open road race */
+  startScreen: { age: number } | null;
   /** The card shown between the menus and the starting grid (menu/titleCard.ts) */
   titleCard: {
     age: number;
@@ -723,7 +714,10 @@ export interface GameState {
     course: GameState['activeCourseId'];
     /** On a card that's about the course itself, the song that goes with it */
     song: string | null;
-    swapped: boolean;
+    /** Its road is built: the card holds until then */
+    ready: boolean;
+    /** Seconds since the menu behind it was swapped for the grid (null before) */
+    behind: number | null;
   } | null;
   /** Completed runs; autopilot alternates forest / beach on this */
   runCount: number;

@@ -1,3 +1,4 @@
+import type { LocalSong } from '../engine/localMusic';
 import type { SelectView } from '../types';
 import { hasAllScopes } from './auth';
 import {
@@ -11,17 +12,20 @@ import type { LibraryTrack, MusicSource } from './library';
 import { loadPixelCover } from './pixelArt';
 import { fetchTempos } from './tempo';
 
+const OST: MusicSource = { kind: 'ost', name: 'BEAT RACER OST' };
 const TOP: MusicSource = { kind: 'top', name: 'YOUR TOP TRACKS' };
 /** Covers drawn either side of the selected song */
 const VISIBLE_EACH_SIDE = 2;
 
 /**
- * The SELECT MUSIC screen before a race: browse your top tracks or one of your playlists,
- * see each song's pixel cover and BPM, and start it on your Spotify app.
+ * The songs on MUSIC SELECT, before every race: the game's own and, with Spotify, your top
+ * tracks and playlists (started on your Spotify app), each with its pixel cover and BPM.
  */
 export class MusicSelect {
-  private sources: MusicSource[] = [TOP];
-  private names = [TOP.name];
+  private sources: MusicSource[] = [OST];
+  private names = [OST.name];
+  /** Your playlists, once Spotify has sent them */
+  private playlists: MusicSource[] = [];
   private sourceIndex = 0;
   private readonly tracksBySource = new Map<string, LibraryTrack[]>();
   private readonly selectedBySource = new Map<string, number>();
@@ -32,12 +36,22 @@ export class MusicSelect {
   private busy = false;
   private playlistsLoaded = false;
 
+  constructor(songs: readonly LocalSong[], chosen: string) {
+    const list = songs.map((s) => ({ id: s.id, uri: '', title: s.title, artist: s.artist, coverUrl: s.id, durationMs: Math.round(s.seconds * 1000) }));
+    this.tracksBySource.set('ost', list);
+    this.selectedBySource.set('ost', Math.max(0, list.findIndex((s) => s.id === chosen)));
+    for (const s of songs) {
+      this.covers.set(s.id, s.cover);
+      this.bpm.set(s.id, s.bpm);
+    }
+  }
+
   private get source(): MusicSource {
     return this.sources[this.sourceIndex];
   }
 
   private get key(): string {
-    return this.source.kind === 'top' ? 'top' : `pl:${this.source.id}`;
+    return this.source.kind === 'playlist' ? `pl:${this.source.id}` : this.source.kind;
   }
 
   private get tracks(): LibraryTrack[] {
@@ -48,8 +62,22 @@ export class MusicSelect {
     return this.selectedBySource.get(this.key) ?? 0;
   }
 
-  /** Loads the current list (and your playlists) the first time the screen opens. */
-  open(): void {
+  private setSources(sources: MusicSource[]): void {
+    const was = this.source;
+    this.sources = sources;
+    this.names = sources.map((s) => s.name);
+    this.sourceIndex = Math.max(0, sources.findIndex((s) => s.kind === was.kind && s.id === was.id));
+  }
+
+  /** Opens with the game's own songs and, `withSpotify`, your lists (loaded the first time) */
+  open(withSpotify: boolean): void {
+    const first = withSpotify && this.sources.length === 1;
+    this.setSources(withSpotify ? [OST, TOP, ...this.playlists] : [OST]);
+    if (first) this.sourceIndex = 1;
+    if (!withSpotify) {
+      this.message = '';
+      return;
+    }
     if (!hasAllScopes()) {
       this.message = 'PRESS N TO GIVE THE GAME MUSIC PERMISSIONS';
       return;
@@ -60,8 +88,8 @@ export class MusicSelect {
       this.playlistsLoaded = true;
       fetchPlaylists()
         .then((playlists) => {
-          this.sources = [TOP, ...playlists];
-          this.names = this.sources.map((s) => s.name);
+          this.playlists = playlists;
+          if (this.sources.length > 1) this.setSources([OST, TOP, ...playlists]);
         })
         .catch(() => {
           this.playlistsLoaded = false;

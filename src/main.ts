@@ -91,6 +91,7 @@ import {
   TITLE_CARD_DURATION,
   TITLE_CARD_REVEAL_AT,
   TITLE_CARD_SWAP_AT,
+  TITLE_CARD_WARM,
 } from './engine/constants';
 import { computeAutopilot } from './engine/autopilot';
 import { HYPER_TIER, resetScore, scoreDrift, tierMultiplier, updateScore } from './engine/score';
@@ -134,8 +135,8 @@ import { collectPickups } from './engine/pickups';
 import { newTrafficPlan, spawnTraffic, updateTraffic } from './engine/traffic';
 import { MicBeat } from './engine/beat';
 import { BeatClock } from './engine/beatClock';
-import { LocalTrackPlayer } from './engine/localMusic';
-import { fetchTempo } from './spotify/tempo';
+import { LOCAL_SONGS, LocalTrackPlayer } from './engine/localMusic';
+import { fetchTempo, type SongTempo } from './spotify/tempo';
 import { hasAllScopes } from './spotify/auth';
 import { createConnectScreen } from './spotify/connectScreen';
 import { createMusicSelectScreen } from './musicSelectScreen';
@@ -160,10 +161,11 @@ import { updateCameraFov } from './engine/cameraFov';
 import { FramePacer } from './engine/framePacer';
 import { renderFrame } from './engine/renderer';
 import { PixiContext } from './engine/pixiContext';
-import { courseKm, generateCourse } from './engine/courseGen';
+import { courseKm, generateCourse, type SongShape } from './engine/courseGen';
 import { routeMapFor } from './engine/routeMap';
 import { railLimit, throughFalls } from './engine/tunnel';
-import { buildArcadeCourseTrack, buildDemoTrack, buildTrack, setParFinish } from './engine/track';
+import { runInSlices, runNow } from './engine/slices';
+import { buildArcadeCourseTrack, buildDemoTrack, buildRoad, setParFinish } from './engine/track';
 import type { GameState, InputState, RouteId, SpriteAtlas, TimerMode, Track } from './types';
 
 /** Max micro-time rescue seconds earnable per stage from vinyls & perfect beat boosts */
@@ -584,12 +586,10 @@ async function bootstrap(): Promise<void> {
   let tempoTrackId = '';
   const spotify = new SpotifyNowPlaying();
   const spotifyReady = spotify.start();
-  const musicSelect = new MusicSelect();
   const localMusic = new LocalTrackPlayer();
-  /** Start pressed and the song is being started (Spotify takes a moment) */
-  let starting = false;
-  /** A song's course is being built (tempo lookup, par driver) */
-  let buildingCourse = false;
+  const musicSelect = new MusicSelect(LOCAL_SONGS, localMusic.song.id);
+  /** PLAY pressed and the song is being started (Spotify takes a moment) */
+  let startingSong = false;
   let lastCountdownSpoken = 0;
   /** Where the car was last frame, to hear it go through a waterfall */
   let splashFrom = 0;
@@ -627,154 +627,143 @@ async function bootstrap(): Promise<void> {
       km: course ? arcadeCourseKm(course) : courseKm(info.durationMs),
       course: course?.id ?? null,
       song: null,
-      swapped: false,
+      ready: false,
+      behind: null,
     };
     if (sfxEnabled) playTierUpSfx(false);
   };
 
-  /** Starts a course's title card, racing to the game's own music */
+  /** Starts a course's title card, racing to one of the game's own songs */
   const launchCourseCard = (course: ArcadeCourseDef): void => {
     state.titleCard = {
       age: 0,
       title: course.name,
       artist: course.subtitle,
-      cover: localMusic.cover,
+      cover: localMusic.song.cover,
       coverUrl: null,
-      bpm: localMusic.bpm,
+      bpm: localMusic.song.bpm,
       km: arcadeCourseKm(course),
       course: course.id,
-      song: localMusic.title,
-      swapped: false,
+      song: localMusic.song.title,
+      ready: false,
+      behind: null,
     };
     if (sfxEnabled) playTierUpSfx(false);
   };
 
-  /** Back to the grid: SELECT MUSIC if Spotify mode is on, otherwise start in-game music with title card */
-  const toGrid = (withSpotify: boolean): void => {
+  /** MUSIC SELECT: the game's own songs and, signed in to Spotify, yours */
+  const openMusicSelect = (): void => {
+    connectScreen?.hide();
+    localMusic.stop();
     state.titleCard = null;
     resetToGrid(state);
     spawnTraffic(state, track);
-    if (withSpotify) {
-      localMusic.stop();
-      if (spotifyReadyToPick()) {
-        state.phase = 'select';
-        musicSelect.open();
-      } else {
-        openStartScreen(false);
-      }
-    } else {
-      raceWithoutSong();
-    }
+    state.phase = 'select';
+    musicSelect.open(spotifyEnabled && spotifyReadyToPick());
   };
 
+  /** Roads already built for the game's own songs (the same every time) */
+  const ownSongRoads = new Map<string, Track>();
+
+  /** Builds the branching road for a song, a piece at a time: shaped by its tempo and mood, as long as it lasts */
+  function* songRoad(shape: SongShape): Generator<void, Track> {
+    const course = generateCourse(shape);
+    yield;
+    const road = yield* buildRoad(course);
+    // PAR is the song: each finish goes where a very good run is when the song ends
+    yield* findPar(road, state, sprites, course.raceSeconds);
+    return road;
+  }
+
   /**
-   * Plays the selected song on your Spotify app immediately from the radio player, builds its
-   * course, and starts the title card right over the track selection screen!
+   * Starts the chosen song (on your Spotify app, unless it's one of the game's own) and its
+   * title card, then builds the road to race it on behind the card's closed shutters.
    */
   const confirmMusic = async (): Promise<void> => {
     const snap = musicSelect.selectedSnapshot();
-    if (!snap || state.phase !== 'select' || state.titleCard || buildingCourse) return;
+    if (!snap || state.phase !== 'select' || state.titleCard || startingSong) return;
     const picked = snap.track;
-    buildingCourse = true;
-    localMusic.stop();
-
-    // Start playback on Spotify right away while fetching tempo in parallel so pressing PLAY
-    // in the radio player starts the song immediately (and reports any error on the LCD).
-    const [played, features] = await Promise.all([
-      musicSelect.confirm(snap),
-      fetchTempo(picked.id).catch(() => null),
-    ]);
-    if (!played) {
-      buildingCourse = false;
-      return;
-    }
-    spotify.expect(picked);
-
-    const resolvedBpm = features?.bpm ?? musicSelect.bpmOf(picked.id);
-    if (state.gameMode === 'courses' && state.activeCourseId) {
-      // Keep the selected curated Arcade Course and race it to the chosen Spotify song!
-      const def = courseById(state.activeCourseId);
-      track = getArcadeCourseTrack(def);
-      if (!track.par) computePar(track, state, sprites, null);
+    const own = LOCAL_SONGS.find((song) => song.id === picked.id);
+    let features: SongTempo | null = null;
+    if (own) {
+      void spotify.hold(true);
+      localMusic.choose(own.id);
+      localMusic.start();
     } else {
-      // OutRun mode: build a branching song course shaped by the track's tempo and mood
-      const course = generateCourse({
-        id: picked.id,
-        durationMs: picked.durationMs,
-        bpm: resolvedBpm,
-        energy: features?.energy ?? null,
-        danceability: features?.danceability ?? null,
-        valence: features?.valence ?? null,
-      });
-      track = buildTrack(course);
-      // PAR is the song: each finish goes where a very good run is when the song ends
-      computePar(track, state, sprites, course.raceSeconds);
+      localMusic.stop();
+      startingSong = true;
+      const [played, found] = await Promise.all([
+        musicSelect.confirm(snap),
+        fetchTempo(picked.id).catch(() => null),
+      ]);
+      startingSong = false;
+      if (!played) return;
+      spotify.expect(picked);
+      features = found;
     }
+    const bpm = own?.bpm ?? features?.bpm ?? musicSelect.bpmOf(picked.id);
     // The beat clock can use the song's BPM straight away
     tempoTrackId = picked.id;
-    clock.setSong(resolvedBpm);
-    buildingCourse = false;
+    clock.setSong(bpm);
     if (state.phase !== 'select') return;
-    // Keep state.phase === 'select' so the title card slams right OVER the track selection screen,
-    // then swaps cleanly to the 3D grid behind the curtain and parts to reveal the car burnout slide-in!
-    launchTitleCard({
-      title: picked.title,
-      artist: picked.artist,
-      cover: musicSelect.coverOf(picked.coverUrl) ?? spotify.cover,
-      coverUrl: picked.coverUrl,
-      bpm: resolvedBpm,
-      durationMs: picked.durationMs,
-    });
+
+    const course = courseInPlay();
+    if (own && course) launchCourseCard(course);
+    else {
+      launchTitleCard({
+        title: picked.title,
+        artist: picked.artist,
+        cover: musicSelect.coverOf(picked.coverUrl) ?? spotify.cover,
+        coverUrl: picked.coverUrl,
+        bpm,
+        durationMs: picked.durationMs,
+      });
+    }
+    const card = state.titleCard as GameState['titleCard'];
+    if (!card) return;
+
+    let road = course ? getArcadeCourseTrack(course) : ownSongRoads.get(picked.id);
+    if (!road) {
+      const shape: SongShape = {
+        id: picked.id,
+        durationMs: picked.durationMs,
+        bpm,
+        energy: own?.feel.energy ?? features?.energy ?? null,
+        danceability: own?.feel.danceability ?? features?.danceability ?? null,
+        valence: own?.feel.valence ?? features?.valence ?? null,
+      };
+      const built = await runInSlices(songRoad(shape), () => {
+        if (state.titleCard !== card) return 'stop'; // left for the menu
+        if (card.age < TITLE_CARD_SWAP_AT) return 0; // the shutters are still closing
+        // Slow device, and the card has been up as long as usual: get on with it
+        return card.age < TITLE_CARD_REVEAL_AT - 0.01 ? 11 : 24;
+      });
+      if (!built || state.titleCard !== card) return;
+      if (own) ownSongRoads.set(own.id, built);
+      road = built;
+    }
+    track = road;
+    card.ready = true;
   };
 
-  /** The route map preview screen (shown after Start Game, before Track Selection or Race) */
-  const showStartScreen = (
-    title: string,
-    artist: string,
-    nextAction: 'select' | 'race',
-    parOverride?: number | null,
-  ): void => {
+  /** ROUTE MAP, before picking a song for the open road (every song's road has the same forks and goals) */
+  const showRoutePreview = (): void => {
+    track = defaultTrack;
+    localMusic.stop();
     state.titleCard = null;
     resetToGrid(state);
     spawnTraffic(state, track);
     routeMapFor(track, sprites); // draw it now rather than on the first frame
-    const computedPar = track.par
-      ? Math.min(...Object.values(track.par.seconds).filter((v): v is number => v !== undefined))
-      : null;
-    const par =
-      parOverride !== undefined
-        ? parOverride
-        : computedPar !== null && Number.isFinite(computedPar)
-          ? computedPar
-          : null;
-    state.startScreen = { age: 0, title, artist, par, nextAction };
+    state.startScreen = { age: 0 };
     state.phase = 'countdown';
     state.phaseTime = -INTRO_BURNOUT_SECONDS;
   };
 
-  /**
-   * Confirmed on the Route screen:
-   * - Spotify ON (`nextAction === 'select'`): advances to Track Selection (Radio Player / Connect).
-   * - Spotify OFF (`nextAction === 'race'`): starts the built-in track with the title card.
-   */
-  const startRace = async (): Promise<void> => {
-    if (!state.startScreen || starting || state.titleCard) return;
-    if (state.startScreen.nextAction === 'select') {
-      state.startScreen = null;
-      openStartScreen(false);
-      return;
-    }
-    starting = true;
-    localMusic.start();
-    starting = false;
-    launchTitleCard({
-      title: localMusic.title,
-      artist: localMusic.artist,
-      cover: localMusic.cover,
-      coverUrl: null,
-      bpm: localMusic.bpm,
-      durationMs: localMusic.songShape.durationMs,
-    });
+  /** On from the route map, to pick a song */
+  const leaveRouteMap = (): void => {
+    if (!state.startScreen || state.titleCard) return;
+    state.startScreen = null;
+    openStartScreen(false);
   };
   const showHint = (text: string): void => {
     state.music.hint = text;
@@ -795,62 +784,6 @@ async function bootstrap(): Promise<void> {
     } else {
       report('CONNECTING TO SPOTIFY…');
       void spotify.connect();
-    }
-  };
-
-  /**
-   * The built-in Pacific Mile soundtrack gets a course built for it like any song (same
-   * every time, so it's built once), with par from its length.
-   */
-  let builtInTrack: Track | null = null;
-  const builtInSongTrack = (): Track => {
-    if (!builtInTrack) {
-      const course = generateCourse(localMusic.songShape);
-      builtInTrack = buildTrack(course);
-      computePar(builtInTrack, state, sprites, course.raceSeconds);
-    }
-    return builtInTrack;
-  };
-
-  /** Race the built-in Pacific Mile soundtrack immediately with the title card */
-  const raceWithoutSong = (): void => {
-    const def = courseInPlay();
-    if (def) {
-      track = getArcadeCourseTrack(def);
-      tempoTrackId = localMusic.id;
-      clock.setSong(localMusic.bpm);
-      localMusic.start();
-      launchCourseCard(def);
-      return;
-    }
-    const songTrack = builtInSongTrack();
-    if (track !== songTrack) {
-      track = songTrack;
-    }
-    tempoTrackId = localMusic.id;
-    clock.setSong(localMusic.bpm);
-    localMusic.start();
-    launchTitleCard({
-      title: localMusic.title,
-      artist: localMusic.artist,
-      cover: localMusic.cover,
-      coverUrl: null,
-      bpm: localMusic.bpm,
-      durationMs: localMusic.songShape.durationMs,
-    });
-  };
-
-  /** Step 1 after Start Game: show the Route Preview before Track Selection (or Race) */
-  const showRoutePreview = (): void => {
-    const songTrack = builtInSongTrack();
-    if (track !== songTrack) track = songTrack;
-    if (spotifyEnabled) {
-      localMusic.stop();
-      showStartScreen('ROUTE MAP', 'NEXT: SELECT MUSIC', 'select', null);
-    } else {
-      tempoTrackId = localMusic.id;
-      clock.setSong(localMusic.bpm);
-      showStartScreen(localMusic.title, localMusic.artist, 'race');
     }
   };
 
@@ -941,33 +874,28 @@ async function bootstrap(): Promise<void> {
     : null;
   const skipConnect = (): void => {
     connectScreen?.hide();
-    if (state.phase === 'connect') raceWithoutSong();
+    if (state.phase === 'connect') openMusicSelect();
   };
   /** Back from music select without a song */
   const leaveMusicSelect = (): void => {
     if (state.gameMode === 'courses') openCourseSelect();
-    else raceWithoutSong();
+    else showRoutePreview();
   };
   const musicScreen = bezel
     ? createMusicSelectScreen(bezel, musicSelect, { onPlay: () => void confirmMusic(), onBack: leaveMusicSelect, isSfxEnabled: () => sfxEnabled })
     : null;
-  const routeScreen = bezel ? createRouteScreen(bezel, { onGo: () => void startRace(), onBack: () => openMainMenu() }) : null;
+  const routeScreen = bezel ? createRouteScreen(bezel, { onGo: leaveRouteMap, onBack: () => openMainMenu() }) : null;
   /** Ready for SELECT MUSIC: signed in with every permission it needs */
   const spotifyReadyToPick = (): boolean => spotify.signedIn && hasAllScopes();
 
   /**
-   * Music flow: SELECT MUSIC if Spotify is ready, otherwise CONNECT SPOTIFY. Run after
-   * OPTIONS confirms with music enabled, and again once a sign-in redirect is sorted (`recheck`).
+   * On to picking a song: MUSIC SELECT, or CONNECT SPOTIFY first if it's on but isn't ready.
+   * Run again once a sign-in redirect is sorted (`recheck`).
    */
   const openStartScreen = (recheck: boolean): void => {
     if (recheck && state.phase !== 'connect') return;
-    if (spotifyReadyToPick()) {
-      connectScreen?.hide();
-      toGrid(true);
-      return;
-    }
-    if (!connectScreen) {
-      raceWithoutSong();
+    if (!spotifyEnabled || spotifyReadyToPick() || !connectScreen) {
+      openMusicSelect();
       return;
     }
     localMusic.stop();
@@ -982,10 +910,6 @@ async function bootstrap(): Promise<void> {
           : '',
     );
     connectScreen.show();
-  };
-
-  const proceedAfterPreRaceMenus = (_withMusic: boolean): void => {
-    showRoutePreview();
   };
 
   const openMainMenu = (): void => {
@@ -1028,15 +952,7 @@ async function bootstrap(): Promise<void> {
     state.gameMode = 'courses';
     state.activeCourseId = course.id;
     track = getArcadeCourseTrack(course);
-    if (spotifyEnabled) {
-      openStartScreen(false);
-      return;
-    }
-    // Built-in soundtrack: jump straight into the title card & grid burnout for this course!
-    localMusic.start();
-    tempoTrackId = localMusic.id;
-    clock.setSong(localMusic.bpm);
-    launchCourseCard(course);
+    openStartScreen(false);
   };
 
   const closeOptions = (): void => {
@@ -1048,12 +964,8 @@ async function bootstrap(): Promise<void> {
         showRoutePreview();
         return;
       }
-      if (spotifyEnabled && backTo === 'select') {
+      if (backTo === 'select' || backTo === 'connect') {
         openStartScreen(false);
-        return;
-      }
-      if (!spotifyEnabled && (backTo === 'connect' || backTo === 'select')) {
-        raceWithoutSong();
         return;
       }
       state.phase = backTo;
@@ -1108,8 +1020,7 @@ async function bootstrap(): Promise<void> {
       if (action === 'outrun') {
         state.gameMode = 'outrun';
         state.activeCourseId = null;
-        if (track.arcadeCourse) track = defaultTrack;
-        proceedAfterPreRaceMenus(true);
+        showRoutePreview();
       } else if (action === 'courses') {
         openCourseSelect();
       } else if (action === 'options') {
@@ -1378,7 +1289,7 @@ async function bootstrap(): Promise<void> {
     pausedPhase = state.phase;
     holdAudio(paused);
     localMusic.hold(paused);
-    void spotify.hold(paused);
+    if (!localMusic.active) void spotify.hold(paused);
   };
   const input = new InputController({
     onPadUi: (action) => {
@@ -1485,7 +1396,7 @@ async function bootstrap(): Promise<void> {
         return;
       }
       if (state.startScreen) {
-        void startRace();
+        leaveRouteMap();
         return;
       }
       if (state.phase === 'options') {
@@ -1507,15 +1418,16 @@ async function bootstrap(): Promise<void> {
       if (state.phase === 'timeout' && !state.timeoutStopped) return;
       setPaused(false);
       if (state.phase === 'finished') state.runCount += 1;
-      if (state.gameMode === 'courses' && state.activeCourseId) {
+      // The same race again; on the open road, a finish or a Spotify song goes back to picking one
+      if (courseInPlay() || (localMusic.active && state.phase !== 'finished')) {
         resetToGrid(state);
         spawnTraffic(state, track);
         state.phase = 'countdown';
         state.phaseTime = -INTRO_BURNOUT_SECONDS;
-        if (!spotifyEnabled) localMusic.start();
+        if (localMusic.active) localMusic.start();
         return;
       }
-      toGrid(spotifyEnabled);
+      openStartScreen(false);
     },
     onMenu: (direction) => {
       if (state.phase === 'menu') {
@@ -1558,7 +1470,7 @@ async function bootstrap(): Promise<void> {
       else if (state.phase === 'options') optionsScreen?.toggleSelected();
       else if (state.phase === 'carSelect') carSelectScreen?.confirm();
       else if (state.phase === 'select') void confirmMusic();
-      else if (state.startScreen) void startRace();
+      else if (state.startScreen) leaveRouteMap();
     },
     onBack: () => {
       if (state.titleCard) return;
@@ -1779,7 +1691,7 @@ async function bootstrap(): Promise<void> {
     }
 
     // Any course raced without a par yet (the hand-made one): the par driver times it on the grid
-    if (state.phase === 'countdown' && !track.par) {
+    if (state.phase === 'countdown' && !state.startScreen && !track.par) {
       computePar(track, state, sprites, null);
       state.timeRemaining = stageTime(track, 'trunk');
     }
@@ -2028,9 +1940,9 @@ async function bootstrap(): Promise<void> {
     // --- Music beat sync ---
     const nowS = now / 1000;
     if (localMusic.active) {
-      if (tempoTrackId !== localMusic.id) {
-        tempoTrackId = localMusic.id;
-        clock.setSong(localMusic.bpm);
+      if (tempoTrackId !== localMusic.song.id) {
+        tempoTrackId = localMusic.song.id;
+        clock.setSong(localMusic.song.bpm);
       }
       const start = localMusic.songStartSec(nowS);
       clock.setSongStart(start === null ? null : start + audioDelay);
@@ -2107,13 +2019,13 @@ async function bootstrap(): Promise<void> {
     state.micLevel = mic.level;
     state.micGate = mic.gate;
 
-    // Now-playing card (local Pacific Mile soundtrack when Spotify is skipped, otherwise Spotify)
+    // Now-playing card (one of the game's own songs, otherwise Spotify)
     const music = state.music;
     if (localMusic.active) {
       music.status = localMusic.isPlaying ? 'playing' : 'paused';
-      music.title = localMusic.title;
-      music.artist = localMusic.artist;
-      music.cover = localMusic.cover;
+      music.title = localMusic.song.title;
+      music.artist = localMusic.song.artist;
+      music.cover = localMusic.song.cover;
       music.progress = localMusic.progress;
       music.changedAge = (now - localMusic.changedAt) / 1000;
     } else {
@@ -2162,7 +2074,12 @@ const PAR_MAX_SECONDS = 15 * 60;
  * - `raceSeconds` null (the hand-made course): the finish lines stay, and par is how long
  *   the par driver took to each.
  */
-function computePar(track: Track, template: GameState, sprites: SpriteAtlas, raceSeconds: number | null): void {
+const computePar = (track: Track, template: GameState, sprites: SpriteAtlas, raceSeconds: number | null): void =>
+  runNow(findPar(track, template, sprites, raceSeconds));
+
+/** computePar a piece at a time (see engine/slices.ts) */
+function* findPar(track: Track, live: GameState, sprites: SpriteAtlas, raceSeconds: number | null): Generator<void, void> {
+  const template = { ...live }; // (the game carries on between pieces)
   const par: TrackPar = { seconds: {}, traces: {} };
   const idle: InputState = {
     accelerate: false,
@@ -2213,6 +2130,7 @@ function computePar(track: Track, template: GameState, sprites: SpriteAtlas, rac
       if (step % sampleEvery === 0) trace.push(track.offset[sim.routeId] + sim.position / SEGMENT_LENGTH);
       if (step === steps || (sim.phase as GameState['phase']) === 'finished') break;
       stepSimulation(sim, track, idle, sprites, FIXED_DT, true);
+      if (step % 60 === 59) yield;
     }
     par.traces[finish] = Float32Array.from(trace);
 
@@ -2379,10 +2297,11 @@ function stepSimulation(
   state.parSplitAge += dt;
   // Title card: shuts over the menu -> swap cleanly to 3D grid -> reveal burnout!
   if (!headless && state.titleCard) {
-    state.titleCard.age += dt;
-    if (state.titleCard.age >= TITLE_CARD_SWAP_AT && !state.titleCard.swapped) {
-      const card = state.titleCard;
-      card.swapped = true;
+    const card = state.titleCard;
+    card.age += dt;
+    if (card.behind !== null) card.behind += dt;
+    else if (card.ready && card.age >= TITLE_CARD_SWAP_AT) {
+      card.behind = 0;
       resetToGrid(state);
       spawnTraffic(state, track);
       state.titleCard = card;
@@ -2392,6 +2311,8 @@ function stepSimulation(
       state.visualYaw = 0.76;
       state.visualYawVel = 0;
     }
+    // Stays shut until the grid has been got ready behind it
+    if ((card.behind ?? 0) <= TITLE_CARD_WARM) card.age = Math.min(card.age, TITLE_CARD_REVEAL_AT - 0.001);
     if (state.titleCard.age < TITLE_CARD_REVEAL_AT) {
       state.phaseTime = -INTRO_BURNOUT_SECONDS - dt;
     } else if (state.titleCard.age >= TITLE_CARD_DURATION) {
