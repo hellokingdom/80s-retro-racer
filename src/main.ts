@@ -599,11 +599,15 @@ async function bootstrap(): Promise<void> {
   const FORK_CALL_AHEAD = Math.round((2 * MAX_SPEED) / SEGMENT_LENGTH);
   let lowTimeSpoken = false;
 
-  /** True while the Sonic-esque song title card is still covering the grid before the car slide-in reveal */
+  /** True while the title card is still covering the grid before the car slide-in reveal */
   const isTitleCardHolding = (): boolean =>
     state.titleCard !== null && state.titleCard.age < TITLE_CARD_REVEAL_AT;
 
-  /** Starts the Sonic-esque title card animation over the current screen (Track Select or Route) */
+  /** The course picked, or null on the open road */
+  const courseInPlay = (): ArcadeCourseDef | null =>
+    state.gameMode === 'courses' && state.activeCourseId ? courseById(state.activeCourseId) : null;
+
+  /** Starts a song's title card over the current screen (music select or the route map) */
   const launchTitleCard = (info: {
     title: string;
     artist: string;
@@ -612,6 +616,7 @@ async function bootstrap(): Promise<void> {
     bpm: number | null;
     durationMs: number;
   }): void => {
+    const course = courseInPlay();
     state.titleCard = {
       age: 0,
       title: info.title,
@@ -619,7 +624,26 @@ async function bootstrap(): Promise<void> {
       cover: info.cover,
       coverUrl: info.coverUrl,
       bpm: info.bpm,
-      km: courseKm(info.durationMs),
+      km: course ? arcadeCourseKm(course) : courseKm(info.durationMs),
+      course: course?.id ?? null,
+      song: null,
+      swapped: false,
+    };
+    if (sfxEnabled) playTierUpSfx(false);
+  };
+
+  /** Starts a course's title card, racing to the game's own music */
+  const launchCourseCard = (course: ArcadeCourseDef): void => {
+    state.titleCard = {
+      age: 0,
+      title: course.name,
+      artist: course.subtitle,
+      cover: localMusic.cover,
+      coverUrl: null,
+      bpm: localMusic.bpm,
+      km: arcadeCourseKm(course),
+      course: course.id,
+      song: localMusic.title,
       swapped: false,
     };
     if (sfxEnabled) playTierUpSfx(false);
@@ -645,7 +669,7 @@ async function bootstrap(): Promise<void> {
 
   /**
    * Plays the selected song on your Spotify app immediately from the radio player, builds its
-   * course, and triggers the Sonic-esque title card right over the track selection screen!
+   * course, and starts the title card right over the track selection screen!
    */
   const confirmMusic = async (): Promise<void> => {
     const snap = musicSelect.selectedSnapshot();
@@ -691,7 +715,7 @@ async function bootstrap(): Promise<void> {
     clock.setSong(resolvedBpm);
     buildingCourse = false;
     if (state.phase !== 'select') return;
-    // Keep state.phase === 'select' so the Sonic intro slams right OVER the track selection screen,
+    // Keep state.phase === 'select' so the title card slams right OVER the track selection screen,
     // then swaps cleanly to the 3D grid behind the curtain and parts to reveal the car burnout slide-in!
     launchTitleCard({
       title: picked.title,
@@ -731,7 +755,7 @@ async function bootstrap(): Promise<void> {
   /**
    * Confirmed on the Route screen:
    * - Spotify ON (`nextAction === 'select'`): advances to Track Selection (Radio Player / Connect).
-   * - Spotify OFF (`nextAction === 'race'`): starts the built-in track with the Sonic title card intro.
+   * - Spotify OFF (`nextAction === 'race'`): starts the built-in track with the title card.
    */
   const startRace = async (): Promise<void> => {
     if (!state.startScreen || starting || state.titleCard) return;
@@ -788,24 +812,15 @@ async function bootstrap(): Promise<void> {
     return builtInTrack;
   };
 
-  /** Race the built-in Pacific Mile soundtrack immediately with the Sonic title card intro */
+  /** Race the built-in Pacific Mile soundtrack immediately with the title card */
   const raceWithoutSong = (): void => {
-    if (state.gameMode === 'courses' && state.activeCourseId) {
-      const def = courseById(state.activeCourseId);
+    const def = courseInPlay();
+    if (def) {
       track = getArcadeCourseTrack(def);
       tempoTrackId = localMusic.id;
       clock.setSong(localMusic.bpm);
       localMusic.start();
-      state.titleCard = {
-        age: 0,
-        title: def.name,
-        artist: `${def.subtitle} · ${localMusic.title}`,
-        cover: localMusic.cover,
-        coverUrl: null,
-        bpm: localMusic.bpm,
-        km: arcadeCourseKm(def),
-        swapped: false,
-      };
+      launchCourseCard(def);
       return;
     }
     const songTrack = builtInSongTrack();
@@ -1017,20 +1032,11 @@ async function bootstrap(): Promise<void> {
       openStartScreen(false);
       return;
     }
-    // Built-in soundtrack: jump straight into the Sonic title card & grid burnout for this course!
+    // Built-in soundtrack: jump straight into the title card & grid burnout for this course!
     localMusic.start();
     tempoTrackId = localMusic.id;
     clock.setSong(localMusic.bpm);
-    state.titleCard = {
-      age: 0,
-      title: course.name,
-      artist: `${course.subtitle} · ${localMusic.title}`,
-      cover: localMusic.cover,
-      coverUrl: null,
-      bpm: localMusic.bpm,
-      km: arcadeCourseKm(course),
-      swapped: false,
-    };
+    launchCourseCard(course);
   };
 
   const closeOptions = (): void => {
@@ -1701,7 +1707,7 @@ async function bootstrap(): Promise<void> {
 
   const MENU_PHASES: ReadonlySet<GameState['phase']> = new Set(['menu', 'courseSelect', 'options', 'carSelect', 'connect', 'select']);
   const drawFrame = (): void => {
-    sharpenMenus(MENU_PHASES.has(state.phase) || state.startScreen !== null);
+    sharpenMenus(MENU_PHASES.has(state.phase) || state.startScreen !== null || isTitleCardHolding());
     renderFrame(ctx, track, state, sprites);
   };
   const frame = (now: number): void => {
@@ -1753,7 +1759,7 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
-    // Hydrate Sonic title card cover if it finishes downloading mid-animation
+    // Fill in the title card's cover if it finishes downloading mid-animation
     if (state.titleCard && !state.titleCard.cover) {
       state.titleCard.cover = musicSelect.coverOf(state.titleCard.coverUrl) ?? spotify.cover;
     }
@@ -2371,7 +2377,7 @@ function stepSimulation(
 ): void {
   state.time += dt;
   state.parSplitAge += dt;
-  // Sonic-esque title card lifecycle: slam over Track Selection -> swap cleanly to 3D grid -> reveal burnout!
+  // Title card: shuts over the menu -> swap cleanly to 3D grid -> reveal burnout!
   if (!headless && state.titleCard) {
     state.titleCard.age += dt;
     if (state.titleCard.age >= TITLE_CARD_SWAP_AT && !state.titleCard.swapped) {

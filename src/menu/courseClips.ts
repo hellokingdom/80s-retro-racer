@@ -68,6 +68,7 @@ export function playCourse(id: ArcadeCourseId): void {
   video.play().catch(() => {});
 }
 
+/** Stops the film; its last picture stays, for when something closes over it */
 export function stopCourse(): void {
   showing = null;
   if (!video) return;
@@ -78,7 +79,6 @@ export function stopCourse(): void {
 
 /** The film as it is now, and how far through it is; `still` if only its first picture is showing */
 export function coursePicture(): { canvas: HTMLCanvasElement; time: number; still: boolean } | null {
-  if (!showing) return null;
   const { canvas, g } = openScreen();
   // (`seeking`: going round again, when the picture may be a black one)
   const live = video && video.readyState >= 2 && !video.seeking && video.currentTime > 0;
@@ -88,7 +88,7 @@ export function coursePicture(): { canvas: HTMLCanvasElement; time: number; stil
       g.drawImage(video!, 0, 0, W, H);
       canvasChanged(canvas);
     }
-  } else if (drawn === null) {
+  } else if (drawn === null && showing) {
     const still = courseStill(showing);
     if (!still) return null;
     drawn = -1;

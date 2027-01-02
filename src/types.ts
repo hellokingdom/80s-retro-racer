@@ -710,7 +710,7 @@ export interface GameState {
     par: number | null;
     nextAction: 'select' | 'race';
   } | null;
-  /** Sonic-esque song title card animating over track selection before revealing the car burnout slide-in */
+  /** The card shown between the menus and the starting grid (menu/titleCard.ts) */
   titleCard: {
     age: number;
     title: string;
@@ -719,6 +719,10 @@ export interface GameState {
     coverUrl: string | null;
     bpm: number | null;
     km: number;
+    /** The course being raced (null on the open road) */
+    course: GameState['activeCourseId'];
+    /** On a card that's about the course itself, the song that goes with it */
+    song: string | null;
     swapped: boolean;
   } | null;
   /** Completed runs; autopilot alternates forest / beach on this */
