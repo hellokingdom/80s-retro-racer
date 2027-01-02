@@ -2,6 +2,7 @@ import type { SongShape } from './courseGen';
 import canyonSunsetRunUrl from '../assets/music/canyon_sunset_run.mp3';
 import chasingTheRoadUrl from '../assets/music/chasing_the_road.mp3';
 import pacificMileUrl from '../assets/music/pacific_mile.mp3';
+import propulsivePulseUrl from '../assets/music/propulsive_pulse.mp3';
 import turboSprintUrl from '../assets/music/turbo_sprint.mp3';
 import { COVER_PIXELS } from '../spotify/pixelArt';
 
@@ -247,6 +248,69 @@ function createCanyonSunsetRunCover(): HTMLCanvasElement {
   return c;
 }
 
+/** A car blasting out of a tunnel of neon rings, a heartbeat flashing across behind it */
+function createPropulsivePulseCover(): HTMLCanvasElement {
+  const s = COVER_PIXELS;
+  const c = document.createElement('canvas');
+  c.width = s;
+  c.height = s;
+  const g = c.getContext('2d');
+  if (!g) return c;
+  const box = (colour: string, x: number, y: number, w: number, h: number): void => {
+    g.fillStyle = colour;
+    g.fillRect(x, y, w, h);
+  };
+  // Rings spreading from the light at the far end, further apart as they come
+  const rings = ['#f4fffb', '#b8fff0', '#0a1f4a', '#39f0d0', '#0b1a44', '#1fa8d8', '#0a143c', '#0a143c', '#3a63e0', '#091036', '#091036', '#7a3fe0', '#080c2e', '#080c2e', '#080c2e', '#b02fc8'];
+  for (let y = 0; y < s; y++) {
+    for (let x = 0; x < s; x++) {
+      const far = Math.hypot(x + 0.5 - s / 2, (y + 0.5 - 15) * 1.1);
+      box(rings[Math.min(rings.length - 1, Math.floor(far / 1.75))], x, y, 1, 1);
+    }
+  }
+  // The road through it
+  for (let y = 18; y < s; y++) {
+    const near = (y - 18) / (s - 18);
+    const half = Math.round(1 + near * 15);
+    box(y % 2 ? '#140f38' : '#1a1446', 19 - half, y, half * 2, 1);
+    box('#39f0d0', 19 - half, y, 1 + Math.round(near), 1);
+    box('#39f0d0', 19 + half - 1 - Math.round(near), y, 1 + Math.round(near), 1);
+  }
+  // The heartbeat: one either side of the light
+  for (const [colour, dy] of [['#a01258', 1], ['#ff5fa0', 0]] as const) {
+    box(colour, 0, 15 + dy, s, 1);
+    for (const left of [3, 25]) {
+      box(rings[6], left + 3, 15 + dy, 4, 1);
+      box(colour, left + 1, 14 + dy, 1, 1);
+      box(colour, left + 3, 15 + dy, 1, 3);
+      box(colour, left + 4, 8 + dy, 1, 8);
+      box(colour, left + 5, 3 + dy, 1, 6);
+      box(colour, left + 6, 8 + dy, 1, 14);
+      box(colour, left + 7, 15 + dy, 1, 4);
+    }
+  }
+  // The car, flames behind it
+  box('#05081f', 10, 33, 18, 2);
+  box('#0c2f4a', 14, 20, 10, 5);
+  box('#8ff5ff', 15, 21, 8, 1);
+  box('#f2f6ff', 13, 24, 12, 2);
+  box('#f2f6ff', 11, 26, 16, 5);
+  box('#a9b6e8', 11, 29, 16, 2);
+  box('#05081f', 12, 27, 14, 2);
+  box('#ff2a6a', 12, 27, 5, 1);
+  box('#ff2a6a', 21, 27, 5, 1);
+  box('#05081f', 11, 31, 3, 3);
+  box('#05081f', 24, 31, 3, 3);
+  box('#05081f', 14, 31, 10, 1);
+  for (const x of [15, 20]) {
+    box('#ffffff', x, 31, 3, 1);
+    box('#fff08a', x, 32, 3, 2);
+    box('#ffa02e', x, 34, 3, 1);
+    box('#ff4f3a', x + 1, 35, 1, 2);
+  }
+  return c;
+}
+
 export const LOCAL_SONGS: readonly LocalSong[] = [
   {
     id: 'local:pacific-mile',
@@ -300,6 +364,22 @@ export const LOCAL_SONGS: readonly LocalSong[] = [
     seconds: 156.7735,
     firstBeat: 0.11,
     feel: { energy: 0.9, danceability: 0.65, valence: 0.8 },
+  },
+  {
+    id: 'local:propulsive-pulse',
+    title: 'Propulsive Pulse',
+    artist: 'Beat Racer OST',
+    url: propulsivePulseUrl,
+    cover: createPropulsivePulseCover(),
+    bpm: 142.5,
+    seconds: 207.3735,
+    // Speeds up all the way through, from under 141 to over 144
+    firstBeat: [
+      [0, 0.103], [8, 0.199], [16, 0.286], [24, 0.37], [32, 0.45], [40, 0.524], [48, 0.594], [56, 0.659], [64, 0.721],
+      [72, 0.778], [80, 0.832], [88, 0.879], [96, 0.917], [104, 0.947], [112, 0.972], [120, 0.986], [128, 0.982], [136, 0.965],
+      [144, 0.934], [152, 0.891], [160, 0.83], [168, 0.757], [176, 0.676], [184, 0.586], [192, 0.487], [200, 0.382], [207.4, 0.282],
+    ],
+    feel: { energy: 0.85, danceability: 0.72, valence: 0.6 },
   },
 ];
 
