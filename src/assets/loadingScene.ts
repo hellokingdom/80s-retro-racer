@@ -171,6 +171,9 @@ function barBlocks(w: number, h: number): HTMLCanvasElement {
   return c;
 }
 
+/** Milliseconds without a frame before the loading screen carries on without one */
+const LATE_MS = 120;
+
 /** Keeps drawing the scene until stopped (null if it can't). `onFull` is called once the bar has reached the end. */
 export function runLoadingScene(canvas: HTMLCanvasElement, options: LoadingOptions, onFull: () => void): LoadingLoop | null {
   const gl = canvas.getContext('webgl', { alpha: false, antialias: false, depth: false });
@@ -292,7 +295,17 @@ export function runLoadingScene(canvas: HTMLCanvasElement, options: LoadingOptio
   /** How far the logo has grown to its place on the title screen */
   let grown = 0;
 
+  // Android can stop giving a worker frames as the app opens. The bar has to fill for the game to
+  // start, so a timer steps in when one is late
+  let raf = 0;
+  let late: ReturnType<typeof setTimeout> | undefined;
+  const nextFrame = (): void => {
+    raf = requestAnimationFrame(frame);
+    late = setTimeout(() => frame(performance.now()), LATE_MS);
+  };
   const frame = (now: number): void => {
+    cancelAnimationFrame(raf);
+    clearTimeout(late);
     if (stopped) return;
     // A frame's timestamp can be slightly earlier than the start, so never go below zero
     const t = Math.max(0, (now - start) / 1000);
@@ -373,7 +386,7 @@ export function runLoadingScene(canvas: HTMLCanvasElement, options: LoadingOptio
       full = true;
       onFull();
     }
-    requestAnimationFrame(frame);
+    nextFrame();
   };
   frame(start);
   return {

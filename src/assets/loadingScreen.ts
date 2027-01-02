@@ -8,6 +8,9 @@ const FADE_MS = 450;
 /** The longest the game waits for the loading screen to appear before getting on with loading */
 const READY_MS = 1000;
 
+/** The longest it waits for the bar to fill once everything has loaded */
+const FULL_MS = 4000;
+
 /**
  * Shows the loading screen (see loadingScene.ts) over the game until `finish`, which resolves
  * once the bar is full; it then fades away as soon as the game has drawn underneath.
@@ -77,7 +80,7 @@ export function startLoadingScreen(parent: HTMLElement): {
     setProgress,
     finish: async () => {
       setProgress(1);
-      await isFull;
+      await Promise.race([isFull, new Promise<void>((resolve) => setTimeout(resolve, FULL_MS))]);
       // Two frames on, the game has drawn its first picture
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
