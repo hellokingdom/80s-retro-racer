@@ -1,5 +1,4 @@
 import camperSheetUrl from './camperSpriteSheet.webp';
-import camperHighSheetUrl from './camperHighSpriteSheet.webp';
 import {
   buildPaintedCarSpriteSets,
   type CarAnchors,
@@ -161,12 +160,7 @@ async function buildCamperVariantsFromSheet(url: string): Promise<CarSpriteSet[]
   return [redBase, ...buildPaintedCarSpriteSets(redBase, CAMPER_RECOLOR_PAINTS)];
 }
 
-/** Loads the low-angle camper bus sprite sheet and builds the classic red + vintage two-tone paint sets */
+/** Loads the camper bus sprite sheet and builds the classic red + vintage two-tone paint sets */
 export function loadCamperSpriteSets(): Promise<CarSpriteSet[]> {
   return buildCamperVariantsFromSheet(camperSheetUrl);
-}
-
-/** Loads the ~12° elevated chase-cam camper bus sprite sheet and builds all 5 vintage paint sets */
-export function loadCamperHighSpriteSets(): Promise<CarSpriteSet[]> {
-  return buildCamperVariantsFromSheet(camperHighSheetUrl);
 }

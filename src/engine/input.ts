@@ -53,7 +53,13 @@ export class InputController {
     throttle: 0,
   };
   /** What the controller is holding down, merged with the keyboard in syncState */
-  private readonly pad = { gas: false, throttle: 0, brake: false, left: false, right: false, drift: false };
+  private readonly pad = { gas: false, throttle: 0, brake: false, left: false, right: false, drift: false, steer: 0 };
+  /** What the on-screen controls are holding down */
+  private readonly touch = { steer: 0, drift: false };
+  /** Gas held down for you (driving by touch) */
+  private autoGas = false;
+  /** A controller is connected (browsers only say so once one of its buttons is pressed) */
+  hasGamepad = false;
   /** Controller buttons and stick directions held last poll, to spot new presses */
   private padWas: boolean[] = [];
 
@@ -82,6 +88,19 @@ export class InputController {
 
   release(code: string): void {
     this.pressed.delete(code);
+    this.syncState();
+  }
+
+  /** The on-screen driving controls: steering -1 (left) to 1 (right), and the drift button */
+  setTouch(steer: number, drift: boolean): void {
+    this.touch.steer = steer;
+    this.touch.drift = drift;
+    this.syncState();
+  }
+
+  setAutoGas(on: boolean): void {
+    if (on === this.autoGas) return;
+    this.autoGas = on;
     this.syncState();
   }
 
@@ -162,8 +181,9 @@ export class InputController {
   private syncState(): void {
     const pad = this.pad;
     const keyGas = this.pressed.has('ArrowUp') || this.pressed.has('KeyW');
-    this.state.accelerate = keyGas || pad.gas;
-    this.state.throttle = keyGas ? 1 : pad.throttle;
+    this.state.accelerate = keyGas || pad.gas || this.autoGas;
+    this.state.throttle = keyGas || this.autoGas ? 1 : pad.throttle;
+    this.state.steerAxis = pad.steer || this.touch.steer;
     this.state.brake = this.pressed.has('ArrowDown') || this.pressed.has('KeyS') || pad.brake;
     this.state.left = this.pressed.has('ArrowLeft') || this.pressed.has('KeyA') || pad.left;
     this.state.right = this.pressed.has('ArrowRight') || this.pressed.has('KeyD') || pad.right;
@@ -171,7 +191,8 @@ export class InputController {
       this.pressed.has('Space') ||
       this.pressed.has('ShiftLeft') ||
       this.pressed.has('ShiftRight') ||
-      pad.drift;
+      pad.drift ||
+      this.touch.drift;
   }
 
   /**
@@ -196,6 +217,7 @@ export class InputController {
         break;
       }
     }
+    this.hasGamepad = gp !== null;
     const pad = this.pad;
     if (!gp) {
       if (
@@ -205,11 +227,10 @@ export class InputController {
         pad.left ||
         pad.right ||
         pad.drift ||
-        this.state.steerAxis !== 0
+        pad.steer !== 0
       ) {
         pad.gas = pad.brake = pad.left = pad.right = pad.drift = false;
-        pad.throttle = 0;
-        this.state.steerAxis = 0;
+        pad.throttle = pad.steer = 0;
         this.syncState();
       }
       this.padWas = [];
@@ -272,13 +293,13 @@ export class InputController {
     pad.drift = drive && (held(5) || held(4));
     pad.left = drive && (dpadLeft || stick < -0.5);
     pad.right = drive && (dpadRight || stick > 0.5);
-    this.state.steerAxis = !drive || dpadLeft || dpadRight ? 0 : stick;
+    pad.steer = !drive || dpadLeft || dpadRight ? 0 : stick;
     this.syncState();
   }
 
   hasDrivingInput(): boolean {
     return (
-      this.state.accelerate ||
+      (this.state.accelerate && !this.autoGas) ||
       this.state.brake ||
       this.state.left ||
       this.state.right ||

@@ -2,68 +2,115 @@ import { IS_APP } from './app';
 import type { InputController } from './engine/input';
 
 /**
- * On-screen buttons for phones and tablets. Each button carries the key code it stands
- * for (data-code), so it drives the game exactly like that key would.
- *
- * Buttons marked data-hold (steering, gas, brake, drift) stay pressed while a finger is on
- * them, and a finger can slide from one to the next (e.g. left to right) without lifting.
- * The rest act on the tap.
+ * What the touch controls are showing: the driving controls, a few buttons for the pause,
+ * finish and music screens, or nothing (menus have their own buttons to tap).
  */
-export function bindTouchControls(root: HTMLElement, input: InputController): void {
-  /** Which button each finger is holding */
-  const held = new Map<number, HTMLElement>();
+export type TouchMode = '' | 'drive' | 'pause' | 'finish' | 'select';
 
-  const buttonAt = (x: number, y: number): HTMLElement | null => {
-    const hit = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-code][data-hold]');
-    return hit && root.contains(hit) ? hit : null;
-  };
+/** Thumb this close to the middle of the wheel (share of full lock) goes straight on */
+const STEER_DEAD = 0.12;
 
-  const down = (button: HTMLElement): void => {
-    button.classList.add('held');
-    input.press(button.dataset.code!);
-  };
+/**
+ * Driving by touch on phones and tablets. The gas is automatic, so there are two things to do,
+ * each with half the screen so you never need to look for a button:
+ * - left half: steer, by how far the thumb is from the middle of the wheel. Sliding is
+ *   smooth, and tapping either end is full lock.
+ * - right half: hold to drift, let go to boost.
+ * The small buttons each carry the key code they stand for (data-code) and act on the tap.
+ */
+export class TouchControls {
+  private mode: TouchMode = '';
+  /** The finger on each half */
+  private readonly fingers: Record<'steer' | 'drift', number | null> = { steer: null, drift: null };
+  private steer = 0;
+  private charge = -1;
+  private ready = false;
+  private readonly wheel: HTMLElement;
+  private readonly knob: HTMLElement;
+  private readonly driftButton: HTMLElement;
+  private readonly driftLabel: HTMLElement;
 
-  const up = (button: HTMLElement): void => {
-    button.classList.remove('held');
-    // Another finger may still be on the same button
-    if (![...held.values()].includes(button)) input.release(button.dataset.code!);
-  };
+  constructor(
+    private readonly root: HTMLElement,
+    private readonly input: InputController,
+  ) {
+    this.wheel = root.querySelector<HTMLElement>('.touch-wheel')!;
+    this.knob = root.querySelector<HTMLElement>('.touch-knob')!;
+    this.driftButton = root.querySelector<HTMLElement>('.touch-drift')!;
+    this.driftLabel = this.driftButton.querySelector('span')!;
 
-  root.addEventListener('pointerdown', (event) => {
-    const button = (event.target as Element).closest<HTMLElement>('[data-code]');
-    if (!button || !root.contains(button)) return;
-    event.preventDefault();
-    if (button.dataset.hold === undefined) {
-      // Tap buttons: one key press
-      input.press(button.dataset.code!);
-      input.release(button.dataset.code!);
-      return;
+    root.addEventListener('pointerdown', (event) => {
+      const target = event.target as Element;
+      const button = target.closest<HTMLElement>('[data-code]');
+      const zone = target.closest<HTMLElement>('[data-zone]')?.dataset.zone as 'steer' | 'drift' | undefined;
+      if (!button && !zone) return;
+      event.preventDefault();
+      if (button) {
+        input.press(button.dataset.code!);
+        input.release(button.dataset.code!);
+      } else if (zone && this.fingers[zone] === null) {
+        this.fingers[zone] = event.pointerId;
+        if (zone === 'steer') this.steerTo(event.clientX);
+        this.send();
+      }
+    });
+    window.addEventListener('pointermove', (event) => {
+      if (event.pointerId !== this.fingers.steer) return;
+      this.steerTo(event.clientX);
+      this.send();
+    });
+    const lift = (event: PointerEvent): void => {
+      if (event.pointerId === this.fingers.steer) {
+        this.fingers.steer = null;
+        this.steer = 0;
+      } else if (event.pointerId === this.fingers.drift) {
+        this.fingers.drift = null;
+      } else return;
+      this.send();
+    };
+    window.addEventListener('pointerup', lift);
+    window.addEventListener('pointercancel', lift);
+    // Long presses shouldn't open a menu or select text
+    root.addEventListener('contextmenu', (event) => event.preventDefault());
+  }
+
+  setMode(mode: TouchMode): void {
+    if (mode === this.mode) return;
+    this.mode = mode;
+    this.root.dataset.mode = mode;
+    // (Hidden controls never hear the finger lift)
+    this.fingers.steer = this.fingers.drift = null;
+    this.steer = 0;
+    this.send();
+  }
+
+  /** Fills the ring round DRIFT as the boost charges (0..1), and says when letting go will boost */
+  setCharge(charge: number, ready: boolean): void {
+    const step = Math.round(charge * 50) / 50;
+    if (step !== this.charge) {
+      this.charge = step;
+      this.driftButton.style.setProperty('--charge', String(step));
     }
-    held.set(event.pointerId, button);
-    down(button);
-  });
+    if (ready !== this.ready) {
+      this.ready = ready;
+      this.driftButton.classList.toggle('ready', ready);
+      this.driftLabel.textContent = ready ? 'LET GO' : 'DRIFT';
+    }
+  }
 
-  root.addEventListener('pointermove', (event) => {
-    const current = held.get(event.pointerId);
-    if (!current) return;
-    const next = buttonAt(event.clientX, event.clientY);
-    // Off every button: keep holding the last one, fingers wander
-    if (!next || next === current) return;
-    held.set(event.pointerId, next);
-    up(current);
-    down(next);
-  });
+  private steerTo(x: number): void {
+    const r = this.wheel.getBoundingClientRect();
+    const pos = Math.max(-1, Math.min(1, (x - (r.left + r.width / 2)) / (r.width * 0.36)));
+    this.steer = Math.abs(pos) < STEER_DEAD ? 0 : (pos - Math.sign(pos) * STEER_DEAD) / (1 - STEER_DEAD);
+  }
 
-  const lift = (event: PointerEvent): void => {
-    const button = held.get(event.pointerId);
-    if (!button) return;
-    held.delete(event.pointerId);
-    up(button);
-  };
-  root.addEventListener('pointerup', lift);
-  root.addEventListener('pointercancel', lift);
-  // Long presses shouldn't open a menu or select text
-  root.addEventListener('contextmenu', (event) => event.preventDefault());
+  private send(): void {
+    const drift = this.fingers.drift !== null;
+    this.knob.style.transform = `translateX(${this.steer * 130}%)`;
+    this.wheel.classList.toggle('held', this.fingers.steer !== null);
+    this.driftButton.classList.toggle('held', drift);
+    this.input.setTouch(this.steer, drift);
+  }
 }
 
 export interface ControlsToggleApi {
@@ -72,41 +119,26 @@ export interface ControlsToggleApi {
 }
 
 /**
- * Controls visibility of on-screen controls (off by default in all browsers — desktop,
- * mobile, and tablet — until explicitly toggled ON in Options):
- * - On phones/tablets: the floating `.touch-controls` pads and utility buttons.
- * - On desktop: the bottom `.controls-bar` keyboard hints.
+ * The ON SCREEN CONTROLS option, remembered between visits:
+ * - On phones/tablets (on to begin with): the driving controls, while racing without a controller.
+ * - On desktop (off to begin with): the bottom `.controls-bar` keyboard hints.
  */
-export function setUpControlsToggle(
-  root: HTMLElement | null,
-  button: HTMLElement | null,
-  onChange?: () => void,
-): ControlsToggleApi {
+export function setUpControlsToggle(isTouch: boolean, onChange?: () => void): ControlsToggleApi {
   const shell = document.querySelector<HTMLElement>('.arcade-shell');
-  let shown = false;
-  const apply = (next: boolean): void => {
-    shown = next;
-    if (root) {
-      if (shown) delete root.dataset.hidden;
-      else root.dataset.hidden = '';
-    }
-    if (shell) {
-      if (shown) shell.dataset.controlsVisible = '';
-      else delete shell.dataset.controlsVisible;
-    }
-    if (button) {
-      button.textContent = shown ? 'HIDE' : 'SHOW';
-      button.setAttribute('aria-label', shown ? 'Hide touch controls' : 'Show touch controls');
-    }
-    onChange?.();
+  const saved = localStorage.getItem('beatRacer.onScreenControls');
+  let shown = saved === null ? isTouch : saved === '1';
+  const apply = (): void => {
+    shell?.toggleAttribute('data-controls-visible', shown);
   };
-  // (In the store app they start on: most players won't have a controller)
-  apply(IS_APP && !navigator.getGamepads?.().some(Boolean));
-  button?.addEventListener('click', () => apply(!shown));
-  window.addEventListener('gamepadconnected', () => apply(false));
+  apply();
   return {
     isShown: () => shown,
-    setShown: (next) => apply(next),
+    setShown: (next) => {
+      shown = next;
+      localStorage.setItem('beatRacer.onScreenControls', next ? '1' : '0');
+      apply();
+      onChange?.();
+    },
   };
 }
 

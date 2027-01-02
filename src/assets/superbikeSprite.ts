@@ -1,5 +1,4 @@
 import superbikeSheetUrl from './superbikeSpriteSheet.webp';
-import superbikeHighSheetUrl from './superbikeHighSpriteSheet.webp';
 import type { CarAnchors, CarSpriteSet } from './carSprite';
 
 export const SUPERBIKE_CANVAS_WIDTH = 200;
@@ -126,12 +125,7 @@ async function sliceSuperbikeSheet(url: string): Promise<CarSpriteSet> {
   };
 }
 
-/** Loads the low-angle 80s Hang-On style superbike sprite sheet (13 turn angles × 2 wheel frames) */
+/** Loads the 80s Hang-On style superbike sprite sheet (13 turn angles × 2 wheel frames) */
 export function loadSuperbikeSpriteSet(): Promise<CarSpriteSet> {
   return sliceSuperbikeSheet(superbikeSheetUrl);
-}
-
-/** Loads the ~12° elevated chase-cam superbike sprite sheet (for MED & HIGH camera modes) */
-export function loadSuperbikeHighSpriteSet(): Promise<CarSpriteSet> {
-  return sliceSuperbikeSheet(superbikeHighSheetUrl);
 }

@@ -11,10 +11,7 @@ export const PLAYER_CARS: ReadonlyArray<{ id: PlayerCarId; name: string }> = [
 
 /** All the art for one car, in its original red */
 export interface PlayerCarArt {
-  /** Seen from the LOW camera */
-  low: CarSpriteSet;
-  /** Seen from the MED and HIGH cameras */
-  high: CarSpriteSet;
+  car: CarSpriteSet;
   roll: CrashSpriteSet;
   flip: CrashSpriteSet;
 }

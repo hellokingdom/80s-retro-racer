@@ -1,5 +1,4 @@
 import colaTruckSheetUrl from './colaTruckSpriteSheet.webp';
-import colaTruckHighSheetUrl from './colaTruckHighSpriteSheet.webp';
 import type { CarAnchors, CarSpriteSet } from './carSprite';
 
 export const COLA_TRUCK_CANVAS_WIDTH = 396;
@@ -135,12 +134,7 @@ async function sliceColaTruckSheet(url: string): Promise<CarSpriteSet> {
   };
 }
 
-/** Loads the low-angle 80s Turbo Cola cab-over box truck sprite sheet (13 turn angles × 2 wheel frames) */
+/** Loads the 80s Turbo Cola cab-over box truck sprite sheet (13 turn angles × 2 wheel frames) */
 export function loadColaTruckSpriteSet(): Promise<CarSpriteSet> {
   return sliceColaTruckSheet(colaTruckSheetUrl);
-}
-
-/** Loads the ~12° elevated chase-cam Turbo Cola box truck sprite sheet (for MED & HIGH camera modes) */
-export function loadColaTruckHighSpriteSet(): Promise<CarSpriteSet> {
-  return sliceColaTruckSheet(colaTruckHighSheetUrl);
 }

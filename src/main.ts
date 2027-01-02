@@ -31,7 +31,6 @@ import {
 } from './menuScreen';
 import { createOptionsScreen, type OptionItem, type OptionsScreen } from './optionsScreen';
 import {
-  BASE_HORIZON_SHIFT,
   BASE_SCREEN_WIDTH,
   MAX_SCREEN_WIDTH,
   ACCEL,
@@ -42,7 +41,6 @@ import {
   BOOST_TOP,
   BRAKING,
   CAMERA_DEPTH,
-  CAMERA_PERSPECTIVE,
   CENTRIFUGAL_FORCE,
   COUNTDOWN_SECONDS,
   DECEL,
@@ -87,7 +85,6 @@ import {
   SCREEN_HEIGHT,
   SCREEN_WIDTH,
   SEGMENT_LENGTH,
-  setCameraPerspective,
   setViewportMetrics,
   STEER_SPEED,
   streakVanishingPoint,
@@ -139,7 +136,7 @@ import { LocalTrackPlayer } from './engine/localMusic';
 import { fetchTempo } from './spotify/tempo';
 import { hasAllScopes } from './spotify/auth';
 import { createConnectScreen } from './spotify/connectScreen';
-import { bindTouchControls, setUpFullscreen, setUpControlsToggle } from './touchControls';
+import { TouchControls, setUpControlsToggle, setUpFullscreen, type TouchMode } from './touchControls';
 import { PadUi } from './padUi';
 import { MusicSelect } from './spotify/musicSelect';
 import { SpotifyNowPlaying } from './spotify/nowPlaying';
@@ -223,6 +220,7 @@ async function bootstrap(): Promise<void> {
   document.body.appendChild(safeProbe);
 
   ctx.setArcadePixels(localStorage.getItem('beatRacer.arcadePixels') === '1');
+  ctx.setCrt(localStorage.getItem('beatRacer.crt') === '1');
 
   /**
    * Arcade pixels: picks how many rows of them there are (about 270), so each covers a whole
@@ -311,17 +309,7 @@ async function bootstrap(): Promise<void> {
   await nextFrame();
   const sprites = await buildSpriteAtlas((done) => loading.setProgress(0.15 + done * 0.5));
   // Keep factory player car & 3D crash canvases unpacked so runtime paint selection can recolor them cleanly
-  const beatCar: PlayerCarArt = { low: sprites.car, high: sprites.car, roll: sprites.carCrash, flip: sprites.carCrashFlip };
-  const trafficCampersLow = sprites.trafficCampers;
-  const trafficCampersHigh = sprites.trafficCampersHigh;
-  const trafficTruckLow = sprites.trafficTruck;
-  const trafficTruckHigh = sprites.trafficTruckHigh;
-  const trafficSuperbikeLow = sprites.trafficSuperbike;
-  const trafficSuperbikeHigh = sprites.trafficSuperbikeHigh;
-  const trafficPoliceLow = sprites.trafficPolice;
-  const trafficPoliceHigh = sprites.trafficPoliceHigh;
-  const trafficSurfWagonLow = sprites.trafficSurfWagon;
-  const trafficSurfWagonHigh = sprites.trafficSurfWagonHigh;
+  const beatCar: PlayerCarArt = { car: sprites.car, roll: sprites.carCrash, flip: sprites.carCrashFlip };
   const carArt = new Map<PlayerCarId, PlayerCarArt>([['beat', beatCar]]);
   // The classic car is only fetched once it's wanted, so it doesn't slow the start
   let classicLoading: Promise<void> | null = null;
@@ -350,11 +338,10 @@ async function bootstrap(): Promise<void> {
     if (!set) byPaint.set(paint.id, (set = build(base, paint)));
     return set;
   };
-  /** The car's sprites for the camera in use (null until its art has loaded) */
+  /** The car's sprites (null until its art has loaded) */
   const getPlayerCarSprites = (carId: PlayerCarId, paint: PlayerCarPaint): CarSpriteSet | null => {
     const art = carArt.get(carId);
-    if (!art) return null;
-    return painted(paintedCars, CAMERA_PERSPECTIVE !== 'low' ? art.high : art.low, paint, buildPaintedCarSpriteSet);
+    return art ? painted(paintedCars, art.car, paint, buildPaintedCarSpriteSet) : null;
   };
   let activeCar: PlayerCarId =
     PLAYER_CARS.find((c) => c.id === localStorage.getItem('beatRacer.car'))?.id ?? PLAYER_CARS[0].id;
@@ -363,14 +350,6 @@ async function bootstrap(): Promise<void> {
   const savedPaintId = localStorage.getItem('beatRacer.carPaint') ?? PLAYER_CAR_PAINTS[0].id;
   let activePaint =
     PLAYER_CAR_PAINTS.find((p) => p.id === savedPaintId) ?? PLAYER_CAR_PAINTS[0];
-  const syncCameraCarAssets = (): void => {
-    const useElevated = CAMERA_PERSPECTIVE !== 'low';
-    sprites.trafficCampers = useElevated ? trafficCampersHigh : trafficCampersLow;
-    sprites.trafficTruck = useElevated ? trafficTruckHigh : trafficTruckLow;
-    sprites.trafficSuperbike = useElevated ? trafficSuperbikeHigh : trafficSuperbikeLow;
-    sprites.trafficPolice = useElevated ? trafficPoliceHigh : trafficPoliceLow;
-    sprites.trafficSurfWagon = useElevated ? trafficSurfWagonHigh : trafficSurfWagonLow;
-  };
   const syncPlayerCar = (): void => {
     const art = carArt.get(activeCar);
     const car = getPlayerCarSprites(activeCar, activePaint);
@@ -388,7 +367,6 @@ async function bootstrap(): Promise<void> {
     else void loadClassic().then(syncPlayerCar);
   };
   syncPlayerCar();
-  syncCameraCarAssets();
 
   // Most sprites onto a few shared GPU pages so they draw in long batches (backdrop layers
   // stay separate: they're also copied into offscreen canvases for beat RGB split/glitch)
@@ -418,11 +396,6 @@ async function bootstrap(): Promise<void> {
   const savedDelay = Number(localStorage.getItem('beatRacer.audioDelay'));
   let audioDelay = AUDIO_DELAYS_MS.includes(savedDelay) ? savedDelay / 1000 : 0;
   let performanceMode = localStorage.getItem('beatRacer.perfMode') === '1';
-  const CAMERA_MODES = ['low', 'med', 'high'] as const;
-  const savedCamera = localStorage.getItem('beatRacer.camera');
-  setCameraPerspective(savedCamera === 'high' || savedCamera === 'med' ? savedCamera : 'low');
-  syncCameraCarAssets();
-  syncPlayerCar();
 
   const state: GameState = {
     routeId: 'trunk',
@@ -918,11 +891,7 @@ async function bootstrap(): Promise<void> {
     return par === undefined ? null : medalFor(course, time, par);
   });
   let savedCourseId = localStorage.getItem('beatRacer.lastCourse') ?? 'miamiSunrise';
-  const controlsToggle = setUpControlsToggle(
-    touchRoot,
-    document.getElementById('touch-toggle'),
-    () => optionsScreen?.refresh(),
-  );
+  const controlsToggle = setUpControlsToggle(coarsePointer.matches, () => optionsScreen?.refresh());
   const fullscreenApi = setUpFullscreen(
     document.getElementById('fullscreen-button'),
     () => coarsePointer.matches,
@@ -1220,6 +1189,7 @@ async function bootstrap(): Promise<void> {
             get: () => ctx.crtEnabled,
             set: (on) => {
               ctx.setCrt(on);
+              localStorage.setItem('beatRacer.crt', on ? '1' : '0');
               autoQuality.manual = true;
             },
           },
@@ -1231,21 +1201,6 @@ async function bootstrap(): Promise<void> {
               ctx.setArcadePixels(on);
               syncDisplaySize();
               localStorage.setItem('beatRacer.arcadePixels', on ? '1' : '0');
-            },
-          },
-          {
-            id: 'camera',
-            label: 'CAMERA ANGLE',
-            choices: ['LOW', 'MED', 'HIGH'],
-            get: () => CAMERA_PERSPECTIVE === 'low',
-            set: () => {},
-            getIndex: () => Math.max(0, CAMERA_MODES.indexOf(CAMERA_PERSPECTIVE)),
-            setIndex: (index) => {
-              const mode = CAMERA_MODES[index] ?? 'low';
-              setCameraPerspective(mode);
-              syncCameraCarAssets();
-              syncPlayerCar();
-              localStorage.setItem('beatRacer.camera', mode);
             },
           },
           {
@@ -1408,6 +1363,7 @@ async function bootstrap(): Promise<void> {
     },
     onToggleScanlines: () => {
       ctx.setCrt(!ctx.crtEnabled);
+      localStorage.setItem('beatRacer.crt', ctx.crtEnabled ? '1' : '0');
       // Your choice from now on: automatic quality stops
       autoQuality.manual = true;
       optionsScreen?.refresh();
@@ -1501,8 +1457,9 @@ async function bootstrap(): Promise<void> {
         void confirmMusic();
         return;
       }
-      if (state.phase === 'finished') state.runCount += 1;
       if (state.phase === 'timeout' && !state.timeoutStopped) return;
+      setPaused(false);
+      if (state.phase === 'finished') state.runCount += 1;
       if (state.gameMode === 'courses' && state.activeCourseId) {
         resetToGrid(state);
         spawnTraffic(state, track);
@@ -1577,15 +1534,33 @@ async function bootstrap(): Promise<void> {
     },
   });
 
-  if (touchRoot) {
-    bindTouchControls(touchRoot, input);
-  }
+  const touchControls = touchRoot && new TouchControls(touchRoot, input);
+  /** Driving by touch: no controller, on the road and not paused */
+  let touchDriving = false;
+  const syncTouchControls = (): void => {
+    state.touchControls = coarsePointer.matches && !input.hasGamepad;
+    const moving = state.phase === 'racing' || (state.phase === 'timeout' && !state.timeoutStopped);
+    const onRoad = moving || (state.phase === 'countdown' && !state.startScreen && !isTitleCardHolding());
+    let mode: TouchMode = '';
+    if (state.touchControls) {
+      if (state.paused) mode = 'pause';
+      else if (onRoad) mode = controlsToggle.isShown() ? 'drive' : '';
+      else if (state.phase === 'finished' || state.phase === 'timeout') mode = 'finish';
+      else if (state.phase === 'select' && !state.titleCard) mode = 'select';
+    }
+    touchDriving = mode === 'drive';
+    if (touchRoot && touchRoot.dataset.phase !== state.phase) touchRoot.dataset.phase = state.phase;
+    touchControls?.setMode(mode);
+    input.setAutoGas(touchDriving && state.phase === 'racing');
+    if (touchDriving) touchControls?.setCharge(state.driftCharge, driftLevel(state.driftCharge) > 0);
+  };
 
   // Paused on a touch screen: there's no Y to press, so a tap anywhere carries on
   window.addEventListener(
     'pointerdown',
     (event) => {
       if (!state.paused || event.pointerType === 'mouse') return;
+      if ((event.target as Element | null)?.closest('.touch-controls button')) return;
       event.preventDefault();
       event.stopPropagation();
       setPaused(false);
@@ -1702,7 +1677,8 @@ async function bootstrap(): Promise<void> {
     }
 
     // Smoothly animate bottom HUD tray (album card + next 2 splits) sliding down/up when B is toggled
-    const trayTarget = state.hudDrawerHidden ? 1 : 0;
+    // (On a phone held sideways the driving controls are there instead)
+    const trayTarget = state.hudDrawerHidden || (touchDriving && innerWidth > innerHeight) ? 1 : 0;
     const trayDiff = trayTarget - state.hudDrawerHideT;
     if (Math.abs(trayDiff) < 0.004) state.hudDrawerHideT = trayTarget;
     else state.hudDrawerHideT += trayDiff * Math.min(1, rawDt * 12);
@@ -1724,6 +1700,7 @@ async function bootstrap(): Promise<void> {
 
     // Paused: the same frame again and again, until Y or something else moves the game on
     if (state.paused && state.phase !== pausedPhase) setPaused(false);
+    syncTouchControls();
     if (state.paused) {
       accumulator = 0;
       renderFrame(ctx, track, state, sprites);
@@ -2111,8 +2088,6 @@ async function bootstrap(): Promise<void> {
       renderFrame(ctx, track, state, sprites);
     }
     syncFooterKeys();
-    state.touchControls = coarsePointer.matches && controlsToggle.isShown();
-    if (touchRoot && touchRoot.dataset.phase !== state.phase) touchRoot.dataset.phase = state.phase;
     requestAnimationFrame(frame);
   };
 
@@ -3171,7 +3146,7 @@ function updateCrashEffects(state: GameState): void {
   if (!c) return;
   const pose = computeCrashPose(c);
   const depthZoom = PLAYER_Z / (PLAYER_Z + pose.worldZ);
-  const horizonY = SCREEN_HEIGHT * 0.5 + BASE_HORIZON_SHIFT;
+  const horizonY = SCREEN_HEIGHT * 0.5;
   const groundX = SCREEN_WIDTH / 2 + pose.screenDx * depthZoom;
   const groundY = horizonY + (SCREEN_HEIGHT - 30 - horizonY) * depthZoom;
   const airPx = pose.worldY * (CAMERA_DEPTH / (PLAYER_Z + pose.worldZ)) * (SCREEN_HEIGHT / 2);
@@ -3335,7 +3310,7 @@ function updateDriftEffects(
 
   updateLightStreaks(state, leftWheelX, leftWheelY, rightWheelX, rightWheelY, dt, speedRatio);
 
-  const horizonY = SCREEN_HEIGHT * 0.5 + BASE_HORIZON_SHIFT;
+  const horizonY = SCREEN_HEIGHT * 0.5;
   const cx = SCREEN_WIDTH / 2;
   const moving = speedRatio > 0.01;
   const baseDy = moving ? (230 + speedRatio * 360) * dt : 0;

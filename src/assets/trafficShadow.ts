@@ -148,7 +148,7 @@ function tracePoly(g: CanvasRenderingContext2D, pts: Pt[], scale: number): void 
 /**
  * Renders a pre-baked, Gaussian-feathered ground contact shadow directly from a vehicle frame's
  * actual wheel & underside pixel geometry so every tyre sits flush on the tarmac across all
- * yaw angles and both LOW / elevated HIGH chase-camera perspectives.
+ * yaw angles.
  */
 function buildFrameShadow(src: HTMLCanvasElement, kind: TrafficKind): HTMLCanvasElement {
   const w = src.width;

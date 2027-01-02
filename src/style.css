@@ -411,19 +411,6 @@ body {
   display: none;
 }
 
-.touch-controls[data-phase='menu'],
-.touch-controls[data-phase='options'],
-.touch-controls[data-phase='carSelect'] {
-  opacity: 0;
-  pointer-events: none;
-}
-
-.touch-controls[data-phase='menu'] > *,
-.touch-controls[data-phase='options'] > *,
-.touch-controls[data-phase='carSelect'] > * {
-  pointer-events: none;
-}
-
 @media (pointer: coarse) {
   html,
   body {
@@ -480,228 +467,180 @@ body {
     font-size: calc(2.8 * var(--u));
   }
 
+  /* data-mode is what's showing (see TouchMode); each small button lists the modes it's in */
   .touch-controls {
+    --edge-left: max(env(safe-area-inset-left), 1rem);
+    --edge-right: max(env(safe-area-inset-right), 1rem);
+    --edge-bottom: max(env(safe-area-inset-bottom), 1rem);
     position: fixed;
     inset: 0;
     z-index: 3;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: auto 1fr;
-    align-items: end;
-    gap: 1rem;
-    padding:
-      max(env(safe-area-inset-top), 0.75rem)
-      max(env(safe-area-inset-right), 1rem)
-      max(env(safe-area-inset-bottom), 1.25rem)
-      max(env(safe-area-inset-left), 1rem);
+    display: block;
     pointer-events: none;
-    touch-action: none;
-  }
-
-  .touch-controls > * {
-    pointer-events: auto;
-  }
-
-  /* On-screen controls off: hide all touch pads and utility buttons unless the pad cursor is active */
-  .touch-controls[data-hidden] .touch-pad,
-  .touch-controls[data-hidden]:not([data-pad-ui]) .touch-utility {
-    display: none !important;
-  }
-
-  /* The controller cursor is open: show the utility buttons at full strength so it can pick them */
-  .touch-controls[data-pad-ui] .touch-utility {
-    opacity: 1;
-  }
-
-  .touch-utility {
-    grid-column: 1 / -1;
-    align-self: start;
-    display: flex;
-    justify-content: center;
-    gap: 0.6rem;
-  }
-
-  .touch-controls button {
-    font: inherit;
-    color: var(--neon-cyan);
-    background: rgba(44, 246, 255, 0.08);
-    border: 2px solid rgba(44, 246, 255, 0.55);
     touch-action: none;
     -webkit-user-select: none;
     user-select: none;
   }
 
-  .touch-controls button[hidden] {
+  /* Half the screen each, so a thumb never has to find its button */
+  .touch-zone {
     display: none;
+    position: absolute;
+    inset: 0 50% 0 0;
+    pointer-events: auto;
+    touch-action: none;
+  }
+
+  .touch-zone[data-zone='drift'] {
+    inset: 0 0 0 50%;
+  }
+
+  .touch-controls[data-mode='drive'] .touch-zone {
+    display: block;
+  }
+
+  .touch-wheel,
+  .touch-drift {
+    position: absolute;
+    bottom: var(--edge-bottom);
+    display: flex;
+    align-items: center;
+    background: rgba(13, 4, 36, 0.38);
+    opacity: 0.75;
+    transition: opacity 120ms ease, background 120ms ease;
+  }
+
+  .touch-wheel {
+    left: var(--edge-left);
+    width: min(13rem, 42vw);
+    height: 5.25rem;
+    padding: 0 0.9rem;
+    justify-content: space-between;
+    border: 2px solid rgba(44, 246, 255, 0.6);
+    border-radius: 2.7rem;
+    color: var(--neon-cyan);
+    font-size: 1.5rem;
+  }
+
+  .touch-knob {
+    position: absolute;
+    left: calc(50% - 1.75rem);
+    width: 3.5rem;
+    height: 3.5rem;
+    border-radius: 50%;
+    background: rgba(44, 246, 255, 0.28);
+    border: 2px solid var(--neon-cyan);
+  }
+
+  .touch-wheel.held,
+  .touch-drift.held {
+    opacity: 1;
+  }
+
+  .touch-wheel.held .touch-knob {
+    background: rgba(44, 246, 255, 0.6);
+    box-shadow: 0 0 18px rgba(44, 246, 255, 0.7);
+  }
+
+  .touch-drift {
+    --charge: 0;
+    right: var(--edge-right);
+    width: 7rem;
+    height: 7rem;
+    justify-content: center;
+    border-radius: 50%;
+    color: #ffe96b;
+    font-size: 1rem;
+    font-weight: bold;
+    letter-spacing: 0.06em;
+  }
+
+  /* The ring fills as the boost charges */
+  .touch-drift::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: conic-gradient(var(--neon-pink) calc(var(--charge) * 360deg), rgba(255, 233, 107, 0.5) 0);
+    -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 7px), #000 calc(100% - 6px));
+    mask: radial-gradient(closest-side, transparent calc(100% - 7px), #000 calc(100% - 6px));
+  }
+
+  .touch-drift.held {
+    background: rgba(255, 233, 107, 0.28);
+  }
+
+  .touch-drift.ready {
+    color: #fff;
+    background: rgba(255, 42, 133, 0.5);
+    box-shadow: 0 0 24px rgba(255, 42, 133, 0.8);
+  }
+
+  .touch-utility {
+    position: absolute;
+    left: 50%;
+    bottom: calc(var(--edge-bottom) + 2.5rem);
+    transform: translateX(-50%);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.6rem;
+    width: max-content;
+    max-width: calc(100vw - 2rem);
+    pointer-events: auto;
   }
 
   .touch-small {
+    display: none;
     min-width: 3rem;
-    height: 2.4rem;
-    padding: 0 0.7rem;
-    border-radius: 1.2rem;
+    height: 2.75rem;
+    padding: 0 0.9rem;
+    font: inherit;
     font-size: 0.8rem;
     letter-spacing: 0.08em;
+    white-space: nowrap;
+    color: var(--neon-cyan);
+    background: rgba(13, 4, 36, 0.8);
+    border: 2px solid rgba(44, 246, 255, 0.55);
+    border-radius: 0.6rem;
+    touch-action: none;
   }
 
-  /* Switch buttons (autopilot) fill while on, like the footer keys */
+  .touch-controls[data-mode='drive'] .touch-small[data-in~='drive'],
+  .touch-controls[data-mode='pause'] .touch-small[data-in~='pause'],
+  .touch-controls[data-mode='finish'] .touch-small[data-in~='finish'],
+  .touch-controls[data-mode='select'] .touch-small[data-in~='select'],
+  /* The controller cursor is open: all of them, for it to pick from */
+  .touch-controls[data-pad-ui] .touch-small {
+    display: block;
+  }
+
+  .touch-controls .touch-small[hidden] {
+    display: none;
+  }
+
+  /* Switch buttons (auto drive) fill while on, like the footer keys */
   .touch-small.on {
     color: var(--bg);
     background: var(--neon-cyan);
     box-shadow: 0 0 10px rgba(44, 246, 255, 0.6);
   }
 
-  .touch-pad {
-    display: grid;
-    gap: 0.75rem;
+  /* Pause sits at the left edge, under the score and above the steering thumb */
+  .touch-controls[data-mode='drive']:not([data-pad-ui]) .touch-utility {
+    left: var(--edge-left);
+    top: 26%;
+    bottom: auto;
+    transform: none;
+    opacity: 0.7;
   }
 
-  .touch-steer {
-    grid-template-columns: 1fr 1fr;
-    justify-self: start;
-  }
-
-  .touch-pedals {
-    justify-self: end;
-    grid-template-columns: auto auto;
-    grid-template-areas:
-      'drift gas'
-      'brake gas';
-  }
-
-  .touch-button {
-    width: 4.75rem;
-    height: 4.75rem;
-    border-radius: 50%;
-    font-size: 1.5rem;
-    font-weight: bold;
-    box-shadow: 0 0 14px rgba(44, 246, 255, 0.18);
-    transition: transform 60ms ease, background 60ms ease;
-  }
-
-  .touch-steer .touch-button {
-    width: 5.25rem;
-    height: 6.5rem;
-    border-radius: 1.4rem;
-    font-size: 1.9rem;
-  }
-
-  .touch-drift,
-  .touch-play {
-    grid-area: drift;
-    font-size: 0.85rem;
-    color: #ffe96b;
-    border-color: rgba(255, 233, 107, 0.6);
-  }
-
-  .touch-brake {
-    grid-area: brake;
-    font-size: 0.85rem;
-    color: var(--neon-pink);
-    border-color: rgba(255, 42, 133, 0.65);
-  }
-
-  .touch-gas {
-    grid-area: gas;
-    height: 100%;
-    min-height: 10.25rem;
-    border-radius: 2.4rem;
-    font-size: 1rem;
-    color: #5cff9d;
-    border-color: rgba(92, 255, 157, 0.65);
-  }
-
-  .touch-button.held {
-    transform: scale(0.94);
-    background: rgba(44, 246, 255, 0.3);
-    box-shadow: 0 0 22px rgba(44, 246, 255, 0.55);
-  }
-
-  /* Buttons change with the screen: driving controls in a race, list controls on SELECT
-     MUSIC. On the CONNECT screen only its own buttons are live. */
-  .touch-controls .touch-menu,
-  .touch-controls[data-phase='select'] .touch-race {
-    display: none;
-  }
-
-  .touch-controls[data-phase='select'] .touch-menu {
-    display: inline;
-  }
-
-  .touch-controls[data-phase='select'] button.touch-menu {
-    display: block;
-  }
-
+  /* These screens have their own buttons */
   .touch-controls[data-phase='menu'],
   .touch-controls[data-phase='connect'],
   .touch-controls[data-phase='options'],
   .touch-controls[data-phase='carSelect'] {
-    opacity: 0.15;
-    pointer-events: none;
-  }
-
-  /* Phone on its side: the controls sit over the picture, so they're see-through */
-  @media (orientation: landscape) {
-    .touch-controls > * {
-      opacity: 0.6;
-    }
-
-    .touch-utility {
-      justify-content: flex-end;
-    }
-
-    .touch-button {
-      width: 4rem;
-      height: 4rem;
-      background: rgba(8, 5, 16, 0.35);
-    }
-
-    .touch-steer .touch-button {
-      width: 4.5rem;
-      height: 5.25rem;
-    }
-
-    .touch-gas {
-      min-height: 8.75rem;
-    }
-  }
-}
-
-@media (pointer: coarse) {
-  .touch-controls[data-phase='menu'] > *,
-  .touch-controls[data-phase='connect'] > *,
-  .touch-controls[data-phase='options'] > *,
-  .touch-controls[data-phase='carSelect'] > * {
-    pointer-events: none;
-  }
-}
-
-/* Upright phone: the game full width in the middle, the controls over the space below it */
-@media (pointer: coarse) and (orientation: portrait) {
-  .touch-controls {
-    gap: 1.25rem;
-  }
-}
-
-/* Phone on its side: small buttons stacked in the left margin, clear of the HUD */
-@media (pointer: coarse) and (orientation: landscape) {
-  .touch-utility {
-    position: fixed;
-    top: max(env(safe-area-inset-top), 0.75rem);
-    left: max(env(safe-area-inset-left), 0.5rem);
-    flex-direction: column;
-    gap: 0.4rem;
-  }
-
-  .touch-pad {
-    grid-row: 2;
-  }
-
-  .touch-small {
-    min-width: 2.6rem;
-    height: 2.1rem;
-    padding: 0 0.4rem;
-    font-size: 0.65rem;
+    display: none;
   }
 }
 

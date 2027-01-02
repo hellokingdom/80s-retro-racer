@@ -45,30 +45,24 @@
         <button type="button" id="guide-button" class="footer-button" data-key="guide"><kbd>G</kbd> Biomes &amp; forks</button>
         <a class="footer-button" href="gallery.html" target="_blank" rel="noopener"><kbd>↗</kbd> Asset gallery</a>
       </footer>
-      <!-- Phones and tablets only (see style.css). data-code = the key each button presses -->
-      <div class="touch-controls" data-phase="menu" data-hidden>
+      <!-- Phones and tablets only (see touchControls.ts). data-code = the key each button presses -->
+      <div class="touch-controls" data-phase="menu" data-mode="">
+        <div class="touch-zone" data-zone="steer" aria-label="Steer">
+          <div class="touch-wheel"><span>◀</span><i class="touch-knob"></i><span>▶</span></div>
+        </div>
+        <div class="touch-zone" data-zone="drift" aria-label="Drift">
+          <div class="touch-drift"><span>DRIFT</span></div>
+        </div>
         <div class="touch-utility">
-          <button type="button" class="touch-small" data-code="KeyP" data-key="autopilot" aria-label="Autopilot">AUTO</button>
-          <button type="button" class="touch-small" data-code="KeyN" aria-label="Spotify">♫</button>
-          <button type="button" class="touch-small" data-code="KeyX" data-key="aa" aria-label="Antialiasing">AA</button>
-          <button type="button" class="touch-small touch-race" data-code="Enter" aria-label="Restart">↻</button>
-          <button type="button" class="touch-small touch-menu" data-code="Escape" aria-label="Skip music">SKIP</button>
-          <button type="button" class="touch-small" id="fullscreen-button" aria-label="Full screen">⛶</button>
-          <button type="button" class="touch-small" id="touch-toggle" aria-label="Hide touch controls">HIDE</button>
-        </div>
-        <div class="touch-pad touch-steer">
-          <button type="button" class="touch-button" data-code="ArrowLeft" data-hold aria-label="Steer left">◀</button>
-          <button type="button" class="touch-button" data-code="ArrowRight" data-hold aria-label="Steer right">▶</button>
-        </div>
-        <div class="touch-pad touch-pedals">
-          <button type="button" class="touch-button touch-drift touch-race" data-code="Space" data-hold aria-label="Drift">DRIFT</button>
-          <button type="button" class="touch-button touch-play touch-menu" data-code="Enter" aria-label="Play and race">PLAY</button>
-          <button type="button" class="touch-button touch-brake" data-code="ArrowDown" data-hold aria-label="Brake">
-            <span class="touch-race">BRAKE</span><span class="touch-menu">▼</span>
-          </button>
-          <button type="button" class="touch-button touch-gas" data-code="ArrowUp" data-hold aria-label="Gas">
-            <span class="touch-race">GAS</span><span class="touch-menu">▲</span>
-          </button>
+          <button type="button" class="touch-small" data-in="drive" data-code="KeyY" aria-label="Pause">❚❚</button>
+          <button type="button" class="touch-small" data-in="finish" data-code="Enter">RETRY</button>
+          <button type="button" class="touch-small" data-in="pause" data-code="Enter">RESTART</button>
+          <button type="button" class="touch-small" data-in="pause" data-code="KeyP" data-key="autopilot">AUTO DRIVE</button>
+          <button type="button" class="touch-small" data-in="pause" data-code="KeyO">OPTIONS</button>
+          <button type="button" class="touch-small" data-in="select" data-code="Escape">SKIP</button>
+          <button type="button" class="touch-small" data-in="pause finish" data-code="KeyM">MENU</button>
+          <button type="button" class="touch-small" data-in="" data-code="KeyN" aria-label="Spotify">♫</button>
+          <button type="button" class="touch-small" data-in="pause" id="fullscreen-button" aria-label="Full screen">⛶</button>
         </div>
       </div>
     </main>

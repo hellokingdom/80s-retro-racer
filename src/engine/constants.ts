@@ -29,37 +29,14 @@ export function setViewportMetrics(
 /** Fixed simulation step (60 Hz) */
 export const FIXED_DT = 1 / 60;
 
-/** Camera perspective presets: 'low' (classic OutRun), 'med' (halfway), 'high' (original sweeping cam) */
-export type CameraPerspective = 'low' | 'med' | 'high';
-export let CAMERA_PERSPECTIVE: CameraPerspective = 'low';
-export let FOV_DEGREES = 58;
-export let BASE_HORIZON_SHIFT = 72; // shifts flat-road horizon to y = 342 (~63% down)
-export let CAMERA_HEIGHT = 1000 * ((SCREEN_HEIGHT / 2 - BASE_HORIZON_SHIFT) / (SCREEN_HEIGHT / 2));
-export let CAMERA_DEPTH = 1 / Math.tan(((FOV_DEGREES / 2) * Math.PI) / 180);
+/** The chase camera: a wide view from high behind the car, with a flat road's horizon mid-screen */
+const FOV_DEGREES = 100;
+export const CAMERA_HEIGHT = 1000;
+export const CAMERA_DEPTH = 1 / Math.tan(((FOV_DEGREES / 2) * Math.PI) / 180);
 // Exact world Z where the flat road meets the bottom of the screen (keeps scale = 1/1000 at car)
-export let PLAYER_Z = 1000 * CAMERA_DEPTH;
-export let SHADOW_CAM_DIST_M = 9.5;
-
-/** Switches the live 3D road camera perspective between low (OutRun), med (halfway), and high (original). */
-export function setCameraPerspective(mode: CameraPerspective): void {
-  CAMERA_PERSPECTIVE = mode;
-  if (mode === 'low') {
-    FOV_DEGREES = 58;
-    BASE_HORIZON_SHIFT = 72;
-    SHADOW_CAM_DIST_M = 9.5;
-  } else if (mode === 'med') {
-    FOV_DEGREES = 79;
-    BASE_HORIZON_SHIFT = 36;
-    SHADOW_CAM_DIST_M = 7.45;
-  } else {
-    FOV_DEGREES = 100;
-    BASE_HORIZON_SHIFT = 0;
-    SHADOW_CAM_DIST_M = 5.4;
-  }
-  CAMERA_HEIGHT = 1000 * ((SCREEN_HEIGHT / 2 - BASE_HORIZON_SHIFT) / (SCREEN_HEIGHT / 2));
-  CAMERA_DEPTH = 1 / Math.tan(((FOV_DEGREES / 2) * Math.PI) / 180);
-  PLAYER_Z = 1000 * CAMERA_DEPTH;
-}
+export const PLAYER_Z = CAMERA_HEIGHT * CAMERA_DEPTH;
+/** How far the camera is from the car for its ground shadow (metres) */
+export const SHADOW_CAM_DIST_M = 5.4;
 
 /** Road geometry constants (wide classic OutRun-style 3-lane arcade boulevard) */
 export const ROAD_HALF_WIDTH = 2480;

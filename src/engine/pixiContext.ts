@@ -319,8 +319,8 @@ void main(void) {
  * Arcade monitor look, applied to the finished frame on its way to the screen:
  * - curved glass: the picture bulges, with rounded black corners
  * - colour fringing: red and blue land slightly apart towards the edges
- * - halation: bright areas glow a little into their surroundings
- * - scanlines: each row of game pixels is a beam, dark between rows, thicker when bright
+ * - halation: bright areas glow warmly into their surroundings, through the glass
+ * - scanlines: CRT_LINES glowing lines like a real arcade monitor, thicker when bright
  * - aperture grille: fine red / green / blue stripes, like the phosphors on the glass
  * - vignette: the edges of the tube are a bit darker
  * Scanlines and the grille need enough screen pixels per game pixel to show, so they fade
@@ -334,6 +334,7 @@ uniform float uRows;
 uniform float uCurve;
 uniform float uScan;
 uniform float uMask;
+uniform float uMaskPx;
 uniform float uFringe;
 uniform float uGlow;
 uniform float uSharp;
@@ -362,8 +363,11 @@ void main(void) {
   vec2 c = vUV - 0.5;
   vec2 uv = 0.5 + c * (1.0 + dot(c, c) * uCurve) * (1.0 - uCurve * 0.18);
   // Rounded corners and a soft edge where the picture meets the bezel
-  vec2 edge = smoothstep(0.0, 0.006, uv) * smoothstep(0.0, 0.006, 1.0 - uv);
-  float inside = edge.x * edge.y;
+  vec2 size16 = vec2(uSrcSize.x / uSrcSize.y, 1.0);
+  float radius = 0.045 * uVignette;
+  vec2 corner = abs(uv - 0.5) * size16 - 0.5 * size16 + radius;
+  float outside = length(max(corner, 0.0)) + min(max(corner.x, corner.y), 0.0) - radius;
+  float inside = 1.0 - smoothstep(-0.005, 0.0, outside);
   if (inside <= 0.0) {
     finalColor = vec4(0.0, 0.0, 0.0, 1.0);
     return;
@@ -416,30 +420,36 @@ void main(void) {
   vec2 fringe = (uv - 0.5) * uFringe / uSrcSize.x + boostDir * (boostEdge * 0.004) + paneFringe;
   vec3 col = vec3(scene(uv + fringe).r, scene(uv).g, scene(uv - fringe).b);
 
-  // Halation: a small blurred copy, mostly of the bright parts, added back on
-  vec2 px = 1.5 / uSrcSize;
-  vec3 halo = scene(uv + vec2(px.x, 0.0)) + scene(uv - vec2(px.x, 0.0)) +
-              scene(uv + vec2(0.0, px.y)) + scene(uv - vec2(0.0, px.y)) +
-              scene(uv + px) + scene(uv - px) +
-              scene(uv + vec2(px.x, -px.y)) + scene(uv + vec2(-px.x, px.y));
-  halo *= 0.125;
-  col += halo * halo * uGlow;
+  if (uVignette > 0.0) {
+    // From here the light is added up as light (squared), not as screen values, so bright
+    // parts glow and thicken the way they do on a tube
+    col *= col;
 
-  // Scanlines: dark between rows of game pixels; bright rows spread wider
-  float row = fract(uv.y * uRows);
-  float gap = 0.5 + 0.5 * cos(6.2831853 * row);
-  float luma = dot(col, vec3(0.299, 0.587, 0.114));
-  col *= 1.0 - uScan * gap * (1.0 - 0.45 * clamp(luma, 0.0, 1.0));
+    // Halation: two rings of samples, mostly of the bright parts, added back a little warm
+    vec2 px = vec2(uSrcSize.y / (540.0 * uSrcSize.x), 1.0 / 540.0);
+    vec3 near = scene(uv + px * vec2(2.0, 0.7)) + scene(uv - px * vec2(2.0, 0.7)) +
+                scene(uv + px * vec2(-0.7, 2.0)) + scene(uv - px * vec2(-0.7, 2.0));
+    vec3 far = scene(uv + px * vec2(4.5, 4.5)) + scene(uv - px * vec2(4.5, 4.5)) +
+               scene(uv + px * vec2(4.5, -4.5)) + scene(uv - px * vec2(4.5, -4.5));
+    vec3 halo = near * 0.14 + far * 0.11;
+    col += halo * halo * halo * uGlow * vec3(1.0, 0.82, 0.74);
 
-  // Aperture grille: every 3 screen pixels, one each of red, green and blue
-  float stripe = mod(floor(gl_FragCoord.x), 3.0);
-  vec3 mask = vec3(stripe < 0.5 ? 1.0 : 1.0 - uMask,
-                   stripe > 0.5 && stripe < 1.5 ? 1.0 : 1.0 - uMask,
-                   stripe > 1.5 ? 1.0 : 1.0 - uMask);
-  col *= mask;
+    // Scanlines: a glowing line with dark either side; bright ones spread until they nearly touch
+    float luma = clamp(dot(col, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
+    float spread = sqrt(luma);
+    float width = mix(0.26, 0.48, spread);
+    float d = fract(uv.y * uRows) - 0.5;
+    float beam = exp(-d * d / (2.0 * width * width)) / mix(0.62, 0.84, spread);
+    col *= mix(1.0, beam, uScan);
 
-  // Make up the light the scanlines and grille take away
-  col *= 1.0 + uScan * 0.55 + uMask * 0.45;
+    // Aperture grille: stripes of red, green and blue
+    float stripe = mod(floor(gl_FragCoord.x / uMaskPx), 3.0);
+    vec3 mask = vec3(1.0 - uMask) + uMask * 3.0 * vec3(stripe < 0.5, stripe > 0.5 && stripe < 1.5, stripe > 1.5);
+    col *= mask;
+
+    // (A little brighter, for the light the lines and stripes hold back)
+    col = sqrt(col * (1.0 + 0.22 * uScan));
+  }
 
   // Bloom: light from the bright and glowing parts spilling across the glass (over the
   // scanlines, so it softens them like a real tube)
@@ -447,7 +457,7 @@ void main(void) {
 
   // Vignette + electric purple & blue edge pulse on Perfect Boost
   float v = 16.0 * uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y);
-  col *= mix(1.0 - 0.28 * uVignette, 1.0, pow(clamp(v, 0.0, 1.0), 0.35));
+  col *= mix(1.0 - 0.42 * uVignette, 1.0, pow(clamp(v, 0.0, 1.0), 0.35));
   if (boostEdge > 0.001) {
     float ang = atan(boostDir.y, boostDir.x);
     float wave = 0.5 + 0.5 * sin(ang * 2.0 - uTime * 9.0 + edgeRadius * 5.0);
@@ -618,6 +628,7 @@ class CrtPass {
     uCurve: { value: 0.11, type: 'f32' },
     uScan: { value: 0.4, type: 'f32' },
     uMask: { value: 0.2, type: 'f32' },
+    uMaskPx: { value: 1, type: 'f32' },
     uFringe: { value: 1.4, type: 'f32' },
     uGlow: { value: 0.32, type: 'f32' },
     uSharp: { value: 2, type: 'f32' },
@@ -669,18 +680,22 @@ class CrtPass {
     u.uBoostWarp = fx.boostWarp;
     u.uSrcSize[0] = scene.pixelWidth;
     u.uSrcSize[1] = scene.pixelHeight;
-    u.uRows = rows;
-    const pxPerRow = (SCREEN_HEIGHT * outScale) / rows;
+    // (Arcade pixels: one line per row of them)
+    const lines = Math.min(rows, CRT_LINES);
+    u.uRows = lines;
+    const pxPerLine = (SCREEN_HEIGHT * outScale) / lines;
     // CRT off (bloom only): flat glass, no scanlines, grille, fringing, halation or vignette
     u.uCurve = crt ? 0.11 : 0;
-    u.uScan = crt ? 0.4 * smoothstep(1.6, 3.0, pxPerRow) : 0;
-    u.uMask = crt ? 0.2 * smoothstep(1.8, 3.2, outScale) : 0;
+    u.uScan = crt ? 0.8 * smoothstep(1.8, 3.6, pxPerLine) : 0;
+    u.uMask = crt ? 0.16 * smoothstep(1.2, 2, outScale) : 0;
+    u.uMaskPx = outScale >= 2.5 ? 2 : 1;
     u.uFringe = crt ? 1.4 : 0;
-    u.uGlow = crt ? 0.32 : 0;
+    u.uGlow = crt ? 0.5 : 0;
     u.uVignette = crt ? 1 : 0;
     u.uBloomStrength = bloom ? BLOOM_STRENGTH : 0;
     // Edge blend about one screen pixel wide (never softer than half a game pixel)
-    u.uSharp = Math.max(2, (SCREEN_HEIGHT * outScale) / scene.pixelHeight);
+    // A tube's beam blurs a little more, sideways and between its lines
+    u.uSharp = Math.max(crt ? 1 : 2, ((crt ? 0.6 : 1) * SCREEN_HEIGHT * outScale) / scene.pixelHeight);
     this.uniforms.update();
     const res = this.shader.resources;
     if (res.uScene !== scene) res.uScene = scene;
@@ -691,6 +706,9 @@ class CrtPass {
 
 /** Screen effects all off */
 const NO_FX = { shimmer: 0, horizon: 0.5, time: 0, boostWarp: 0 };
+
+/** Lines on the CRT effect's tube (an 80s arcade monitor had about 240) */
+const CRT_LINES = 270;
 
 /** How much of the blurred glow is added back */
 const BLOOM_STRENGTH = 0.7;
@@ -1200,11 +1218,11 @@ export class PixiContext implements GpuContext {
 
   /**
    * Size of the canvas on the page (CSS pixels) and the device pixel ratio. With the CRT
-   * effect on, the canvas renders at the screen's real pixels (up to 3x the game) so the
+   * effect on, the canvas renders at the screen's real pixels (up to 4x the game) so the
    * scanlines and grille are sharp; the game itself still draws at its own resolution.
    */
   setDisplaySize(cssWidth: number, dpr: number): void {
-    const scale = Math.min(3, Math.max(1, (cssWidth * dpr) / Math.max(1, this.viewWidth)));
+    const scale = Math.min(4, Math.max(1, (cssWidth * dpr) / Math.max(1, this.viewWidth)));
     if (Math.abs(scale - this.outScale) < 0.01) return;
     this.outScale = scale;
     this.resizeOutput();

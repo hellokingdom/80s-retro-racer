@@ -52,11 +52,9 @@ import type {
   TrafficCar,
 } from '../types'
 import {
-  BASE_HORIZON_SHIFT,
   BASE_SCREEN_WIDTH,
   CAMERA_DEPTH,
   CAMERA_HEIGHT,
-  CAMERA_PERSPECTIVE,
   CAR_HEIGHT_SCALE,
   CAR_WIDTH_SCALE,
   COUNTDOWN_SECONDS,
@@ -177,13 +175,7 @@ export function renderFrame(
   )
   const cameraPitch = clamp(carSlope * 0.65, -0.26, 0.26)
   const residualSlope = carSlope - cameraPitch
-  const maxUpShift = Math.round(58 - (BASE_HORIZON_SHIFT / 72) * 24)
-  const hillHorizonShift = clamp(
-    cameraPitch * CAMERA_DEPTH * (SCREEN_HEIGHT / 2),
-    -58,
-    maxUpShift,
-  )
-  const horizonShift = BASE_HORIZON_SHIFT + hillHorizonShift
+  const horizonShift = clamp(cameraPitch * CAMERA_DEPTH * (SCREEN_HEIGHT / 2), -58, 58)
 
   // 1 & 2. Sky, Sun, and Parallax Background Layers (smoothly crossfading per biome/course)
   // H: full night whatever the race progress (sky only; the beat ramp still follows progress)
@@ -2556,7 +2548,7 @@ function renderRain(
   const half = SCREEN_WIDTH / 2
   const halfBase = BASE_SCREEN_WIDTH / 2
   const mid = SCREEN_HEIGHT / 2
-  const hor = mid + BASE_HORIZON_SHIFT
+  const hor = mid
   // Added light barely shows on a bright day scene, so the drops are stronger by day
   const daylightBoost = 1 + 1.4 * (1 - nightLevel)
   for (let i = 0; i < n; i++) {
@@ -2639,7 +2631,7 @@ function renderSnow(ctx: DrawContext, state: GameState): void {
   const half = SCREEN_WIDTH / 2
   const halfBase = BASE_SCREEN_WIDTH / 2
   const mid = SCREEN_HEIGHT / 2
-  const hor = mid + BASE_HORIZON_SHIFT
+  const hor = mid
 
   ctx.globalCompositeOperation = 'source-over'
   gpu.setEmissive?.(false)
@@ -2729,7 +2721,7 @@ function renderLeaves(ctx: DrawContext, state: GameState): void {
   const half = SCREEN_WIDTH / 2
   const halfBase = BASE_SCREEN_WIDTH / 2
   const mid = SCREEN_HEIGHT / 2
-  const hor = mid + BASE_HORIZON_SHIFT
+  const hor = mid
 
   ctx.globalCompositeOperation = 'source-over'
   gpu.setEmissive?.(false)
@@ -2853,7 +2845,7 @@ function roadDepthAtScreenY(roadAt: (n: number) => RoadSegment | undefined, y: n
     // Already past the row: the road nearest us is above it
     if (y1 < y) break
   }
-  return (CAMERA_DEPTH * CAMERA_HEIGHT * (SCREEN_HEIGHT / 2)) / Math.max(1, y - (SCREEN_HEIGHT / 2 + BASE_HORIZON_SHIFT))
+  return (CAMERA_DEPTH * CAMERA_HEIGHT * (SCREEN_HEIGHT / 2)) / Math.max(1, y - SCREEN_HEIGHT / 2)
 }
 
 /** This frame's headlight pool, shared with the night grade so it can lift the dark there */
@@ -4877,8 +4869,8 @@ const CAR_3D_WHEELS: ReadonlyArray<{ x: number; z: number; rx: number; rz: numbe
   { x: 0.80, z: 2.55, rx: 0.21, rz: 0.40, side: 1, isFront: true },
 ]
 
-/** Straight-ahead sprite rear-track pixel width (y08 rightTire.x - leftTire.x = 254.5 - 83.8) */
-const REAR_TRACK_SPRITE_PX = 170.7
+/** Distance between the rear tyres in the straight-ahead sprite (pixels) */
+const REAR_TRACK_SPRITE_PX = 176.8
 const REAR_TRACK_METERS = 1.68
 
 interface ShadowPt {
@@ -5057,8 +5049,7 @@ function renderPlayerCarGroundLayer(
   const rearMidY = (rearL.y + rearR.y) * 0.5 + 1.5
   const vpX = SCREEN_WIDTH * 0.5 + clamp(roadCurve * 26, -75, 75)
   const vpY = SCREEN_HEIGHT * 0.5 + horizonShift
-  const rearTrackPx = CAMERA_PERSPECTIVE === 'low' ? REAR_TRACK_SPRITE_PX : 176.8
-  const pxPerMeter = (rearTrackPx * scaleX) / REAR_TRACK_METERS
+  const pxPerMeter = (REAR_TRACK_SPRITE_PX * scaleX) / REAR_TRACK_METERS
 
   // World-space origin of the offscreen feathered shadow buffer (centered on car's footprint)
   const bufOriginX = rearMidX - SHADOW_BUF_W / (2 * SHADOW_BUF_SCALE)
@@ -5406,8 +5397,7 @@ function renderPlayerCar(
   const anchors = sprites.car.anchors[frameIdx]
 
   // Keep the car planted on the tarmac across hills & crests (subtle nose pitch only, never floating up)
-  const lowRatio = clamp(BASE_HORIZON_SHIFT / 72, 0, 1)
-  const hillLift = clamp(-residualSlope * lerp(14, 8, lowRatio), lerp(-6, -2, lowRatio), 6)
+  const hillLift = clamp(-residualSlope * 14, -6, 6)
   const basePlace = playerCarPlacement(state.visualYaw, state.driftDepth, car.width, car.height)
   const scaleX = basePlace.scaleX * burnout.scaleMult
   const scaleY = basePlace.scaleY * burnout.scaleMult
@@ -6298,7 +6288,7 @@ function renderMusicSelect(ctx: DrawContext, view: SelectView, state: GameState)
   }
 
   // Key hints under the radio
-  const hint = state.touchControls ? '◀ ▶ SONG   ▲▼ LIST   PLAY   SKIP' : '◀ ▶ SONG    ↑↓ LIST    ENTER PLAY    ESC SKIP'
+  const hint = state.touchControls ? 'TAP: SIDES FOR SONGS   TOP FOR LISTS   MIDDLE TO PLAY' : '◀ ▶ SONG    ↑↓ LIST    ENTER PLAY    ESC SKIP'
   drawArcadeText(ctx, hint, cx * P, aty(RADIO_H + 8), 'white', 1, 'center')
 }
 let radioNeedle = 0.5
@@ -6831,7 +6821,7 @@ function renderRaceOverlay(
       ctx.fillStyle = 'rgba(243, 234, 255, 0.78)'
       ctx.fillText(
         state.touchControls
-          ? 'TAP ↻ TO RETRY'
+          ? 'TAP RETRY TO GO AGAIN'
           : courseMeta
             ? 'ENTER TO RETRY  ·  B / ESC FOR COURSES'
             : 'ENTER TO RETRY  ·  B / ESC FOR OPTIONS',
@@ -6901,7 +6891,7 @@ function renderRaceOverlay(
     ctx.fillStyle = 'rgba(243, 234, 255, 0.72)'
     ctx.fillText(
       state.touchControls
-        ? 'TAP ↻ TO RACE AGAIN'
+        ? 'TAP RETRY TO RACE AGAIN'
         : courseMeta
           ? 'ENTER TO RETRY  ·  B / ESC FOR COURSES'
           : 'ENTER TO RACE AGAIN',
@@ -7299,7 +7289,7 @@ function renderHud(
       drawArcadeText(
         ctx,
         state.touchControls
-          ? 'HOLD GAS · TAP BRAKE + STEER TO DRIFT'
+          ? 'LEFT THUMB STEERS · HOLD RIGHT TO DRIFT'
           : 'HOLD ↑ GAS · TAP ↓ + STEER TO DRIFT',
         SCREEN_WIDTH / 2,
         SCREEN_HEIGHT / 2 - 26,

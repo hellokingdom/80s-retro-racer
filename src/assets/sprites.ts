@@ -6,11 +6,11 @@ import {
   buildPaintedCarSpriteSets,
   TRAFFIC_PAINTS,
 } from './carSprite';
-import { loadCamperHighSpriteSets, loadCamperSpriteSets } from './camperSprite';
-import { loadColaTruckHighSpriteSet, loadColaTruckSpriteSet } from './colaTruckSprite';
-import { loadPoliceHighSpriteSet, loadPoliceSpriteSet } from './policeSprite';
-import { loadSuperbikeHighSpriteSet, loadSuperbikeSpriteSet } from './superbikeSprite';
-import { loadSurfWagonHighSpriteSet, loadSurfWagonSpriteSet } from './surfWagonSprite';
+import { loadCamperSpriteSets } from './camperSprite';
+import { loadColaTruckSpriteSet } from './colaTruckSprite';
+import { loadPoliceSpriteSet } from './policeSprite';
+import { loadSuperbikeSpriteSet } from './superbikeSprite';
+import { loadSurfWagonSpriteSet } from './surfWagonSprite';
 import { attachTrafficShadows } from './trafficShadow';
 import { loadHeroCarSpriteSet, sliceTrafficCarSpriteSet } from './heroCarSprite';
 import { loadHeroCarCrashFlipSet, loadHeroCarCrashRollSet } from './heroCarCrashSprite';
@@ -1828,7 +1828,7 @@ export async function buildSpriteAtlas(onProgress?: (done: number) => void): Pro
   const step = async <T>(sheet: Promise<T>): Promise<T> => {
     const result = await sheet;
     ready++;
-    onProgress?.(ready / 15);
+    onProgress?.(ready / 10);
     return result;
   };
   const [
@@ -1836,15 +1836,10 @@ export async function buildSpriteAtlas(onProgress?: (done: number) => void): Pro
     carCrash,
     carCrashFlip,
     trafficCampers,
-    trafficCampersHigh,
     trafficTruck,
-    trafficTruckHigh,
     trafficSuperbike,
-    trafficSuperbikeHigh,
     trafficPolice,
-    trafficPoliceHigh,
     trafficSurfWagon,
-    trafficSurfWagonHigh,
     miamiHd,
     worldHd,
   ] = await Promise.all([
@@ -1852,15 +1847,10 @@ export async function buildSpriteAtlas(onProgress?: (done: number) => void): Pro
     step(loadHeroCarCrashRollSet()),
     step(loadHeroCarCrashFlipSet()),
     step(loadCamperSpriteSets()),
-    step(loadCamperHighSpriteSets()),
     step(loadColaTruckSpriteSet()),
-    step(loadColaTruckHighSpriteSet()),
     step(loadSuperbikeSpriteSet()),
-    step(loadSuperbikeHighSpriteSet()),
     step(loadPoliceSpriteSet()),
-    step(loadPoliceHighSpriteSet()),
     step(loadSurfWagonSpriteSet()),
-    step(loadSurfWagonHighSpriteSet()),
     step(loadMiamiHdSprites()),
     step(loadWorldHdSprites()),
   ]);
@@ -2109,15 +2099,10 @@ export async function buildSpriteAtlas(onProgress?: (done: number) => void): Pro
   // (shared across paint variants and packed onto the GPU sprite atlas pages alongside the cars)
   attachTrafficShadows(trafficCars, 'car');
   attachTrafficShadows(trafficCampers, 'camper');
-  attachTrafficShadows(trafficCampersHigh, 'camper');
   attachTrafficShadows(trafficTruck, 'truck');
-  attachTrafficShadows(trafficTruckHigh, 'truck');
   attachTrafficShadows(trafficSuperbike, 'superbike');
-  attachTrafficShadows(trafficSuperbikeHigh, 'superbike');
   attachTrafficShadows(trafficPolice, 'police');
-  attachTrafficShadows(trafficPoliceHigh, 'police');
   attachTrafficShadows(trafficSurfWagon, 'surfWagon');
-  attachTrafficShadows(trafficSurfWagonHigh, 'surfWagon');
   attachTrafficShadows(trafficCarGreen, 'car');
 
   const backdrops = buildAllBackdrops();
@@ -2134,15 +2119,10 @@ export async function buildSpriteAtlas(onProgress?: (done: number) => void): Pro
     carCrashFlip,
     trafficCars,
     trafficCampers,
-    trafficCampersHigh,
     trafficTruck,
-    trafficTruckHigh,
     trafficSuperbike,
-    trafficSuperbikeHigh,
     trafficPolice,
-    trafficPoliceHigh,
     trafficSurfWagon,
-    trafficSurfWagonHigh,
     trafficCarGreen,
     props,
     propVariants,

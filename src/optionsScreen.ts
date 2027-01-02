@@ -1,6 +1,6 @@
 import { PAL, TRIM_PINK, ditherRect, drawKey, drawPanel, makeCanvas, pixelText } from './pixelUi';
 
-export type OptionId = 'fullscreen' | 'touchControls' | 'music' | 'sfx' | 'audioDelay' | 'crt' | 'arcadePixels' | 'camera' | 'timerMode' | 'performanceMode' | 'devServer';
+export type OptionId = 'fullscreen' | 'touchControls' | 'music' | 'sfx' | 'audioDelay' | 'crt' | 'arcadePixels' | 'timerMode' | 'performanceMode' | 'devServer';
 
 export interface OptionItem {
   id: OptionId;
